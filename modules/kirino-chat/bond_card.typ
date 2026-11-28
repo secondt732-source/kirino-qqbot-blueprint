@@ -1,0 +1,137 @@
+// Kirino Bond & Impression Card (Typst 0.15 Retina Edition)
+#let d = json("data.json")
+
+#set page(
+  width: 680pt,
+  height: auto,
+  margin: 24pt,
+  fill: rgb("#fdf7f2"),
+)
+
+#set text(
+  font: ("WenQuanYi Micro Hei", "Noto Sans CJK SC", "DejaVu Sans"),
+  size: 13pt,
+  fill: rgb("#28232d"),
+  lang: "zh",
+)
+
+#let c-primary = rgb(d.accentHex)
+#let c-muted = rgb("#6f6878")
+#let c-border = rgb("#eadfd6")
+
+#block(
+  width: 100%,
+  fill: white,
+  stroke: 1.4pt + c-border,
+  radius: 18pt,
+  clip: true,
+)[
+  // Header gradient strip
+  #block(
+    width: 100%,
+    fill: gradient.linear(c-primary, c-primary.lighten(22%), angle: 18deg),
+    inset: (x: 24pt, y: 18pt),
+  )[
+    #grid(
+      columns: (72pt, 1fr, auto),
+      gutter: 16pt,
+      align: horizon,
+      if (d.avatarFile != "") {
+        box(stroke: 2.5pt + white, radius: 36pt, clip: true)[
+          #image(d.avatarFile, width: 68pt, height: 68pt)
+        ]
+      } else {
+        circle(radius: 34pt, fill: white.transparentize(78%), stroke: 2pt + white)[
+          #align(center + horizon)[#text(size: 26pt, weight: "bold", fill: white)[#d.name.clusters().at(0, default: "?")]]
+        ]
+      },
+      [
+        #box(fill: white.transparentize(80%), radius: 12pt, inset: (x: 9pt, y: 2.5pt))[
+          #text(fill: white, size: 10pt, weight: "bold")[KIRINO SECRET NOTE · 桐乃私密印象卡]
+        ]
+        #v(5pt)
+        #text(fill: white, size: 22pt, weight: "bold")[#d.name]
+        #v(3pt)
+        #text(fill: rgb("#fff3ec"), size: 11.5pt)[关系档位：#d.tierLabel  ·  #d.scopeLabel]
+      ],
+      box(
+        fill: white.transparentize(82%),
+        radius: 14pt,
+        inset: (x: 14pt, y: 10pt),
+      )[
+        #align(center)[
+          #text(fill: white, size: 10pt)[熟络印象分]
+          #v(2pt)
+          #text(fill: white, size: 26pt, weight: "bold")[#d.score]
+        ]
+      ]
+    )
+  ]
+
+  // Body
+  #block(width: 100%, inset: 22pt)[
+    // Bond Progress Bar
+    #grid(
+      columns: (1fr, auto),
+      align: horizon,
+      text(size: 11.5pt, weight: "bold", fill: c-muted)[好感与熟络进度],
+      text(size: 11.5pt, weight: "bold", fill: c-primary)[#(d.score) / 100],
+    )
+    #v(6pt)
+    #block(width: 100%, height: 11pt, radius: 6pt, fill: rgb("#f3eae2"), clip: true)[
+      #rect(width: calc.max(4%, d.score * 1%), height: 11pt, fill: gradient.linear(c-primary, rgb("#ff922b")), radius: 6pt)
+    ]
+    #v(16pt)
+
+    // 3 Mini Stats
+    #let stat-box(lbl, val) = block(
+      width: 100%,
+      fill: rgb("#fcf8f4"),
+      stroke: 0.9pt + rgb("#efe4da"),
+      radius: 10pt,
+      inset: (x: 12pt, y: 9pt),
+    )[
+      #text(size: 10pt, fill: c-muted)[#lbl]
+      #v(3pt)
+      #text(size: 16pt, weight: "bold", fill: rgb("#28232d"))[#val]
+    ]
+    #grid(
+      columns: (1fr, 1fr, 1fr),
+      gutter: 10pt,
+      stat-box("累计互动消息", str(d.msgs) + " 条"),
+      stat-box("相伴活跃天数", str(d.days) + " 天"),
+      stat-box("二次元同频度", str(d.otakuHits) + " 次共鸣"),
+    )
+    #v(16pt)
+
+    // Impression Tags
+    #text(size: 12pt, weight: "bold", fill: c-muted)[桐乃悄悄贴的印象标签]
+    #v(7pt)
+    #for tag in d.tags [
+      #box(
+        fill: c-primary.lighten(86%),
+        stroke: 0.8pt + c-primary.lighten(55%),
+        radius: 14pt,
+        inset: (x: 11pt, y: 4.5pt),
+      )[#text(size: 11.5pt, weight: "bold", fill: c-primary.darken(15%))[\##tag]]
+      #h(7pt)
+    ]
+    #v(16pt)
+
+    // Kirino Secret Verdict Note
+    #block(
+      width: 100%,
+      fill: rgb("#272330"),
+      radius: 12pt,
+      inset: (x: 18pt, y: 15pt),
+    )[
+      #text(fill: rgb("#ffad73"), size: 12pt, weight: "bold")[✎ 高坂桐乃的私密评价]
+      #v(6pt)
+      #text(fill: rgb("#f7f2ee"), size: 13.5pt)[“#(d.verdict)”]
+      #v(8pt)
+      #align(right)[
+        #text(fill: rgb("#8f879c"), size: 9.5pt)[更新于 #d.updatedDate · 绝不准得意忘形哦]
+      ]
+    ]
+  ]
+]

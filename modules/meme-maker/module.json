@@ -1,0 +1,7 @@
+{
+  "id": "meme-maker",
+  "name": "桐乃 QQ 头像表情包制作器",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "仿 MeetWq/meme-generator 的轻量 QQ 头像表情包制作器（支持敲打/摸头/旋转/丢出去/爬/垃圾桶/逮捕/膜拜/问号/禁止/嫌弃/举牌）"
+}

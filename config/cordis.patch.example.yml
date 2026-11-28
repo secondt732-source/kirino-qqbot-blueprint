@@ -1,0 +1,43 @@
+# DSH profile patch: ~/.dsh/profiles/web/cordis.patch.yml
+# Registers SiliconFlow OpenAI-compatible provider alongside DeepSeek Official
+- id: llm-pi-ai
+  config:
+    providers:
+      siliconflow:
+        displayName: SiliconFlow
+        api: openai-completions
+        baseURL: https://api.siliconflow.cn/v1
+        apiKeyEnv: SILICONFLOW_API_KEY
+        models:
+          - id: Pro/moonshotai/Kimi-K2.6
+            name: Kimi K2.6 (RP 旗舰·多模态)
+            contextWindow: 131072
+            maxTokens: 8192
+            input:
+              - text
+              - image
+          - id: deepseek-ai/DeepSeek-V4-Pro
+            name: DeepSeek V4 Pro
+            contextWindow: 131072
+            maxTokens: 8192
+            input:
+              - text
+          - id: deepseek-ai/DeepSeek-V4.1-Flash
+            name: DeepSeek V4.1 Flash
+            contextWindow: 131072
+            maxTokens: 8192
+            input:
+              - text
+          - id: Qwen/Qwen3-VL-30B-A3B-Instruct
+            name: Qwen3 VL 30B-A3B (视觉)
+            contextWindow: 131072
+            maxTokens: 4096
+            input:
+              - text
+              - image
+          - id: Qwen/Qwen3-30B-A3B-Instruct-2507
+            name: Qwen3 30B-A3B (轻量高速)
+            contextWindow: 131072
+            maxTokens: 4096
+            input:
+              - text

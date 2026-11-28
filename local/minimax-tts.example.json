@@ -1,0 +1,7 @@
+{
+  "enabled": true,
+  "baseUrl": "https://api.minimaxi.com/v1",
+  "apiKey": "<YOUR_MINIMAX_API_KEY>",
+  "model": "speech-2.8-hd",
+  "voiceId": "<YOUR_CLONED_MINIMAX_VOICE_ID>"
+}

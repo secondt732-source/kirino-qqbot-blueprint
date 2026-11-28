@@ -1,0 +1,25 @@
+{
+  "id": "acg-master",
+  "name": "二次元百科·游戏Wiki·搜图·联网搜索",
+  "version": "1.1.0",
+  "description": "棕色尘埃2 GameKee、BWiki 八款二游、萌娘百科、AniList、VNDB、本地攻略库、时效联网搜索（支持博查/Tavily/Bing RSS）与二次元四引擎识图直出（SauceNAO/IQDB/Trace.moe/AnimeTrace）。",
+  "category": "tools",
+  "tags": [
+    "二次元",
+    "攻略",
+    "识图",
+    "搜索",
+    "棕色尘埃2"
+  ],
+  "author": "local",
+  "license": "MIT",
+  "api": 1,
+  "minPluginVersion": "1.2.0",
+  "requires": [],
+  "capabilities": [
+    "network",
+    "filesystem",
+    "process",
+    "plugin-config"
+  ]
+}

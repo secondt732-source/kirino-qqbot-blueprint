@@ -1,0 +1,29 @@
+# Secrets & live runtime configs (NEVER commit!)
+.env
+*.env
+config/config.json
+local/minimax-tts.json
+local/siliconflow-tts.json
+*.key
+*.pem
+*_id
+*_rsa
+*_ed25519
+
+# Runtime data, caches, logs, and chat histories
+chatlog/
+modules-data/
+modules-disabled/
+tts-cache/
+voice-cache/
+stickers/
+.aurabot-cache/
+__pycache__/
+*.pyc
+*.db
+*.sqlite*
+*.log
+*.bak*
+*.tmp
+node_modules/
+.DS_Store

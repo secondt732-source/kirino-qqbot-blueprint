@@ -1,0 +1,22 @@
+# Place at /etc/systemd/system/dsh-aurabot.service
+[Unit]
+Description=DeepSeek Harness (web profile) + Aurabot QQ plugin
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/aurabot-work
+Environment=DSH_HOME=/home/ubuntu/.dsh
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=NODE_ENV=production
+ExecStart=/usr/local/bin/dsh web --port 16190 --no-open
+Restart=always
+RestartSec=5
+StandardOutput=append:/var/log/dsh-aurabot.log
+StandardError=append:/var/log/dsh-aurabot.log
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,674 @@
+{
+  "enabled": true,
+  "dryRun": false,
+  "setupDone": true,
+  "communityMigrated": {
+    "pet": "skipped",
+    "douyin": "skipped",
+    "heybox": "skipped",
+    "group-admin": "skipped"
+  },
+  "botQQ": "<YOUR_BOT_QQ>",
+  "ownerQQ": "<YOUR_OWNER_QQ>",
+  "ownerName": "主人",
+  "ownerLevel": "social",
+  "approvalNotify": false,
+  "qqApi": {
+    "enabled": false
+  },
+  "approvalViaQQ": false,
+  "profilePerms": {
+    "qqNickname": "off",
+    "qqSignature": "off",
+    "qqAvatar": "off",
+    "biliSign": "off",
+    "biliAvatar": "off",
+    "biliComment": "off",
+    "qqFriendRequest": "off",
+    "whitelist": "off",
+    "douyinBrowse": "off",
+    "douyinLike": "off",
+    "douyinComment": "off",
+    "douyinShareOwner": "off",
+    "douyinDm": "owner",
+    "heyboxBrowse": "off",
+    "heyboxLike": "off",
+    "heyboxComment": "off",
+    "heyboxPost": "owner"
+  },
+  "longTasks": false,
+  "subagentBackground": false,
+  "allow": {
+    "private": [],
+    "groups": [
+      "<GROUP_ID_CASUAL>",
+      "<GROUP_ID_GAMING>",
+      "<GROUP_ID_FRIENDS>",
+      "<GROUP_ID_CORE_ACG>",
+      "<GROUP_ID_MERCH>"
+    ]
+  },
+  "gateway": "onebot",
+  "workspaceDir": "",
+  "files": {
+    "enabled": false,
+    "maxMB": 50,
+    "imageByPath": false,
+    "dirs": []
+  },
+  "security": {
+    "dangerConfirm": false,
+    "ssrfMode": "strict",
+    "panelRemoteAccess": false,
+    "trustedProxy": "",
+    "publicHostname": ""
+  },
+  "cost": {
+    "offPeak": false,
+    "offPeakHolidays": []
+  },
+  "update": {
+    "unstable": null
+  },
+  "snowluma": {
+    "dir": "C:\\Aurabot\\snowluma",
+    "autoStart": false,
+    "webuiPort": 5099,
+    "webuiPassword": "",
+    "passwordAuto": "",
+    "autoAttach": false,
+    "httpUrl": "",
+    "wsUrl": "ws://127.0.0.1:16301",
+    "httpToken": "",
+    "wsToken": "<YOUR_WSTOKEN>"
+  },
+  "model": {
+    "provider": "deepseek-official",
+    "model": "deepseek-flash",
+    "reasoningEffort": "high",
+    "vision": "auto"
+  },
+  "chatModels": {
+    "privateDefault": {
+      "provider": "siliconflow",
+      "model": "Pro/moonshotai/Kimi-K2.6",
+      "reasoningEffort": ""
+    },
+    "groupDefault": {
+      "provider": "deepseek-official",
+      "model": "deepseek-flash",
+      "reasoningEffort": "high"
+    },
+    "privates": {},
+    "groups": {}
+  },
+  "merge": {
+    "enabled": true,
+    "waitSec": 1.5,
+    "maxSec": 3.5,
+    "groupWaitSec": 3,
+    "groupMaxSec": 8
+  },
+  "imageGen": {
+    "enabled": true,
+    "provider": "openai",
+    "baseUrl": "https://api.siliconflow.cn/v1",
+    "apiKey": "<YOUR_APIKEY>",
+    "model": "Tongyi-MAI/Z-Image-Turbo",
+    "size": "1024x1024",
+    "shape": "her",
+    "stylePrompt": "",
+    "ownerOnly": false,
+    "seeOwn": true,
+    "img2img": false,
+    "galleryShown": 20,
+    "custom": {
+      "method": "GET",
+      "url": "",
+      "bodyType": "json",
+      "responsePath": "",
+      "params": []
+    },
+    "codex": {
+      "model": "gpt-image-2",
+      "quality": "auto",
+      "background": "auto"
+    }
+  },
+  "persona": {
+    "current": "kirino-user"
+  },
+  "group": {
+    "wakeWords": [
+      "桐乃",
+      "高坂桐乃"
+    ],
+    "interjectChance": 0.08,
+    "cooldownSec": 60,
+    "maxPerHour": 6,
+    "quietHours": [
+      23,
+      8
+    ],
+    "minRecentMessages": 1,
+    "activeWindowSec": 300,
+    "interests": [
+      "梅露露",
+      "美少女游戏",
+      "番剧",
+      "动漫",
+      "声优",
+      "Galgame",
+      "galgame",
+      "视觉小说",
+      "手办",
+      "周边",
+      "配队",
+      "游戏攻略",
+      "收集游戏",
+      "棕色尘埃2",
+      "BD2",
+      "贴吧",
+      "B站"
+    ],
+    "minRelevance": 0.25,
+    "engagedMax": 8,
+    "burstMax": 8,
+    "burstWindowSec": 120,
+    "overrides": {
+      "<GROUP_ID_FRIENDS>": {
+        "interjectChance": 0.05,
+        "cooldownSec": 90,
+        "maxPerHour": 4,
+        "interests": [
+          "番剧",
+          "动漫",
+          "游戏",
+          "手办",
+          "B站",
+          "贴吧",
+          "熬夜",
+          "摸鱼",
+          "周末"
+        ]
+      },
+      "<GROUP_ID_GAMING>": {
+        "interjectChance": 0.06,
+        "cooldownSec": 75,
+        "maxPerHour": 6,
+        "interests": [
+          "棕色尘埃2",
+          "BD2",
+          "抽卡",
+          "十连",
+          "歪了",
+          "保底",
+          "配队",
+          "魔兽",
+          "皮肤",
+          "攻略",
+          "手办",
+          "番剧",
+          "梅露露",
+          "贴吧",
+          "B站"
+        ]
+      },
+      "<GROUP_ID_MERCH>": {
+        "interjectChance": 0.12,
+        "cooldownSec": 45,
+        "maxPerHour": 8,
+        "interests": [
+          "桐乃",
+          "同人",
+          "周边",
+          "谷子",
+          "手办",
+          "景品",
+          "立牌",
+          "挂画",
+          "吧唧",
+          "俺妹",
+          "梅露露",
+          "黑猫",
+          "绫濑",
+          "画师",
+          "漫展",
+          "补款",
+          "吃谷"
+        ]
+      },
+      "<GROUP_ID_CORE_ACG>": {
+        "interjectChance": 0.11,
+        "cooldownSec": 45,
+        "maxPerHour": 8,
+        "interests": [
+          "俺妹",
+          "Oreimo",
+          "桐乃",
+          "黑猫",
+          "绫濑",
+          "沙织",
+          "京介",
+          "梅露露",
+          "Galgame",
+          "galgame",
+          "美少女游戏",
+          "轻小说",
+          "番剧",
+          "声优",
+          "手办",
+          "周边"
+        ]
+      },
+      "<GROUP_ID_CASUAL>": {
+        "interjectChance": 0.08,
+        "cooldownSec": 60,
+        "maxPerHour": 6,
+        "interests": [
+          "梅露露",
+          "番剧",
+          "动漫",
+          "Galgame",
+          "手办",
+          "声优",
+          "二游",
+          "B站",
+          "抽象",
+          "乐子",
+          "配队"
+        ]
+      }
+    },
+    "ownerBrief": {
+      "enabled": false,
+      "lines": 12,
+      "groups": []
+    },
+    "ignoreAtOthers": true,
+    "crossRead": "off"
+  },
+  "titleFilter": {
+    "enabled": false,
+    "groups": [],
+    "title": "大肥鱼"
+  },
+  "voice": {
+    "enabled": true,
+    "engine": "auto",
+    "cosyvoice": {
+      "url": "http://127.0.0.1:50000",
+      "mode": "sft",
+      "spkId": "中文女",
+      "instruct": "",
+      "sampleRate": 22050
+    },
+    "gptsovits": {
+      "url": "http://127.0.0.1:9880",
+      "refAudio": "",
+      "promptText": "",
+      "promptLang": "zh",
+      "textLang": "zh"
+    },
+    "http": {
+      "urlTemplate": "",
+      "method": "GET",
+      "headers": "",
+      "body": "",
+      "sampleRate": 24000
+    },
+    "voice": "zh-CN-XiaoyiNeural",
+    "rate": "+0%",
+    "pitch": "+0Hz",
+    "autoChance": 0,
+    "autoMaxChars": 60,
+    "asr": false,
+    "emojiSeparate": true,
+    "songVoice": "",
+    "songPitch": 0
+  },
+  "stickers": {
+    "enabled": true,
+    "faces": true,
+    "autoChance": 0,
+    "collect": true,
+    "collectMode": "auto",
+    "fromGroups": true,
+    "fromPrivate": true,
+    "maxPerHour": 15,
+    "maxLibrary": 300,
+    "caption": true,
+    "captionModel": {
+      "provider": "siliconflow",
+      "model": "Qwen/Qwen3-VL-30B-A3B-Instruct"
+    }
+  },
+  "diary": {
+    "enabled": false,
+    "timesPerDay": 1,
+    "windowStart": "11:00",
+    "windowEnd": "23:00",
+    "minGapMinutes": 240,
+    "attachImage": false,
+    "rich": {
+      "enabled": false,
+      "stickers": false,
+      "browsing": false,
+      "local": false,
+      "folder": "",
+      "maxImages": 2
+    },
+    "archive": {
+      "enabled": false,
+      "folder": ""
+    },
+    "minChars": 60,
+    "maxChars": 140,
+    "visibility": "selected",
+    "audienceQQs": "<YOUR_OWNER_QQ>",
+    "replyOwn": false
+  },
+  "local": {
+    "tts": true,
+    "image": false,
+    "song": false,
+    "asr": false,
+    "video": false,
+    "videoTimeoutMin": 20
+  },
+  "bili": {
+    "enabled": true,
+    "sessdata": "",
+    "biliJct": "",
+    "ownerName": "",
+    "cookie": "",
+    "autoBrowse": true,
+    "intervalHours": 5,
+    "maxRunsPerDay": 2,
+    "perRun": 2,
+    "keywords": "<YOUR_KEYWORDS>",
+    "minViews": 10000,
+    "maxAgeDays": 30,
+    "comment": false,
+    "maxCommentsPerDay": 3,
+    "reply": false,
+    "maxRepliesPerDay": 6,
+    "danmakuEnabled": false,
+    "autoDanmaku": false,
+    "maxDanmakuPerDay": 3,
+    "shareToOwner": true,
+    "shareToGroups": [
+      "<GROUP_ID_CORE_ACG>",
+      "<GROUP_ID_MERCH>"
+    ],
+    "like": false,
+    "vision": false,
+    "visionFrames": 6,
+    "ffmpegPath": "",
+    "shotChance": 0,
+    "shotLibrary": 300
+  },
+  "douyin": {
+    "enabled": false,
+    "autoBrowse": true,
+    "intervalHours": 4,
+    "maxRunsPerDay": 3,
+    "perRun": 5,
+    "maxWatchPerDay": 30,
+    "dwellMin": 8,
+    "dwellMax": 40,
+    "browserPath": "",
+    "shareBias": "proactive",
+    "ownerDm": true,
+    "dmPollMinutes": 3,
+    "shareTo": "douyin",
+    "owner": {
+      "input": "",
+      "secUid": "",
+      "uid": "",
+      "nickname": "",
+      "confirmedInput": ""
+    },
+    "caps": {
+      "like": 30,
+      "comment": 3,
+      "share": 5,
+      "atOwner": 3
+    },
+    "gate": {
+      "maxWritesPerDay": 40,
+      "minWriteGapSec": 20,
+      "newAccountDays": 3
+    }
+  },
+  "heybox": {
+    "enabled": false,
+    "cookie": "",
+    "autoBrowse": true,
+    "intervalHours": 4,
+    "maxRunsPerDay": 6,
+    "perRun": 3,
+    "likeDaily": 10,
+    "commentDaily": 3,
+    "maxPostsPerDay": 3,
+    "defaultTopic": 7214,
+    "postStyle": "mix",
+    "shareToOwner": true,
+    "shareBias": "normal",
+    "shareDaily": 3,
+    "topicMode": "manual",
+    "postWordsMin": 0,
+    "postWordsMax": 0,
+    "dailyPosts": [],
+    "offPeakOnly": false,
+    "peakStartAM": 9,
+    "peakEndAM": 12,
+    "peakStartPM": 14,
+    "peakEndPM": 18,
+    "peakWeekend": false
+  },
+  "qzoneSocial": {
+    "enabled": false,
+    "replyOwn": false,
+    "commentFriends": false,
+    "friendChance": 0.2,
+    "ownerChance": 0.7,
+    "like": false,
+    "maxPerDay": 5,
+    "intervalMin": 45
+  },
+  "speakUp": {
+    "enabled": true,
+    "idleMinutes": 90,
+    "minIntervalMinutes": 150,
+    "groups": [
+      "<GROUP_ID_CASUAL>",
+      "<GROUP_ID_GAMING>",
+      "<GROUP_ID_FRIENDS>",
+      "<GROUP_ID_CORE_ACG>",
+      "<GROUP_ID_MERCH>"
+    ],
+    "groupMaxPerDay": 2,
+    "maxIntervalMinutes": 300,
+    "maxPerDay": 3,
+    "allow": [],
+    "nudge": true,
+    "awakeFrom": 8,
+    "awakeTo": 23
+  },
+  "mood": {
+    "enabled": true,
+    "halfLifeHours": 1,
+    "judge": true,
+    "base": 65
+  },
+  "chat": {
+    "seedHistory": true,
+    "seedHistoryCount": 20
+  },
+  "memory": {
+    "enabled": true,
+    "recallCount": 6,
+    "recallMode": "always",
+    "recallTriggers": [
+      "上次",
+      "上回",
+      "之前",
+      "以前",
+      "那天",
+      "那次",
+      "还记得",
+      "记不记得",
+      "说过",
+      "提过",
+      "答应",
+      "约好",
+      "那时候"
+    ],
+    "dailyConsolidate": false,
+    "consolidateTimes": [
+      "04:00",
+      "16:00"
+    ],
+    "keepChatlogDays": 14,
+    "keepChatlogSet": true,
+    "mergeGroups": false,
+    "compress": true,
+    "compressAfterDays": 14,
+    "instantCommands": true,
+    "groupMemory": true,
+    "searchRrf": true,
+    "profileFieldChars": 40,
+    "profilePeople": 2,
+    "profileChars": 240,
+    "chatImpression": true,
+    "chatImpressionChars": 120,
+    "dislikeSilence": 0.85,
+    "shortTerm": false,
+    "shortTermHours": 2,
+    "shortTermIdleMinutes": 3,
+    "shortTermChars": 150,
+    "gistEnabled": true,
+    "gistDays": 180,
+    "impressionDays": 365,
+    "gistDailyBatches": 6,
+    "tierDays": {
+      "1": 7,
+      "2": 30,
+      "3": 90
+    },
+    "extractIdleMinutes": 0,
+    "extractMinLines": 20,
+    "extractDailyBatches": 24,
+    "capacity": {
+      "auto": 2000,
+      "event": 600,
+      "diary": 400
+    },
+    "eventExpireDays": 90,
+    "vector": {
+      "enabled": true,
+      "baseUrl": "https://api.siliconflow.cn/v1",
+      "model": "BAAI/bge-m3",
+      "apiKey": "<YOUR_APIKEY>"
+    },
+    "crossContext": false,
+    "isolateMemberProfiles": true
+  },
+  "song": {
+    "enabled": false,
+    "root": "",
+    "voice": "",
+    "pitch": 0,
+    "neteaseCookie": "",
+    "separatorModel": "model_bs_roformer_ep_317_sdr_12.9755.ckpt",
+    "maxVoiceSec": 120,
+    "clipStart": "auto",
+    "vocalVolume": 1,
+    "instVolume": 0.8,
+    "ownerOnly": true,
+    "keepWork": false,
+    "pypiMirror": "auto"
+  },
+  "tabs": {},
+  "modules": {},
+  "safeMode": false,
+  "ext": {
+    "meme-wiki": {
+      "enabled": true,
+      "autoSync": true,
+      "syncHours": 12,
+      "maxHints": 2,
+      "hintChars": 300,
+      "toolChars": 1600
+    },
+    "poke-pro": {
+      "followProb": 0.1,
+      "weightAntipoke": 40,
+      "weightLlm": 45,
+      "weightFace": 15,
+      "weightMeme": 0,
+      "weightRecord": 0,
+      "weightBan": 0,
+      "weightCommand": 0,
+      "antipokeMaxTimes": 2,
+      "llmTemplate": "{username} 戳了你一下。按高坂桐乃的口吻用 1 句 10 字以内极短口语顶回去（嘴硬嫌弃但别真骂脏话），可带 1 个二次元颜文字，严禁输出 <face:...> 或 <sticker:...> 标签，严禁卖萌呜呜呜。",
+      "facePool": "4,14,15,21,23,25,26,27,31,46,97,98,18,265,266,267,271,287,312,352,427",
+      "faceMaxCopy": 3,
+      "memeTexts": "哈？戳我干嘛\n烦死了别戳\n你是笨蛋吗\n手痒是不是\n再戳我真生气了",
+      "memeCooldownSec": 3,
+      "memePaths": "",
+      "fallbackToFace": true,
+      "recordPool": "",
+      "banDuration": 60,
+      "banDelta": 30,
+      "banTemplate": "{username} 戳了你一下, 然后被你禁言了, 请你用一句话嘲讽一下, 确保符合人设的同时夹带幸灾乐祸的情绪, 考虑上下文, 确保通顺不突兀",
+      "banFailTemplate": "{username} 戳了你一下, 你因为你的身份比这人低而无法禁言这人, 请你用一句话吐槽一下, 确保符合人设的同时夹带生气甚至愤怒的情绪, 考虑上下文, 确保通顺不突兀",
+      "commandPool": "盒,捣,踩,玩,拍,丢,揍,爬,锤,吃,敲,滚,啃,捏,小丑,震动,晃脑,上香",
+      "pokeMaxTimes": 5,
+      "pokeIntervalSec": 0.5,
+      "pokeKeywords": "<YOUR_POKEKEYWORDS>",
+      "schedulerEnabled": false,
+      "schedulerCron": "30 22 * * *",
+      "schedulerTargets": "",
+      "schedulerTimes": 1,
+      "enabled": true,
+      "pokeCooldownSec": 15,
+      "weights": {
+        "antipoke": 35,
+        "llm": 35,
+        "face": 15,
+        "sticker": 15,
+        "voice": 0,
+        "ban": 0,
+        "command": 0
+      }
+    },
+    "tieba-reader": {
+      "enabled": true,
+      "cookie": "",
+      "bars": "棕色尘埃2,galgame,新番,弱智",
+      "interests": "棕色尘埃2,galgame,美少女游戏,新番,番剧,二次元,梅露露,抽象乐子",
+      "autoBrowse": true,
+      "intervalMinutes": 30,
+      "maxSharesPerDay": 3,
+      "startHour": 9,
+      "endHour": 23
+    },
+    "acg-master": {
+      "enabled": true,
+      "saucenaoApiKey": "<YOUR_SAUCENAOAPIKEY>",
+      "bochaApiKey": "",
+      "tavilyApiKey": ""
+    },
+    "kirino-play": {
+      "enabled": true
+    }
+  },
+  "bridge": {
+    "dshTools": false,
+    "http": false,
+    "token": "",
+    "allowTargets": "whitelist"
+  }
+}

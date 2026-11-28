@@ -1,0 +1,268 @@
+// 桐乃隐性好感与群友印象卡系统 (0 个额外 LLM 工具！Typst 0.15 杂志风手写卡片)
+// - 为每位群友按群维护隐性熟络度 (0–100)、每日涨跌上限防刷分、AI 印象标签与桐乃私密毒舌评价
+// - 严格守护哥哥 (ownerQQ <YOUR_OWNER_QQ>) 唯一的 L3 专属兄长档位，绝不越界！
+
+import { execFile } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync, renameSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
+import { promisify } from "node:util";
+import { askLiteJson } from "./sf-lite.mjs";
+
+const execFileAsync = promisify(execFile);
+const PY_BIN = "/home/ubuntu/Aurabot/pyenv/bin/python";
+const AVATAR_CACHE = "/tmp/kirino-meme-avatars";
+const TMP_DIR = "/tmp/kirino-bond-out";
+
+const OTAKU_RE = /梅露露|俺妹|桐乃|黑猫|绫濑|沙织|galgame|gal|二游|棕色尘埃|bd2|新番|番剧|动画|动漫|手办|谷子|周边|声优|秋叶原|轻小说/i;
+const PRAISE_RE = /可爱|厉害|聪明|谢谢|谢啦|辛苦|好看|天使|真棒|帮大忙|最喜欢桐乃|权威/;
+const PROVOKE_RE = /笨蛋|变态|滚|sb\b|吃屁|脸圆|圆脸|胖了|儿童动画|垃圾番/i;
+
+mkdirSync(AVATAR_CACHE, { recursive: true });
+mkdirSync(TMP_DIR, { recursive: true });
+
+function bjDateStr() {
+  return new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+}
+
+function tierInfo(score, isOwner) {
+  if (isOwner) return { label: "L3 · 唯一哥哥", accent: "#e85d3f" };
+  if (score >= 75) return { label: "核心死党", accent: "#f76707" };
+  if (score >= 50) return { label: "里世界熟人", accent: "#e64980" };
+  if (score >= 25) return { label: "偶尔拌嘴", accent: "#339af0" };
+  return { label: "表世界路人", accent: "#7950f2" };
+}
+
+async function fetchAvatar(qq) {
+  const clean = String(qq || "").replace(/\D/g, "");
+  if (!clean) return "";
+  const f = join(AVATAR_CACHE, `${clean}.jpg`);
+  if (existsSync(f)) {
+    try {
+      if (Date.now() - statSync(f).mtimeMs < 30 * 60_000 && statSync(f).size > 500) return f;
+    } catch {}
+  }
+  try {
+    const r = await fetch(`https://q1.qlogo.cn/g?b=qq&nk=${clean}&s=640`, { signal: AbortSignal.timeout(5000) });
+    if (!r.ok) return "";
+    writeFileSync(f, Buffer.from(await r.arrayBuffer()));
+    return f;
+  } catch {
+    return "";
+  }
+}
+
+export function registerBond(api) {
+  const storeFile = api.dataDir("bonds.json");
+  let store = { records: {} };
+  let saveTimer = null;
+
+  try {
+    if (existsSync(storeFile)) store = JSON.parse(readFileSync(storeFile, "utf8")) || { records: {} };
+    if (!store.records) store.records = {};
+  } catch {
+    store = { records: {} };
+  }
+
+  function scheduleSave() {
+    if (saveTimer) return;
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      try {
+        mkdirSync(dirname(storeFile), { recursive: true });
+        const tmp = storeFile + ".tmp";
+        writeFileSync(tmp, JSON.stringify(store, null, 2), { mode: 0o600 });
+        renameSync(tmp, storeFile);
+      } catch {}
+    }, 3000);
+  }
+
+  function getOrCreate(chatId, uid, nick = "") {
+    const ownerQQ = String(api.config().ownerQQ || "<YOUR_OWNER_QQ>");
+    const isOwner = String(uid) === ownerQQ;
+    const key = isOwner ? `owner:${uid}` : `${chatId}:${uid}`;
+    let rec = store.records[key];
+    if (!rec) {
+      rec = {
+        uid: String(uid),
+        chatId: String(chatId),
+        name: String(nick || uid).slice(0, 16),
+        score: isOwner ? 92 : 28,
+        msgs: 0,
+        mediaMsgs: 0,
+        otakuHits: 0,
+        teased: 0,
+        days: [],
+        dailyKey: "",
+        dailyDelta: 0,
+        samples: [],
+        tags: isOwner ? ["笨蛋哥哥", "嘴硬心软对象", "专属咨询员"] : ["刚眼熟的群友"],
+        verdict: isOwner
+          ? "哼 虽然平时又笨又爱熬夜 但毕竟是我哥 勉强给你留个最高评价吧！"
+          : "还在观察中 平时别光潜水 多聊点像样的二次元话题呀。",
+        summaryAt: 0,
+        updatedAt: Date.now(),
+      };
+      store.records[key] = rec;
+    }
+    if (nick && nick !== "user") rec.name = String(nick).slice(0, 16);
+    if (isOwner && rec.score < 88) rec.score = 92;
+    return { key, rec, isOwner };
+  }
+
+  async function refreshPersonaNote(rec, isOwner) {
+    const j = await askLiteJson({
+      system: isOwner
+        ? "你是《我的妹妹哪有这么可爱》高坂桐乃。正在给「唯一哥哥」写私密印象卡（严禁恋爱/色情，保持傲娇毒舌兄妹感）。输出严格 JSON：{\"tags\":[\"4到6字标签1\",\"标签2\",\"标签3\"],\"verdict\":\"28到52字傲娇别扭但藏着在乎的私密评价\"}"
+        : "你是《我的妹妹哪有这么可爱》高坂桐乃。正在给一位QQ群友写私密印象卡（绝不发展恋爱或兄妹关系，保持傲娇毒舌但有趣的二次元少女口吻；注意：如果对方发图/表情包多但文字样本少，说明他爱斗图/晒图，绝不要误判成潜水党、冷场王或隐形人！）。输出严格 JSON：{\"tags\":[\"4到6字精准标签1\",\"标签2\",\"标签3\"],\"verdict\":\"28到52字桐乃毒舌又带点反差感的评价\"}",
+      prompt: `昵称：${rec.name}\n熟络度：${rec.score}/100\n互动消息：${rec.msgs}条（其中发图/表情包/转发 ${rec.mediaMsgs || 0} 次），活跃${rec.days.length}天，二次元共鸣${rec.otakuHits}次，拌嘴${rec.teased}次\n近期发言样本：${(rec.samples || []).join(" / ") || "暂少"}`,
+      maxTokens: 260,
+      temperature: 0.6,
+      timeoutMs: 9000,
+    });
+    if (j && typeof j === "object") {
+      if (Array.isArray(j.tags) && j.tags.length) rec.tags = j.tags.map((t) => String(t).slice(0, 10)).slice(0, 3);
+      if (j.verdict) rec.verdict = String(j.verdict).slice(0, 72);
+      rec.summaryAt = Date.now();
+      scheduleSave();
+    }
+  }
+
+  async function renderCardPng(rec, isOwner, scopeLabel) {
+    const t = tierInfo(rec.score, isOwner);
+    const avatarPath = await fetchAvatar(rec.uid);
+    const id = randomUUID().slice(0, 10);
+    const jf = join(TMP_DIR, `bond_${id}.json`);
+    const pf = join(TMP_DIR, `bond_${id}.png`);
+    const script = join(api.dir || dirname(fileURLToPath(import.meta.url)), "render_bond_card.py");
+    try {
+      writeFileSync(jf, JSON.stringify({
+        name: rec.name,
+        tierLabel: t.label,
+        scopeLabel,
+        accentHex: t.accent,
+        score: rec.score,
+        msgs: rec.msgs,
+        days: Math.max(1, (rec.days || []).length),
+        otakuHits: rec.otakuHits || 0,
+        tags: rec.tags || [],
+        verdict: rec.verdict || "",
+        updatedDate: bjDateStr(),
+        avatarPath,
+      }), "utf8");
+      await execFileAsync(PY_BIN, [script, jf, pf], { timeout: 20_000 });
+      return readFileSync(pf);
+    } finally {
+      try { unlinkSync(jf); } catch {}
+      try { unlinkSync(pf); } catch {}
+    }
+  }
+
+  // 1. Passive tracking + command handler for impression card
+  api.on("message", async (msg) => {
+    if (!msg || !msg.userId || !msg.chatId) return false;
+    const rawText = String(msg.text || msg.wakeText || "").trim();
+    const cleanCmd = rawText.replace(/^@\S+\s*/, "").trim();
+    const { rec, isOwner } = getOrCreate(msg.chatId, msg.userId, msg.nickname);
+
+    // Check direct impression card command FIRST
+    const cardMatch = cleanCmd.match(/^[/／]?(?:我的印象|好感度|桐乃对我的印象|印象卡|好感卡)(?:\s+(.*))?$/);
+    if (cardMatch) {
+      let targetUid = String(msg.userId);
+      let targetNick = String(msg.nickname || "");
+      // Check if @-ing another member in raw message segments
+      const botQQ = String(api.config().botQQ || "");
+      const segs = Array.isArray(msg.raw?.message) ? msg.raw.message : [];
+      const atOther = segs.find((s) => s?.type === "at" && String(s.data?.qq || "") !== botQQ && String(s.data?.qq || "") !== "all");
+      if (atOther) {
+        targetUid = String(atOther.data.qq);
+        targetNick = "";
+      }
+      const target = getOrCreate(msg.chatId, targetUid, targetNick);
+      if (Date.now() - (target.rec.summaryAt || 0) > 6 * 3600_000 || target.rec.tags.length < 2) {
+        await refreshPersonaNote(target.rec, target.isOwner);
+      }
+      try {
+        const scopeLabel = msg.kind === "private" ? "私聊专属档案" : "本群互动档案";
+        const png = await renderCardPng(target.rec, target.isOwner, scopeLabel);
+        await api.sendSegments(msg.chatId, [{ type: "image", data: { file: "base64://" + png.toString("base64") } }], "kirino-bond-card");
+        api.log.info(`[bond] 发送印象卡 target=${targetUid} score=${target.rec.score} (${png.length}B)`);
+      } catch (err) {
+        api.log.warn(`[bond] 印象卡渲染失败: ${err.message}`);
+        await api.reply(msg, `印象分 ${target.rec.score}/100（${tierInfo(target.rec.score, target.isOwner).label}）：${target.rec.verdict}`);
+      }
+      return true;
+    }
+
+    // Passive score evolution (strict ±8/day cap!)
+    const today = bjDateStr();
+    if (rec.dailyKey !== today) {
+      rec.dailyKey = today;
+      rec.dailyDelta = 0;
+    }
+    if (!rec.days.includes(today)) {
+      rec.days.push(today);
+      if (rec.days.length > 90) rec.days = rec.days.slice(-90);
+    }
+    rec.msgs++;
+    rec.updatedAt = Date.now();
+    if (/^\[(?:图片|动画表情|表情|表情包|合并转发|视频)\]/.test(rawText) || (msg.images && msg.images.length > 0)) {
+      rec.mediaMsgs = (rec.mediaMsgs || 0) + 1;
+    } else if (rawText && rawText.length >= 2) {
+      rec.samples = [...(rec.samples || []), rawText.slice(0, 36)].slice(-8);
+    }
+
+    let delta = 0;
+    if (OTAKU_RE.test(rawText)) { rec.otakuHits++; delta += 2; }
+    else if (PRAISE_RE.test(rawText)) { delta += 2; }
+    else if (PROVOKE_RE.test(rawText)) { rec.teased++; delta -= 1; }
+    else if (rawText.length >= 6 && Math.random() < 0.35) { delta += 1; }
+
+    if (delta !== 0) {
+      const nextDaily = Math.max(-8, Math.min(8, rec.dailyDelta + delta));
+      const actual = nextDaily - rec.dailyDelta;
+      rec.dailyDelta = nextDaily;
+      const minScore = isOwner ? 88 : 5;
+      rec.score = Math.max(minScore, Math.min(100, rec.score + actual));
+    }
+
+    // Lazy background impression refresh every 15 interactions
+    if (rec.msgs % 15 === 0 && Date.now() - (rec.summaryAt || 0) > 4 * 3600_000) {
+      refreshPersonaNote(rec, isOwner).catch(() => {});
+    }
+    scheduleSave();
+    return false;
+  });
+
+  // 2. Ultra-compact 1-line bond context injection
+  api.on("prompt", (content, info) => {
+    if (!Array.isArray(content) || !info?.chat || info.chat.kind === "system" || !info.senderId) return content;
+    const ownerQQ = String(api.config().ownerQQ || "<YOUR_OWNER_QQ>");
+    const isOwner = String(info.senderId) === ownerQQ;
+    const key = isOwner ? `owner:${info.senderId}` : `${info.chat.chatId}:${info.senderId}`;
+    const rec = store.records[key];
+    if (!rec || (!isOwner && rec.msgs < 3)) return content;
+    const t = tierInfo(rec.score, isOwner);
+    const tagStr = (rec.tags || []).slice(0, 3).join("、");
+    const line = `【对方印象（绝不报数字）】熟络度：${t.label}（${rec.score}/100）｜标签：${tagStr || "眼熟"}`;
+    return [{ type: "text", text: line }, ...content];
+  });
+
+  api.route("/bond/status", () => ({
+    ok: true,
+    trackedUsers: Object.keys(store.records).length,
+    top: Object.values(store.records)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 8)
+      .map((r) => ({ uid: r.uid, name: r.name, score: r.score, msgs: r.msgs, tags: r.tags })),
+  }));
+
+  api.route("/bond/smoke", async () => {
+    const ownerQQ = String(api.config().ownerQQ || "<YOUR_OWNER_QQ>");
+    const { rec, isOwner } = getOrCreate(`private:${ownerQQ}`, ownerQQ, "哥哥");
+    const buf = await renderCardPng(rec, isOwner, "私聊专属档案");
+    writeFileSync(join(TMP_DIR, "last_bond_smoke.png"), buf);
+    return { ok: true, bytes: buf.length, score: rec.score, tags: rec.tags, verdict: rec.verdict };
+  });
+}

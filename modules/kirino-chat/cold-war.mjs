@@ -1,0 +1,108 @@
+// 桐乃「真性情冷战机制」(0 额外工具、防低俗骚扰刷屏、极度贴合高坂桐乃脾气)
+// - 同一群友 10 分钟内连续发 2 次低俗/恶意骚扰词（或极端脏话），桐乃直接扔一句嫌弃并进入 5 分钟冷战不理他
+// - 冷战期间只屏蔽该群友，完全不影响群里其他人正常聊天；对方发「对不起/错了/道歉」可提前傲娇原谅
+
+const HARASS_RE = /日死你|草死你|超市你|操你|干死你|操死|母狗|骚货|发骚|舔脚|脱衣服|发裸照|给你草|草你|傻逼桐乃|sb桐乃|滚蛋吧你/i;
+const APOLOGY_RE = /对不起|我错了|错了错了|抱歉|道歉|别生气|原谅我|饶了我|不敢了|赔罪/;
+
+const STRIKE_WINDOW_MS = 10 * 60_000;
+const COLD_WAR_MS = 5 * 60_000;
+
+const BRUSH_OFF_LINES = [
+  "烦死了 恶心人的话少说 五分钟内别跟我说话 (╬◣д◢)",
+  "切 嘴这么欠 懒得理你了 自己凉快去吧 (¬_¬ )",
+  "恶心死了 离我远点 没道歉前别想我搭理你 (￣へ￣)",
+];
+
+const FORGIVE_LINES = [
+  "切 知道错就好 这次就勉强放过你 下不为例 哼 (￣へ￣)",
+  "哼 算你识相 以后再乱说话我可真不理你了 (¬_¬)",
+];
+
+export function registerColdWar(api) {
+  const strikes = new Map(); // `${chatId}:${uid}` -> [ts, ...]
+  const coldUntil = new Map(); // `${chatId}:${uid}` -> ts
+  const stats = { coldWarsTriggered: 0, forgivenEarly: 0, ignoredWhileCold: 0 };
+
+  function keyOf(chatId, uid) {
+    return `${chatId}:${uid}`;
+  }
+
+  function isCold(chatId, uid) {
+    const k = keyOf(chatId, uid);
+    const until = coldUntil.get(k) || 0;
+    if (!until) return false;
+    if (Date.now() >= until) {
+      coldUntil.delete(k);
+      return false;
+    }
+    return true;
+  }
+
+  // 1. Detect harassment strikes & apologies in group chats (never lock out owner in private chat)
+  api.on("message", async (msg) => {
+    if (!msg || msg.kind !== "group" || !msg.chatId || !msg.userId) return false;
+    const chatId = String(msg.chatId);
+    const uid = String(msg.userId);
+    const text = String(msg.text || msg.wakeText || "").replace(/^@\S+\s*/, "").trim();
+    if (!text) return false;
+
+    const k = keyOf(chatId, uid);
+
+    // If currently in cold war with this user: check if they apologize!
+    if (isCold(chatId, uid)) {
+      if (APOLOGY_RE.test(text) && (msg.mentioned || /桐乃/.test(text))) {
+        coldUntil.delete(k);
+        strikes.delete(k);
+        stats.forgivenEarly++;
+        await api.reply(msg, FORGIVE_LINES[Math.floor(Math.random() * FORGIVE_LINES.length)]);
+        api.log.info(`[cold-war] 提前原谅 ${k}`);
+        return true;
+      }
+      // Otherwise let group/decide silently ignore them (and if explicitly mentioned, intercept silently!)
+      if (msg.mentioned) {
+        stats.ignoredWhileCold++;
+        return true;
+      }
+      return false;
+    }
+
+    // Track offensive harassment directed at Kirino or repeated in group
+    if (!HARASS_RE.test(text)) return false;
+    const now = Date.now();
+    const arr = (strikes.get(k) || []).filter((t) => now - t <= STRIKE_WINDOW_MS);
+    arr.push(now);
+    strikes.set(k, arr);
+
+    if (arr.length >= 2) {
+      const dur = api.isOwner(uid) ? 2 * 60_000 : COLD_WAR_MS;
+      coldUntil.set(k, now + dur);
+      strikes.delete(k);
+      stats.coldWarsTriggered++;
+      await api.reply(msg, BRUSH_OFF_LINES[Math.floor(Math.random() * BRUSH_OFF_LINES.length)]);
+      api.log.info(`[cold-war] 触发冷战 ${k} (${Math.round(dur / 60_000)}分钟)`);
+      return true;
+    }
+    return false;
+  });
+
+  // 2. Enforce silent cold-shoulder during active cold-war window
+  api.on("group/decide", (base, info) => {
+    const msg = info?.msg;
+    if (!msg || !msg.chatId || !msg.userId) return base;
+    if (isCold(String(msg.chatId), String(msg.userId))) {
+      stats.ignoredWhileCold++;
+      return { reply: false, mode: "none", reason: "正在对该群友冷战中，不予理睬" };
+    }
+    return base;
+  });
+
+  api.route("/cold-war/status", () => {
+    const now = Date.now();
+    const active = [];
+    for (const [k, until] of coldUntil) {
+      if (until > now) active.push({ key: k, remainSec: Math.round((until - now) / 1000) });
+    }
+    return { ok: true, active, ...stats };
+  });
+}

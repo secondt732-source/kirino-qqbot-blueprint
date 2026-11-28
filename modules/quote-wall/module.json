@@ -1,0 +1,7 @@
+{
+  "id": "quote-wall",
+  "name": "入典！群友名言语录墙",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "仿 OpenMiQ/makeitaquote 与 nonebot_plugin_quote：引用消息发「入典」生成黑白渐隐头像名言海报并按群隔离存档，支持「随机语录」公开处刑。"
+}
