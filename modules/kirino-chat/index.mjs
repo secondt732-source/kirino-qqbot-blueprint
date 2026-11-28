@@ -30,6 +30,7 @@ import { registerActivePoke } from "./active-poke.mjs";
 import { registerGalBgm } from "./gal-bgm.mjs";
 import { registerMediaGuard } from "./media-guard.mjs";
 import { registerForwardReader } from "./forward-reader.mjs";
+import { registerKirinoSelfie } from "./selfie.mjs";
 
 const DAY = 24 * 60 * 60 * 1000;
 const INTERVAL = 3 * DAY;
@@ -104,7 +105,7 @@ export function registerMemoryCycle(api, now = Date.now) {
 export default {
   id: "kirino-chat",
   name: "桐乃群聊、关系分层与高保真守卫",
-  version: "4.1.0",
+  version: "4.2.0",
   api: 1,
   setup(api) {
     api.on("rules", (rules) => rules.replace(
@@ -144,6 +145,7 @@ export default {
     registerGalBgm(api);
     registerMediaGuard(api);
     registerForwardReader(api);
+    registerKirinoSelfie(api);
     registerDeAi(api);
   },
 };
