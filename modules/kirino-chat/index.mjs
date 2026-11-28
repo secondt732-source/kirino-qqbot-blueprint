@@ -12,6 +12,7 @@ import { registerTypoHumanizer } from "./typo-humanizer.mjs";
 import { registerLinkReader } from "./link-reader.mjs";
 import { registerReconnectCatchup } from "./reconnect-catchup.mjs";
 import { registerHealthCmd } from "./health-cmd.mjs";
+import { registerHippocampus } from "./hippocampus.mjs";
 import { registerEssenceAndLike } from "./essence-like.mjs";
 import { registerTypingPresence } from "./typing-presence.mjs";
 import { registerChibaWeather } from "./weather-chiba.mjs";
@@ -103,7 +104,7 @@ export function registerMemoryCycle(api, now = Date.now) {
 export default {
   id: "kirino-chat",
   name: "桐乃群聊、关系分层与高保真守卫",
-  version: "3.0.0",
+  version: "3.1.0",
   api: 1,
   setup(api) {
     api.on("rules", (rules) => rules.replace(
@@ -125,6 +126,7 @@ export default {
     registerLinkReader(api);
     registerReconnectCatchup(api);
     registerHealthCmd(api);
+    registerHippocampus(api);
     registerEssenceAndLike(api);
     registerTypingPresence(api);
     registerChibaWeather(api);

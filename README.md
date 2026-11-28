@@ -1,6 +1,6 @@
 # Kirino QQ Bot — 高保真二次元拟人陪伴型 QQ 机器人重构蓝图
 
-> **版本基线**：`kirino-chat v3.0.0 (12卷原著蒸馏版)` · `acg-master v1.2.0` · `group-daily v2.1.0` · `tts v5.1` · `Aurabot + NapCat + DeepSeek + Kimi-K2.6 + MiniMax Speech-2.8-HD + Typst 0.15`
+> **版本基线**：`kirino-chat v3.1.0 (12卷海马体情景记忆 + HippoRAG)` · `acg-master v1.2.0` · `group-daily v2.1.0` · `tts v5.1` · `Aurabot + NapCat + DeepSeek + Kimi-K2.6 + MiniMax Speech-2.8-HD + Typst 0.15`
 >
 > 本仓库为**可直接从零一键重构**的完整脱敏工程蓝图：保留全部生产级模块源码、Typst 杂志排版模板、人设 Prompt、混合模型路由配置与安装脚本；所有服务器 IP、QQ 号、群号、API Key、Cookie、Token 均已脱敏为显式 `<PLACEHOLDER>`。
 
@@ -91,6 +91,7 @@ kirino-qqbot-blueprint/
 
 | 类别 | 文件 | 核心能力 |
 | :--- | :--- | :--- |
+| **海马体情景记忆** | `hippocampus.mjs`, `kirino-episodes.json` | 仿 **HippoRAG（2-Hop PPR 实体联想扩散）+ Stanford Generative Agents（重要度/2h 防复读冷却）**：将正作 1–12 卷蒸馏为 **131 段高坂桐乃第一人称自传回忆 + 189 个实体联想图谱**，毫秒级双路联想召回 Top 1–2 段亲身往事；L0/L2/L3 严格隐私隔离 |
 | **人格保真与去 AI 味** | `deai.mjs`, `lorebook.mjs`, `kirino-canon-lines.json`, `kirino-expressions.mjs`, `kaomoji-bank.json` | 正作 12 卷原著蒸馏 **21 条精准世界书 + 79 条伏见司原笔台词 `bge-m3` 动态 Style RAG**（每轮按需召回 ≤2 条、仅占 ~100 字）；黑名单/Markdown/客服腔/原始标签过滤；真人打字节奏；315 条二次元颜文字 + LRU 防复读；语音自动补发同步情绪中文 |
 | **关系与隐性好感** | `relationship.mjs`, `bond.mjs`, `bond_card.typ`, `render_bond_card.py` | L0/L1/L2/L2+/L3(唯一哥哥) 关系分层 + 三轴情绪（Tsun/Dere/Rival）；群友隐性好感（0–100，日上限 ±8 防刷分，区分发图斗图与潜水）+ `我的印象` Typst 170 PPI 杂志风印象卡 |
 | **动态生活线与天气** | `circadian.mjs`, `weather-chiba.mjs` | 每日自动用 `Qwen3-30B-A3B` 结合**日本千叶市 Open-Meteo 实时天气**与节日/纪念日生成独一无二的穿搭与 7 时段剧情；千叶真雷暴自动触发怕打雷彩蛋；支持 `北京天气`/`千叶天气` 直查；哥哥私聊 11–22% 低概率语音彩蛋 |

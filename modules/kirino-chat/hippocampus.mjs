@@ -1,0 +1,269 @@
+// 高坂桐乃海马体情景记忆引擎 (HippoRAG 2-Hop PPR 联想扩散 + Generative Agents 重要度/防复读冷却 + BAAI/bge-m3)
+// - 将正作 1–12 卷蒸馏的 ~170 段「第一人称亲身回忆」织成实体↔情景二分图
+// - 每次聊天毫秒级完成「向量语义检索 + 实体共现 2 跳扩散联想 + 重要度加权 + 2小时防复读冷却」
+// - 严格隐私分级：L0 陌生人绝不唤醒宅/私人回忆；L2 群聊仅唤醒 general 回忆，绝不泄露 L3 哥哥私密回忆！
+// - 0 额外 LLM 工具；平时闲聊无高相关性时 0 字注入，命中时仅注入 Top 1–2 段最鲜活回忆（~130 字）！
+
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SF_CFG_PATH = "/home/ubuntu/.dsh/plugins-data/aurabot/local/siliconflow-tts.json";
+const EPISODES_PATH = join(HERE, "kirino-episodes.json");
+const INDEX_PATH = "/home/ubuntu/.dsh/plugins-data/aurabot/modules-data/kirino-chat/hippo-index.json";
+const EMBED_MODEL = "BAAI/bge-m3";
+
+const MIN_RECALL_SCORE = 0.56;
+const REFRACTORY_MS = 2 * 3600_000; // 2 hours anti-repetition suppression per chat
+const MAX_RECALLED = 2;
+
+const EMO_CN = {
+  proud: "得意",
+  angry: "气鼓鼓",
+  shy: "有点害羞",
+  touched: "嘴硬心软",
+  embarrassed: "有点窘",
+  nostalgic: "有点怀念",
+  frustrated: "有点不甘",
+};
+
+function getSfKey() {
+  try {
+    if (!existsSync(SF_CFG_PATH)) return "";
+    return String(JSON.parse(readFileSync(SF_CFG_PATH, "utf8")).apiKey || "").trim();
+  } catch { return ""; }
+}
+
+function cosine(a, b) {
+  if (!a || !b || a.length !== b.length) return 0;
+  let dot = 0, na = 0, nb = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  return na && nb ? dot / (Math.sqrt(na) * Math.sqrt(nb)) : 0;
+}
+
+export function registerHippocampus(api) {
+  let episodes = [];
+  let epById = new Map();
+  let entityToEps = {};
+  let vectors = {};
+  const queryVecCache = new Map(); // text -> { ts, vec }
+  const recentRecalled = new Map(); // chatId -> Map(epId -> ts)
+  const stats = { queries: 0, hits: 0, multiHopBoosts: 0 };
+
+  function loadBank() {
+    try {
+      if (existsSync(EPISODES_PATH)) {
+        episodes = JSON.parse(readFileSync(EPISODES_PATH, "utf8")) || [];
+        epById = new Map(episodes.map((e) => [e.id, e]));
+      }
+      if (existsSync(INDEX_PATH)) {
+        const idx = JSON.parse(readFileSync(INDEX_PATH, "utf8")) || {};
+        entityToEps = idx.entityToEps || {};
+        vectors = idx.vectors || {};
+      }
+      api.log.info(`[hippo] 海马体记忆库就绪: ${episodes.length} 段第一人称回忆, ${Object.keys(entityToEps).length} 个联想实体`);
+    } catch (err) {
+      api.log.warn(`[hippo] 加载失败: ${err.message}`);
+    }
+  }
+
+  loadBank();
+
+  async function embedQuery(text) {
+    const key = String(text || "").trim().slice(0, 160);
+    if (key.length < 3) return null;
+    const cached = queryVecCache.get(key);
+    if (cached && Date.now() - cached.ts < 300_000) return cached.vec;
+    const apiKey = getSfKey();
+    if (!apiKey) return null;
+    try {
+      const res = await fetch("https://api.siliconflow.cn/v1/embeddings", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model: EMBED_MODEL, input: [key] }),
+        signal: AbortSignal.timeout(2200),
+      });
+      if (!res.ok) return null;
+      const vec = (await res.json())?.data?.[0]?.embedding;
+      if (!Array.isArray(vec)) return null;
+      if (queryVecCache.size >= 120) queryVecCache.delete(queryVecCache.keys().next().value);
+      queryVecCache.set(key, { ts: Date.now(), vec });
+      return vec;
+    } catch {
+      return null;
+    }
+  }
+
+  // HippoRAG 2-Hop Personalized PageRank Spreading Activation + Generative Agents Composite Scoring
+  async function recallAssociative(queryText, { chatId = "", allowBrotherPrivate = false, recordUsage = true } = {}) {
+    if (!episodes.length) return [];
+    const q = String(queryText || "").trim();
+    if (q.length < 3) return [];
+    stats.queries++;
+
+    const eligible = episodes.filter((e) => allowBrotherPrivate || e.scope !== "private_brother");
+    if (!eligible.length) return [];
+
+    // 1. Direct vector similarity seed
+    const qVec = await embedQuery(q);
+    const vecScore = new Map();
+    if (qVec) {
+      for (const ep of eligible) {
+        const v = vectors[ep.id];
+        if (v) vecScore.set(ep.id, Math.max(0, cosine(qVec, v)));
+      }
+    }
+
+    // 2. Direct entity activation seed (IDF-weighted so rare specific entities like "夏漫展"/"小Fete" shine!)
+    const entityAct = new Map();
+    const totalEps = Math.max(1, episodes.length);
+    for (const [ent, epIds] of Object.entries(entityToEps)) {
+      if (ent.length >= 2 && q.toLowerCase().includes(ent.toLowerCase())) {
+        const idf = Math.log(1 + totalEps / Math.max(1, epIds.length));
+        entityAct.set(ent, idf);
+      }
+    }
+
+    // 3. HippoRAG 2-Hop Spreading Activation:
+    //    Hop 1: Top semantic episodes activate their entities (with damping 0.5)
+    const topVecSeeds = [...vecScore.entries()]
+      .filter(([, s]) => s >= 0.50)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+
+    for (const [epId, sim] of topVecSeeds) {
+      const ep = epById.get(epId);
+      if (!ep) continue;
+      for (const ent of ep.entities || []) {
+        const deg = (entityToEps[ent] || []).length || 1;
+        const idf = Math.log(1 + totalEps / deg);
+        entityAct.set(ent, (entityAct.get(ent) || 0) + 0.5 * sim * idf);
+      }
+    }
+
+    //    Hop 2: Activated entities spread energy back to ALL connected episodes!
+    const pprRaw = new Map();
+    let maxPpr = 0;
+    for (const [ent, energy] of entityAct) {
+      const linked = entityToEps[ent] || [];
+      const share = energy / Math.sqrt(Math.max(1, linked.length));
+      for (const epId of linked) {
+        const next = (pprRaw.get(epId) || 0) + share;
+        pprRaw.set(epId, next);
+        if (next > maxPpr) maxPpr = next;
+      }
+    }
+
+    // 4. Composite Generative Agents score + Refractory cooldown
+    const now = Date.now();
+    const chatRec = chatId ? recentRecalled.get(chatId) : null;
+    const ranked = [];
+
+    for (const ep of eligible) {
+      const vs = vecScore.get(ep.id) || 0;
+      const pprNorm = maxPpr > 0 ? (pprRaw.get(ep.id) || 0) / maxPpr : 0;
+      const impNorm = (ep.importance || 7) / 10;
+
+      // Require real semantic OR entity relevance (never fire solely on importance!)
+      if (vs < 0.44 && pprNorm < 0.35) continue;
+
+      let score = 0.58 * vs + 0.28 * pprNorm + 0.14 * impNorm;
+
+      // Anti-repetition refractory suppression (recently told anecdote fades for 2h)
+      const lastUsed = chatRec?.get(ep.id) || 0;
+      if (lastUsed && now - lastUsed < REFRACTORY_MS) {
+        score *= 0.35;
+      }
+
+      if (score >= MIN_RECALL_SCORE) {
+        ranked.push({
+          ep,
+          score: Number(score.toFixed(3)),
+          vecSim: Number(vs.toFixed(3)),
+          pprNorm: Number(pprNorm.toFixed(3)),
+          isMultiHop: vs < 0.52 && pprNorm >= 0.45,
+        });
+      }
+    }
+
+    ranked.sort((a, b) => b.score - a.score);
+    const chosen = ranked.slice(0, MAX_RECALLED);
+
+    if (chosen.length && recordUsage) {
+      stats.hits++;
+      if (chosen.some((x) => x.isMultiHop)) stats.multiHopBoosts++;
+      if (chatId) {
+        const m = recentRecalled.get(chatId) || new Map();
+        for (const x of chosen) m.set(x.ep.id, now);
+        recentRecalled.set(chatId, m);
+      }
+    }
+    return chosen;
+  }
+
+  // Hook into prompt: inject Top 1-2 lived Kirino autobiographical memories naturally
+  api.on("prompt", async (content, info) => {
+    if (!Array.isArray(content) || !info?.chat || info.chat.kind === "system") return content;
+    const chatId = String(info.chat.chatId || "");
+    const senderId = String(info.senderId || info.chat.userId || "");
+    const isOwner = api.isOwner(senderId);
+    const isWhitelistedGroup = info.chat.kind === "group" && (api.config().allow?.groups || []).includes(String(info.chat.groupId || ""));
+
+    // Privacy guard: NEVER recall secret otaku/brother autobiography for L0 strangers!
+    if (!isOwner && !isWhitelistedGroup) return content;
+
+    const queryText = String(info.queryText || "").trim() ||
+      content.filter((c) => c?.type === "text").map((c) => c.text || "").join(" ").slice(-160);
+    if (!queryText || queryText.length < 4) return content;
+
+    const recalled = await recallAssociative(queryText, {
+      chatId,
+      allowBrotherPrivate: isOwner && info.chat.kind === "private",
+      recordUsage: true,
+    });
+    if (!recalled.length) return content;
+
+    const lines = recalled.map((r, i) => {
+      const emo = EMO_CN[r.ep.emotion] || "往事";
+      const feel = r.ep.innerFeeling ? `（心底想法：${r.ep.innerFeeling}）` : "";
+      return `${i + 1}. [第${r.ep.vol}卷·${emo}] ${r.ep.memory}${feel}`;
+    });
+    const block = `【高坂桐乃海马体浮现的亲身往事（这是你自己过去经历过的回忆，绝不是和眼前群友一起发生的；如果正好搭得上话，就像真人突然想起往事一样顺口带一嘴，别背百科也别硬塞）】\n${lines.join("\n")}`;
+    return [{ type: "text", text: block }, ...content];
+  });
+
+  api.route("/hippo/status", () => ({
+    ok: true,
+    episodes: episodes.length,
+    entities: Object.keys(entityToEps).length,
+    vectorsLoaded: Object.keys(vectors).length,
+    ...stats,
+  }));
+
+  api.route("/hippo/query", async (req) => {
+    const q = api.core?.http?.query?.(req)?.q || "夏漫展陪黑猫摆摊";
+    const priv = api.core?.http?.query?.(req)?.priv === "1";
+    const res = await recallAssociative(q, { allowBrotherPrivate: priv, recordUsage: false });
+    return {
+      ok: true,
+      query: q,
+      results: res.map((r) => ({
+        id: r.ep.id,
+        vol: r.ep.vol,
+        title: r.ep.title,
+        score: r.score,
+        vecSim: r.vecSim,
+        pprNorm: r.pprNorm,
+        multiHop: r.isMultiHop,
+        entities: r.ep.entities,
+        memory: r.ep.memory,
+        innerFeeling: r.ep.innerFeeling,
+      })),
+    };
+  });
+}
