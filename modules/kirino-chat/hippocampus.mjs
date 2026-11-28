@@ -15,9 +15,22 @@ const EPISODES_PATH = join(HERE, "kirino-episodes.json");
 const INDEX_PATH = "/home/ubuntu/.dsh/plugins-data/aurabot/modules-data/kirino-chat/hippo-index.json";
 const EMBED_MODEL = "BAAI/bge-m3";
 
-const MIN_RECALL_SCORE = 0.56;
-const REFRACTORY_MS = 2 * 3600_000; // 2 hours anti-repetition suppression per chat
+const MIN_RECALL_SCORE = 0.46;
+const REFRACTORY_MS = 90 * 60_000; // 2 hours anti-repetition suppression per chat
 const MAX_RECALLED = 2;
+
+// Colloquial QQ slang -> Vol 1-12 canonical entity aliases so everyday chat naturally triggers lived memories!
+const COLLOQUIAL_ALIAS_RULES = [
+  { re: /熬夜|通宵|肝游戏|偷玩|妹游|galgame|推gal/i, ents: ["妹系游戏", "和妹妹谈恋爱吧", "真妹大歼", "暗格"] },
+  { re: /被发现|抓包|搜房间|藏东西|我爸|老爸|老爹|管得严/i, ents: ["高坂大介", "人生咨询", "暗格", "美少女游戏"] },
+  { re: /漫展|摆摊|同人展|同人本|出cos|cosplay|本子/i, ents: ["夏漫展", "Comiket", "黑猫", "沙织"] },
+  { re: /写小说|赶稿|卡文|轻小说|投稿|编辑|笔名|黑历史|动画化/i, ents: ["妹☆空", "理乃", "小Fete", "熊谷龙之介"] },
+  { re: /模特|拍摄|杂志|穿搭|原宿|涉谷|逛街|衣服/i, ents: ["读者模特", "绫濑", "新垣绫濑"] },
+  { re: /吵架|绝交|和好|中二|夜魔|神猫|五更/i, ents: ["黑猫", "五更琉璃", "MASCHERA"] },
+  { re: /梅露露|手办|秋叶原|谷子|周边|限定|克拉拉/i, ents: ["梅露露", "星尘☆小魔女梅露露", "秋叶原", "沙织"] },
+  { re: /田径|跑步|比赛|留学|美国|训练|天才/i, ents: ["田径", "留学", "莉娅"] },
+  { re: /老哥|哥哥|兄贵|人生咨询|吵架了|帮忙/i, ents: ["老哥", "高坂京介", "人生咨询"] },
+];
 
 const EMO_CN = {
   proud: "得意",
@@ -123,17 +136,31 @@ export function registerHippocampus(api) {
     // 2. Direct entity activation seed (IDF-weighted so rare specific entities like "夏漫展"/"小Fete" shine!)
     const entityAct = new Map();
     const totalEps = Math.max(1, episodes.length);
+    const qLow = q.toLowerCase();
     for (const [ent, epIds] of Object.entries(entityToEps)) {
-      if (ent.length >= 2 && q.toLowerCase().includes(ent.toLowerCase())) {
+      if (ent.length >= 2 && qLow.includes(ent.toLowerCase())) {
         const idf = Math.log(1 + totalEps / Math.max(1, epIds.length));
-        entityAct.set(ent, idf);
+        entityAct.set(ent, (entityAct.get(ent) || 0) + idf);
+      }
+    }
+    // Colloquial alias bridge -> boost matching canonical entities
+    for (const rule of COLLOQUIAL_ALIAS_RULES) {
+      if (!rule.re.test(q)) continue;
+      for (const aliasEnt of rule.ents) {
+        const aLow = aliasEnt.toLowerCase();
+        for (const [ent, epIds] of Object.entries(entityToEps)) {
+          if (ent.toLowerCase().includes(aLow) || aLow.includes(ent.toLowerCase())) {
+            const idf = Math.log(1 + totalEps / Math.max(1, epIds.length));
+            entityAct.set(ent, (entityAct.get(ent) || 0) + 0.72 * idf);
+          }
+        }
       }
     }
 
     // 3. HippoRAG 2-Hop Spreading Activation:
     //    Hop 1: Top semantic episodes activate their entities (with damping 0.5)
     const topVecSeeds = [...vecScore.entries()]
-      .filter(([, s]) => s >= 0.50)
+      .filter(([, s]) => s >= 0.43)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 6);
 
@@ -171,7 +198,7 @@ export function registerHippocampus(api) {
       const impNorm = (ep.importance || 7) / 10;
 
       // Require real semantic OR entity relevance (never fire solely on importance!)
-      if (vs < 0.44 && pprNorm < 0.35) continue;
+      if (vs < 0.39 && pprNorm < 0.25) continue;
 
       let score = 0.58 * vs + 0.28 * pprNorm + 0.14 * impNorm;
 
@@ -218,9 +245,11 @@ export function registerHippocampus(api) {
     // Privacy guard: NEVER recall secret otaku/brother autobiography for L0 strangers!
     if (!isOwner && !isWhitelistedGroup) return content;
 
-    const queryText = String(info.queryText || "").trim() ||
-      content.filter((c) => c?.type === "text").map((c) => c.text || "").join(" ").slice(-160);
-    if (!queryText || queryText.length < 4) return content;
+    const rawUserLines = content
+      .filter((c) => c?.type === "text" && typeof c.text === "string")
+      .flatMap((c) => c.text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("【")));
+    const queryText = String(info.queryText || "").trim() || rawUserLines.slice(-3).join(" ").slice(-160);
+    if (!queryText || queryText.length < 3) return content;
 
     const recalled = await recallAssociative(queryText, {
       chatId,
@@ -235,6 +264,7 @@ export function registerHippocampus(api) {
       return `${i + 1}. [第${r.ep.vol}卷·${emo}] ${r.ep.memory}${feel}`;
     });
     const block = `【高坂桐乃海马体浮现的亲身往事（这是你自己过去经历过的回忆，绝不是和眼前群友一起发生的；如果正好搭得上话，就像真人突然想起往事一样顺口带一嘴，别背百科也别硬塞）】\n${lines.join("\n")}`;
+    api.log.info(`[hippo] 唤醒原著回忆 (${chatId}): ${recalled.map((r) => `Vol.${r.ep.vol}:${r.ep.title}(${r.score})`).join(" | ")}`);
     return [{ type: "text", text: block }, ...content];
   });
 

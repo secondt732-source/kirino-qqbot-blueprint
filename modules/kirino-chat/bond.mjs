@@ -18,6 +18,18 @@ const TMP_DIR = "/tmp/kirino-bond-out";
 const OTAKU_RE = /梅露露|俺妹|桐乃|黑猫|绫濑|沙织|galgame|gal|二游|棕色尘埃|bd2|新番|番剧|动画|动漫|手办|谷子|周边|声优|秋叶原|轻小说/i;
 const PRAISE_RE = /可爱|厉害|聪明|谢谢|谢啦|辛苦|好看|天使|真棒|帮大忙|最喜欢桐乃|权威/;
 const PROVOKE_RE = /笨蛋|变态|滚|sb\b|吃屁|脸圆|圆脸|胖了|儿童动画|垃圾番/i;
+const GRUDGE_RULES = [
+  { re: /笔名.*(?:巴|爸)|喊我.*(?:巴|爸|主|公|爹|爷)|叫我.*(?:巴|爸|主|公|爹|义父)|我是你.*(?:爹|爸|义父)/i, note: "试图拿谐音笔名占我便宜" },
+  { re: /脸圆|圆脸|胖了|婴儿肥|儿童动画|梅露露.*(?:幼稚|垃圾)/i, note: "嘴欠吐槽我脸圆或黑梅露露" },
+  { re: /人机|像ai|机器人|人工智障/i, note: "嘴欠说我像人机" },
+  { re: /一发入魂|双黄|十连出货|欧皇|晒欧/i, note: "在我面前嚣张晒抽卡欧气" },
+];
+const FAVOR_RULES = [
+  { re: /梅露露.*(?:神|好看|最棒|可爱|超燃)|妹空.*(?:好看|神作)|桐乃.*(?:努力|厉害|超可爱|好看)/i, note: "很有眼光地夸过梅露露或我的努力" },
+  { re: /早点睡|注意休息|别太累|辛苦了|给你带|买梅露露/i, note: "嘴笨但还挺会关心人" },
+];
+const GRUDGE_TTL_MS = 7 * 86400_000;
+const FAVOR_TTL_MS = 14 * 86400_000;
 
 mkdirSync(AVATAR_CACHE, { recursive: true });
 mkdirSync(TMP_DIR, { recursive: true });
@@ -219,6 +231,23 @@ export function registerBond(api) {
     else if (PROVOKE_RE.test(rawText)) { rec.teased++; delta -= 1; }
     else if (rawText.length >= 6 && Math.random() < 0.35) { delta += 1; }
 
+    // Kirino grudge & favor private notebook (0 extra LLM cost!)
+    const nowTs = Date.now();
+    rec.grudges = (rec.grudges || []).filter((x) => nowTs - (x.at || 0) < GRUDGE_TTL_MS);
+    rec.favors = (rec.favors || []).filter((x) => nowTs - (x.at || 0) < FAVOR_TTL_MS);
+    for (const gr of GRUDGE_RULES) {
+      if (gr.re.test(rawText)) {
+        rec.grudges = [{ note: gr.note, at: nowTs }, ...rec.grudges.filter((x) => x.note !== gr.note)].slice(0, 3);
+        break;
+      }
+    }
+    for (const fv of FAVOR_RULES) {
+      if (fv.re.test(rawText)) {
+        rec.favors = [{ note: fv.note, at: nowTs }, ...rec.favors.filter((x) => x.note !== fv.note)].slice(0, 3);
+        break;
+      }
+    }
+
     if (delta !== 0) {
       const nextDaily = Math.max(-8, Math.min(8, rec.dailyDelta + delta));
       const actual = nextDaily - rec.dailyDelta;
@@ -245,7 +274,13 @@ export function registerBond(api) {
     if (!rec || (!isOwner && rec.msgs < 3)) return content;
     const t = tierInfo(rec.score, isOwner);
     const tagStr = (rec.tags || []).slice(0, 3).join("、");
-    const line = `【对方印象（绝不报数字）】熟络度：${t.label}（${rec.score}/100）｜标签：${tagStr || "眼熟"}`;
+    const nowP = Date.now();
+    const gList = (rec.grudges || []).filter((x) => nowP - (x.at || 0) < GRUDGE_TTL_MS).map((x) => x.note);
+    const fList = (rec.favors || []).filter((x) => nowP - (x.at || 0) < FAVOR_TTL_MS).map((x) => x.note);
+    const extraNotes = [];
+    if (gList.length && Math.random() < 0.45) extraNotes.push(`记仇小本本：${gList[0]}（偶尔可顺嘴翻旧账怼一句，别每轮都提）`);
+    if (fList.length && Math.random() < 0.45) extraNotes.push(`记恩小本本：${fList[0]}（心里暗暗记住，嘴上别太直白）`);
+    const line = `【对方印象（绝不报数字）】熟络度：${t.label}（${rec.score}/100）｜标签：${tagStr || "眼熟"}${extraNotes.length ? "｜" + extraNotes.join("｜") : ""}`;
     return [{ type: "text", text: line }, ...content];
   });
 

@@ -9,6 +9,60 @@ import { askLiteJson } from "./sf-lite.mjs";
 import { getChibaWeather } from "./weather-chiba.mjs";
 
 const CHATLOG_DIR = "/home/ubuntu/.dsh/plugins-data/aurabot/chatlog";
+const MOOD_FILE = "/home/ubuntu/.dsh/plugins-data/aurabot/mood.json";
+const KIRINO_MOOD_FLOOR = 44;
+
+const BROTHER_CONSULT_ARCS = [
+  "……人生咨询 有！《妹☆空》下一章卡文卡到抓狂，明明大纲超棒的，怎么写都不顺手",
+  "……人生咨询 有！刚才又和黑猫因为《梅露露》和她那个中二番吵了一架，气死我了",
+  "……人生咨询 有！新出的限定版妹系游戏盒子超大，房间暗格快塞不下了，被老爸看到就完了",
+  "……人生咨询 有！绫濑最近眼神怪怪的，总觉得她好像快察觉我在藏什么东西了",
+  "……人生咨询 有！下周杂志外拍要穿的新款搭配好纠结，明明我穿哪套都好看啦……你别敷衍！",
+  "……人生咨询 有！田径部新来的家伙跑得还挺快，我可绝对不能输，帮我想想怎么加练",
+  "……人生咨询 有！秋叶原那款限定《梅露露》手办补货了，但我下午有拍摄赶不上排队啊！",
+  "……人生咨询 有！沙织周末拉了个线下宅友茶会，你说我穿哪套去既显眼又不会被认出是模特？",
+];
+
+const GROUP_SPEAKUP_ANGLES = [
+  "聊一句今天刷《梅露露》或补新番时看到的离谱/神回桥段，顺手安利或吐槽",
+  "分享一句刚拍完杂志外景或练完田径累得半死的现充日常小抱怨",
+  "吐槽一句最近在秋叶原/网店看手办谷子、或者二游抽卡的欧非玄学",
+  "随口提一句刚才跟黑猫吵品味或被沙织拉着聊宅话题的趣事（自然带过，不编群友共同经历）",
+  "傲娇吐槽一句今天千叶天气和穿搭，顺手问群里都在摸鱼干嘛",
+];
+
+function getSeasonLabel(dateKey) {
+  const m = Number(String(dateKey || "").slice(5, 7)) || 11;
+  if (m >= 3 && m <= 5) return `${m}月春季`;
+  if (m >= 6 && m <= 8) return `${m}月夏季`;
+  if (m >= 9 && m <= 10) return `${m}月秋季`;
+  return `${m}月深秋初冬`;
+}
+
+function kirinoMoodVibe(val) {
+  if (val >= 75) return "兴致高昂（得意/安利欲很强）";
+  if (val >= 56) return "元气满满（正常自信傲娇辣妹）";
+  if (val >= 42) return "有点小脾气（好胜爱拌嘴，元气十足绝不委屈）";
+  return "气鼓鼓炸毛（毒舌好胜但精力十足，绝不哭唧唧抑郁）";
+}
+
+function stabilizeKirinoMood(logFn) {
+  try {
+    if (!existsSync(MOOD_FILE)) return;
+    const st = JSON.parse(readFileSync(MOOD_FILE, "utf8"));
+    const cur = Number(st?.value);
+    if (Number.isFinite(cur) && cur < KIRINO_MOOD_FLOOR) {
+      const next = Math.min(62, Math.max(50, Math.round(cur + 28)));
+      st.value = next;
+      st.at = Date.now();
+      st.reason = "田径少女元气回血（高坂桐乃是好胜炸毛而非抑郁低落）";
+      const tmp = MOOD_FILE + ".tmp";
+      writeFileSync(tmp, JSON.stringify(st, null, 2), "utf8");
+      renameSync(tmp, MOOD_FILE);
+      if (logFn) logFn(`[circadian v3] 桐乃元气韧性校准: mood ${cur} -> ${next}`);
+    }
+  } catch {}
+}
 const SPEAKUP_PROMPT_RE = /冷场|主动|搭话|好久没说话|发一条|闲聊开场|speakup|破冰|打个招呼/i;
 const GREET_OR_SLEEP_RE = /早安|早上好|起床|晚安|睡了|熬夜|睡不着|困死了|加班|累死了|好累|想你|在干嘛|无聊|陪我|开心|难过|气死|笨蛋|讨厌|喜欢|谢谢|加油|辛苦/i;
 const HIGH_EMO_VOICE_RE = /梅露露|妹系|galgame|gal|妹空|黑猫|绫濑|沙织|手办|谷子|出货|十连|歪了|沉船|抽卡|新番|神回|脸圆|圆脸|小fete|打雷|停电|生日|厉害|天才|笨蛋|吵死了|烦死了|好可爱|炫耀|约会/i;
@@ -145,8 +199,8 @@ export function registerCircadian(api) {
       const chibaW = await getChibaWeather(false);
       const weatherNote = chibaW ? `【千叶市实时天气：${chibaW.temp}°C ${chibaW.desc}，${chibaW.vibe}】请让今日穿搭和行程贴合这个真实天气！` : "";
       const j = await askLiteJson({
-        system: "你是《我的妹妹哪有这么可爱》高坂桐乃的日常编剧。根据今天日期和星期，为桐乃生成一份独一无二、真实可爱的今日生活日程（严禁编造和群友/哥哥的虚假共同回忆，可涉及模特拍摄、田径部、买《梅露露》周边、和黑猫/沙织/绫濑互动、晚上偷推 Galgame）。只输出严格 JSON：{\"outfit\":\"18字内今日穿搭\",\"theme\":\"20字内今日主线事件\",\"slots\":{\"late_night\":\"22字内\",\"morning\":\"22字内\",\"forenoon\":\"22字内\",\"noon\":\"22字内\",\"afternoon\":\"22字内\",\"evening\":\"22字内\",\"prime_night\":\"22字内\"},\"speakupGroup\":\"25字内群里冷场开场方向\",\"speakupBrother\":\"25字内私聊哥哥开场方向\"}",
-        prompt: `今天是 ${now.dateKey}（${now.dayLabel}，${now.isWeekend ? "周末" : "工作日"}）。${(() => { const ms = getTodayMilestone(now, milestoneFile); return ms ? `【今日特殊节日/纪念日：${ms.name}】${ms.note}` : ""; })()}${weatherNote}请纯按高坂桐乃的高中生模特+宅女日常来编排，绝不抄袭网络烂梗。`,
+        system: "你是《我的妹妹哪有这么可爱》原著 1–12 卷高坂桐乃的日常编剧。严格遵守原著设定：1）桐乃是 14 岁千叶县初中生（不是高中生），田径部王牌+东京原宿/涉谷杂志读者模特；2）高坂家没有养猫狗或任何宠物（严禁出现猫爪/宠物）；3）黑猫（五更琉璃）是傲娇中二毒舌女同学不是真猫，沙织是御宅大姐头，绫濑是温柔但偏执的闺蜜；4）《梅露露》是动画不是偷推游戏，她只在自己粉红房间书柜暗格里偷推妹系 Galgame（《真妹大歼 Siscalypse》《和妹妹谈恋爱吧》）；5）穿搭和拍摄企划必须严格符合当前真实月份季节，绝不编造和群友/哥哥的虚假共同回忆。只输出严格 JSON：{\"outfit\":\"18字内当季穿搭\",\"theme\":\"20字内今日主线\",\"slots\":{\"late_night\":\"22字内\",\"morning\":\"22字内\",\"forenoon\":\"22字内\",\"noon\":\"22字内\",\"afternoon\":\"22字内\",\"evening\":\"22字内\",\"prime_night\":\"22字内\"},\"speakupGroup\":\"25字内群里冷场开场方向\",\"speakupBrother\":\"25字内私聊哥哥开场方向\"}",
+        prompt: `今天是 ${now.dateKey}（${getSeasonLabel(now.dateKey)}，${now.dayLabel}，${now.isWeekend ? "周末" : "工作日"}）。${(() => { const ms = getTodayMilestone(now, milestoneFile); return ms ? `【今日特殊节日/纪念日：${ms.name}】${ms.note}` : ""; })()}${weatherNote}请严格按 14 岁初中生模特+隐宅高坂桐乃的当季真实日常编排，无宠物，黑猫是人类中二宅友，绝不抄袭网络烂梗。`,
         maxTokens: 520,
         temperature: 0.75,
         timeoutMs: 12_000,
@@ -171,6 +225,10 @@ export function registerCircadian(api) {
   }
 
   loadPlan();
+  stabilizeKirinoMood((m) => api.log.info(m));
+  api.every(10 * 60_000, () => stabilizeKirinoMood((m) => api.log.info(m)), "桐乃元气情绪韧性校准");
+  const recentConsults = [];
+  let groupAngleCursor = 0;
   api.later(4000, () => ensureDailyPlan(false));
   api.every(30 * 60_000, () => {
     const now = getBeijingNow();
@@ -195,8 +253,8 @@ export function registerCircadian(api) {
     try {
       const st = moodApi?.state?.();
       if (st && typeof st.value === "number") {
-        const lbl = moodApi?.label?.() || "";
-        moodNote = `｜心情 ${Math.round(st.value)}/100${lbl ? `(${lbl})` : ""}`;
+        const eff = Math.max(KIRINO_MOOD_FLOOR, Math.round(st.value));
+        moodNote = `｜此刻状态：${kirinoMoodVibe(eff)}`;
       }
     } catch {}
 
@@ -221,8 +279,21 @@ export function registerCircadian(api) {
     const hints = [];
 
     if (SPEAKUP_PROMPT_RE.test(joined) || (!info.queryText && joined.length < 180)) {
-      const seed = isPrivateOwner ? plan.speakupBrother : plan.speakupGroup;
-      hints.push(`【主动搭话生活线参考（${plan.theme}）】${seed}（保持 1–2 句极短自然口语，绝不报时，绝不说“好久没人说话了”这类机器人话术）`);
+      if (isPrivateOwner) {
+        if (Math.random() < 0.45) {
+          const pool = BROTHER_CONSULT_ARCS.filter((x) => !recentConsults.includes(x));
+          const pick = (pool.length ? pool : BROTHER_CONSULT_ARCS)[Math.floor(Math.random() * (pool.length || BROTHER_CONSULT_ARCS.length))];
+          recentConsults.push(pick);
+          if (recentConsults.length > 5) recentConsults.shift();
+          hints.push(`【哥哥专属·人生咨询小剧场】用高坂桐乃原著经典的别扭开场（如「……人生咨询 有」），顺口抛一个简短烦恼找哥哥商量：${pick}（保持 1–2 句短口语，别长篇大论，绝不报时）。`);
+        } else {
+          hints.push(`【主动搭话生活线参考（${plan.theme}）】${plan.speakupBrother}（保持 1–2 句极短自然口语，绝不报时）。`);
+        }
+      } else {
+        const angle = GROUP_SPEAKUP_ANGLES[groupAngleCursor % GROUP_SPEAKUP_ANGLES.length];
+        groupAngleCursor++;
+        hints.push(`【主动搭话生活线参考（本群专属切入点，严禁和其他群复读同一句抱怨）】结合今日背景「${plan.theme}」但从这个独立角度自然开场：${angle}（1–2 句极短活人口语，绝不报时，绝不说“好久没人说话了”）。`);
+      }
     }
 
     const userOnly = content
@@ -279,7 +350,7 @@ export function registerCircadian(api) {
     const plan = getLivePlan(now);
     return {
       ok: true,
-      version: "2.3.0",
+      version: "3.0.0",
       todayMilestone: getTodayMilestone(now, milestoneFile),
       beijingTime: `${now.dateKey} ${now.dayLabel} ${now.hhmm}`,
       slot: slotId,
