@@ -3,6 +3,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const SERIOUS_RE = /吵起来|滚出去|真生气了|别开玩笑|严肃点|报警|去世|住院|抢救|抑郁|不想活|自杀|自残|分手了|裁员|被骗|出车祸|救命啊/i;
 const SHOWOFF_IMG_RE = /出货|十连|单抽|抽卡|歪了|沉船|保底|满命|满星|手办|谷子|景品|周边|到货|战绩|通关|晒欧|立牌|补款/i;
+const KIRINO_CORE_OBS_RE = /梅露露|俺妹|我的妹妹|妹空|妹☆空|小fete|五更琉璃|黑猫|星野克拉拉|流星冲击/i;
+const KIRINO_SUB_OBS_RE = /妹系|美少女游戏|galgame|新垣绫濑|绫濑|槙岛沙织|沙织|高坂京介|理乃|田村麻奈实/i;
 const SPEAKUP_FILE = "/home/ubuntu/.dsh/plugins-data/aurabot/speakup.json";
 
 const FRIEND_SLICE_POOL = [
@@ -21,6 +23,7 @@ const GROUP_VIBE_HINTS = {
 export function registerGroupEq(api) {
   const unignoredSpeakups = new Map(); // chatId -> consecutive ignored speakups
   const lastSpeakupAt = new Map();     // chatId -> timestamp
+  const lastObsAt = new Map();         // groupId -> last obsession interject ts
 
   // 1. Serious-topic auto-silence + gacha/figure showoff image banter in group/decide
   api.on("group/decide", (base, info) => {
@@ -33,11 +36,39 @@ export function registerGroupEq(api) {
       return { reply: false, mode: "none", reason: "群里在聊严肃或争执话题，保持静默不插嘴" };
     }
 
+    // Respect quietHours & direct messages to other members for proactive interjects
+    const policy = info?.policy;
+    const nowTs = info?.now || Date.now();
+    let isQuiet = false;
+    if (Array.isArray(policy?.quietHours) && policy.quietHours.length === 2) {
+      const [qs, qe] = policy.quietHours;
+      const h = new Date(nowTs).getHours();
+      isQuiet = qs < qe ? (h >= qs && h < qe) : (qs > qe && (h >= qs || h < qe));
+    }
+    const talkingToOther = Boolean(msg.atOthers || msg.replyId);
+
+    // Kirino Soul-Topic Radar: Meruru / Oreimo / Kuroneko / Imouto Galgame -> high-priority lively jump-in!
+    if (!explicit && !capped && !base?.reply && !isQuiet && !talkingToOther) {
+      const gid = String(msg.groupId || "");
+      const obsGap = nowTs - (lastObsAt.get(gid) || 0);
+      if (KIRINO_CORE_OBS_RE.test(text) && obsGap >= 20_000) {
+        if (Math.random() < 0.85) {
+          lastObsAt.set(gid, nowTs);
+          return { reply: true, mode: "interject", reason: "桐乃本命话题雷达（梅露露/俺妹/黑猫）" };
+        }
+      } else if (KIRINO_SUB_OBS_RE.test(text) && obsGap >= 30_000) {
+        if (Math.random() < 0.55) {
+          lastObsAt.set(gid, nowTs);
+          return { reply: true, mode: "interject", reason: "桐乃核心宅话题触发" };
+        }
+      }
+    }
+
     // Gacha / figure / merch showoff with image -> lively Kirino reaction (if not capped)
-    if (!explicit && !capped && !base?.reply && SHOWOFF_IMG_RE.test(text)) {
+    if (!explicit && !capped && !base?.reply && !isQuiet && !talkingToOther && SHOWOFF_IMG_RE.test(text)) {
       const hasImg = (msg.images && msg.images.length > 0) || /\[图片\]/.test(text);
       const gid = String(msg.groupId || "");
-      const textChance = (gid === "<GROUP_ID_GAMING>" || gid === "<GROUP_ID_MERCH>") ? 0.45 : 0.30;
+      const textChance = (gid === "<GROUP_ID_GAMING>" || gid === "<GROUP_ID_MERCH>") ? 0.55 : 0.38;
       if (hasImg || Math.random() < textChance) {
         return { reply: true, mode: "interject", reason: "晒卡/手办/周边围观吐槽" };
       }
@@ -107,7 +138,7 @@ export function registerGroupEq(api) {
 
   api.route("/eq/status", () => ({
     ok: true,
-    version: "2.0.0",
+    version: "2.1.0",
     kaomojiAligned: true,
     groupProfiles: Object.keys(GROUP_VIBE_HINTS),
     ignoredSpeakups: Object.fromEntries(unignoredSpeakups),
