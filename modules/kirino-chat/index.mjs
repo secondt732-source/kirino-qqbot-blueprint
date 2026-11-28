@@ -9,6 +9,9 @@ import { registerBond } from "./bond.mjs";
 import { registerHerdEcho } from "./herd-echo.mjs";
 import { registerGroupLore } from "./group-lore.mjs";
 import { registerTypoHumanizer } from "./typo-humanizer.mjs";
+import { registerLinkReader } from "./link-reader.mjs";
+import { registerEssenceAndLike } from "./essence-like.mjs";
+import { registerTypingPresence } from "./typing-presence.mjs";
 import { registerChibaWeather } from "./weather-chiba.mjs";
 import { registerImgBridge } from "./img-bridge.mjs";
 import { registerColdWar } from "./cold-war.mjs";
@@ -98,7 +101,7 @@ export function registerMemoryCycle(api, now = Date.now) {
 export default {
   id: "kirino-chat",
   name: "桐乃群聊、关系分层与高保真守卫",
-  version: "2.6.0",
+  version: "2.7.0",
   api: 1,
   setup(api) {
     api.on("rules", (rules) => rules.replace(
@@ -117,6 +120,9 @@ export default {
     registerHerdEcho(api);
     registerGroupLore(api);
     registerTypoHumanizer(api);
+    registerLinkReader(api);
+    registerEssenceAndLike(api);
+    registerTypingPresence(api);
     registerChibaWeather(api);
     registerImgBridge(api);
     registerColdWar(api);

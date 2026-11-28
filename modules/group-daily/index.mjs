@@ -377,7 +377,7 @@ async function buildDailyPosterV2(api, groupId, dateStr, mode = 'full') {
 export default {
   id: 'group-daily',
   name: '桐乃版群聊深度日报与词云',
-  version: '2.0.0',
+  version: '2.1.0',
   api: 1,
   setup(api) {
     const busy = new Set();
@@ -474,6 +474,64 @@ export default {
       '【群聊深度日报】群友让你总结群聊、出群日报、群分析或词云时，直接调 generate_group_daily 发长图，发完用极短傲娇口吻补一句即可。',
     ]);
 
+    
+    // Nightly 23:30 Beijing time automatic chronicle archival (>=15 msgs) & magazine report push (>=25 msgs)
+    const autoStateFile = api.dataDir("auto-daily-state.json");
+    let autoRunning = false;
+    function readAutoState() {
+      try { return existsSync(autoStateFile) ? JSON.parse(readFileSync(autoStateFile, "utf8")) : {}; } catch { return {}; }
+    }
+    function saveAutoState(st) {
+      try { mkdirSync(dirname(autoStateFile), { recursive: true }); writeFileSync(autoStateFile, JSON.stringify(st, null, 2), "utf8"); } catch {}
+    }
+    async function checkNightlyAuto() {
+      const cfg = api.config();
+      if (autoRunning || !cfg.enabled || cfg.dryRun) return;
+      const bj = new Date(Date.now() + 8 * 3600_000);
+      const hr = bj.getUTCHours();
+      const mi = bj.getUTCMinutes();
+      if (hr !== 23 || mi < 30 || mi > 39) return;
+      const today = bj.toISOString().slice(0, 10);
+      const st = readAutoState();
+      if (st.lastRunDate === today) return;
+      autoRunning = true;
+      st.lastRunDate = today;
+      st.results = [];
+      saveAutoState(st);
+      try {
+        const groups = cfg.allow?.groups || [];
+        for (const gid of groups) {
+          const rows = readGroupDayChatlog(gid, today);
+          if (rows.length < 15) {
+            st.results.push({ gid, msgs: rows.length, action: "skipped" });
+            continue;
+          }
+          try {
+            const full = await buildDailyPosterV2(api, gid, today, "full");
+            if (full.ok && rows.length >= 25) {
+              await api.sendSegments(`group:${gid}`, [
+                { type: "text", data: { text: `🌙 今天的群聊深度日报整理好啦 大家早点洗洗睡吧笨蛋们！\n` } },
+                { type: "image", data: { file: "base64://" + full.buf.toString("base64") } },
+              ], "group-daily-auto");
+              st.results.push({ gid, msgs: rows.length, action: "archived+sent" });
+            } else {
+              st.results.push({ gid, msgs: rows.length, action: full.ok ? "archived_only" : "failed" });
+            }
+          } catch (err) {
+            st.results.push({ gid, msgs: rows.length, action: "error:" + err.message });
+          }
+          await new Promise((r) => setTimeout(r, 8000));
+        }
+        saveAutoState(st);
+        api.log.info(`[group-daily v2.1] 夜间自动日报与老梗沉淀完成: ${JSON.stringify(st.results)}`);
+      } finally {
+        autoRunning = false;
+      }
+    }
+    api.every(60_000, checkNightlyAuto, "夜间23:30群聊日报自动沉淀");
+
+    api.route("/auto-status", () => ({ ok: true, schedule: "23:30 Beijing (>=15 msgs archive, >=25 msgs send)", state: readAutoState() }));
+
     api.route('/smoke', async () => {
       const groups = api.config().allow?.groups || ['<GROUP_ID_CASUAL>', '<GROUP_ID_GAMING>', '<GROUP_ID_FRIENDS>', '<GROUP_ID_CORE_ACG>', '<GROUP_ID_MERCH>'];
       for (const offset of [0, -1]) {
@@ -487,7 +545,7 @@ export default {
             }
             return {
               ok: full.ok,
-              version: '2.0.0',
+              version: '2.1.0',
               engine: 'typst-0.15 + qwen3-30b-a3b (4 parallel analyzers)',
               groupId: gid,
               date: dateStr,

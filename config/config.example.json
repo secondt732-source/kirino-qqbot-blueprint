@@ -331,13 +331,13 @@
     "enabled": true,
     "faces": true,
     "autoChance": 0,
-    "collect": true,
+    "collect": false,
     "collectMode": "auto",
     "fromGroups": true,
     "fromPrivate": true,
     "maxPerHour": 15,
     "maxLibrary": 300,
-    "caption": true,
+    "caption": false,
     "captionModel": {
       "provider": "siliconflow",
       "model": "Qwen/Qwen3-VL-30B-A3B-Instruct"

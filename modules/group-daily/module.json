@@ -1,7 +1,7 @@
 {
   "id": "group-daily",
   "name": "桐乃版群聊深度日报与词云",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "api": 1,
   "description": "仿 SXP-Simon/astrbot_plugin_qq_group_daily_analysis：4 大并行 AI 分析器 + Typst 杂志级矢量排版（6 维指标、24h 活跃图、群聊质量多维占比、热门话题、群友称号与 MBTI、圣经金句、高频词云与桐乃总评，严格按群隔离）。"
 }
