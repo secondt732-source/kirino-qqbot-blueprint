@@ -271,7 +271,7 @@ async function ensureVectors() {
   return initPromise;
 }
 
-async function embedQuery(text) {
+export async function embedQuery(text) {
   const key = String(text || "").trim().slice(0, 180);
   if (!key || key.length < 2) return null;
   const cached = queryCache.get(key);

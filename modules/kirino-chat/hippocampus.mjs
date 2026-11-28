@@ -7,6 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { embedQuery as sharedEmbedQuery } from "./lorebook.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SF_CFG_PATH = "/home/ubuntu/.dsh/plugins-data/aurabot/local/siliconflow-tts.json";
@@ -110,7 +111,7 @@ export function registerHippocampus(api) {
     if (!eligible.length) return [];
 
     // 1. Direct vector similarity seed
-    const qVec = await embedQuery(q);
+    const qVec = await sharedEmbedQuery(q);
     const vecScore = new Map();
     if (qVec) {
       for (const ep of eligible) {

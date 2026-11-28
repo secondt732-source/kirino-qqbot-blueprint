@@ -112,19 +112,22 @@ export function registerKirinoExpressions(api, getAxes) {
     return true;
   });
 
-  // Replace emotion image stickers with synced Japanese ACG kaomoji!
+  // Global kaomoji rate limiter: keep kaomoji rare & tasteful (~10-15% max, never back-to-back!)
+  const repliesSinceKm = new Map(); // chatId -> plain replies since last kaomoji
+  const KAOMOJI_STRIP_RE = new RegExp(`\\s*(?:${HAS_KAOMOJI_RE.source})\\s*`, "g");
+
   api.on('reply/items', (items, info) => {
     if (!Array.isArray(items) || !items.length) return items;
     const chatId = String(info?.chatId || '');
     const voiceItem = items.find((i) => i?.kind === 'voice');
 
-    // Case 1: Voice reply -> always sync an ACG kaomoji onto its Chinese companion text line!
+    // Case 1: Voice reply (rare) -> sync 1 emotion kaomoji onto its Chinese companion line
     if (voiceItem) {
       const emo = extractVoiceEmotion(voiceItem.value);
       const km = pickKaomoji(chatId, emo);
       let attached = false;
       const next = items
-        .filter((i) => i?.kind !== 'sticker') // Remove auto-attached stickers on voice replies
+        .filter((i) => i?.kind !== 'sticker')
         .map((it) => {
           if (!attached && it?.kind === 'text' && String(it.value || '').trim()) {
             attached = true;
@@ -134,41 +137,58 @@ export function registerKirinoExpressions(api, getAxes) {
         });
       if (attached) {
         lastTextKaomojiAt.set(chatId, Date.now());
-        api.log.info(`[kaomoji] 语音情绪同步颜文字 [${emo}] ${km} -> ${chatId}`);
+        repliesSinceKm.set(chatId, 0);
       }
       return next;
     }
 
-    // Case 2: Pure text reply -> sprinkle matching ACG kaomoji naturally on strong emotions (38% + 25s cooldown)
-    if (Date.now() - (lastTextKaomojiAt.get(chatId) || 0) < 25_000) return items;
-    const textIdx = items.findLastIndex((i) => i?.kind === 'text' && String(i.value || '').trim().length >= 2 && String(i.value || '').trim().length <= 60);
+    const textIdx = items.findLastIndex((i) => i?.kind === 'text' && String(i.value || '').trim().length >= 2);
     if (textIdx < 0) return items;
     const val = String(items[textIdx].value || '');
     if (/https?:\/\/|```/.test(val)) return items;
 
-    // dedupeExistingKaomoji: if LLM repeated the exact same kaomoji (e.g. (￣▽￣)) in recent replies, swap with a fresh one!
+    const now = Date.now();
+    const elapsed = now - (lastTextKaomojiAt.get(chatId) || 0);
+    const gapTurns = repliesSinceKm.get(chatId) ?? 99;
     const existingM = val.match(new RegExp(HAS_KAOMOJI_RE.source));
+
+    // Case 2A: LLM itself typed a kaomoji -> strip it if within 120s OR fewer than 3 plain replies since last kaomoji!
     if (existingM) {
+      if (elapsed < 120_000 || gapTurns < 3) {
+        const stripped = val.replace(KAOMOJI_STRIP_RE, ' ').replace(/\s{2,}/g, ' ').trim();
+        repliesSinceKm.set(chatId, gapTurns + 1);
+        return stripped ? items.map((it, idx) => (idx === textIdx ? { ...it, value: stripped } : it)) : items;
+      }
+      // Allowed this time -> deduplicate if exact same kaomoji was used recently
       const kmFound = existingM[0];
       const recent = recentByChat.get(chatId) || [];
+      lastTextKaomojiAt.set(chatId, now);
+      repliesSinceKm.set(chatId, 0);
       if (recent.slice(0, 6).includes(kmFound)) {
         const axes2 = typeof getAxes === 'function' ? getAxes(chatId) : {};
         const emo2 = inferTextEmotion(val, axes2) || 'default';
         const freshKm = pickKaomoji(chatId, emo2);
-        const swapped = val.replace(kmFound, freshKm);
-        return items.map((it, idx) => (idx === textIdx ? { ...it, value: swapped } : it));
+        return items.map((it, idx) => (idx === textIdx ? { ...it, value: val.replace(kmFound, freshKm) } : it));
       }
       recentByChat.set(chatId, [kmFound, ...recent].slice(0, 10));
       return items;
     }
 
+    // Case 2B: Pure text without kaomoji -> rare tasteful sprinkle (12% chance, >=180s cooldown, >=4 plain replies!)
+    if (elapsed < 180_000 || gapTurns < 4 || val.length > 50) {
+      repliesSinceKm.set(chatId, gapTurns + 1);
+      return items;
+    }
     const axes = typeof getAxes === 'function' ? getAxes(chatId) : {};
     const emo = inferTextEmotion(val, axes);
-    if (!emo) return items;
-    if (Math.random() > 0.38) return items;
+    if (!emo || Math.random() > 0.12) {
+      repliesSinceKm.set(chatId, gapTurns + 1);
+      return items;
+    }
 
     const km = pickKaomoji(chatId, emo);
-    lastTextKaomojiAt.set(chatId, Date.now());
+    lastTextKaomojiAt.set(chatId, now);
+    repliesSinceKm.set(chatId, 0);
     return items.map((it, idx) => (idx === textIdx ? { ...it, value: appendKaomoji(it.value, km) } : it));
   });
 
