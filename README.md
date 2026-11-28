@@ -1,6 +1,6 @@
 # Kirino QQ Bot — 高保真二次元拟人陪伴型 QQ 机器人重构蓝图
 
-> **版本基线**：`kirino-chat v3.1.0 (12卷海马体情景记忆 + HippoRAG)` · `acg-master v1.2.0` · `group-daily v2.1.0` · `tts v5.1` · `Aurabot + NapCat + DeepSeek + Kimi-K2.6 + MiniMax Speech-2.8-HD + Typst 0.15`
+> **版本基线**：`kirino-chat v3.3.0 (12卷原著语感DNA + 海马体情景记忆)` · `acg-master v1.2.0` · `group-daily v2.1.0` · `tts v5.1` · `Aurabot + NapCat + DeepSeek + Kimi-K2.6 + MiniMax Speech-2.8-HD + Typst 0.15`
 >
 > 本仓库为**可直接从零一键重构**的完整脱敏工程蓝图：保留全部生产级模块源码、Typst 杂志排版模板、人设 Prompt、混合模型路由配置与安装脚本；所有服务器 IP、QQ 号、群号、API Key、Cookie、Token 均已脱敏为显式 `<PLACEHOLDER>`。
 

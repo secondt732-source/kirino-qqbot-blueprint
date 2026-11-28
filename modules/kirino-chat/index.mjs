@@ -104,12 +104,12 @@ export function registerMemoryCycle(api, now = Date.now) {
 export default {
   id: "kirino-chat",
   name: "桐乃群聊、关系分层与高保真守卫",
-  version: "3.2.0",
+  version: "3.3.0",
   api: 1,
   setup(api) {
     api.on("rules", (rules) => rules.replace(
       /- 像真人打字一样，一句一行[^\n]*/,
-      "- 日常回复以 1–10 字极短句为主；傲娇反差或炸毛时可用一次 ||| 拆成最多两条极短气泡，其余一条发完。认真查资料时可写清楚。"
+      "- 随口回复以 4–14 字短句为主，吐槽/安利/拌嘴可自然说到 12–28 字；傲娇反差或炸毛时可用一次 ||| 拆成最多两条短气泡，极少用颜文字。认真查资料时可写清楚。"
     ));
     api.on("reply/items", smartBubbleLimit);
     registerMemoryCycle(api);
