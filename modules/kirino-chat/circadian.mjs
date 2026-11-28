@@ -10,11 +10,15 @@ import { getChibaWeather } from "./weather-chiba.mjs";
 
 const CHATLOG_DIR = "/home/ubuntu/.dsh/plugins-data/aurabot/chatlog";
 const SPEAKUP_PROMPT_RE = /冷场|主动|搭话|好久没说话|发一条|闲聊开场|speakup|破冰|打个招呼/i;
-const GREET_OR_SLEEP_RE = /早安|早上好|起床|晚安|睡了|熬夜|睡不着|困死了|加班|累死了|好累|想你|在干嘛/i;
-const ALREADY_VOICE_RE = /发个?语音|语音说|用语音|叫(?:我|一声|声)|喊(?:我|一声|声)|说(?:一句|一下)|骂(?:我|他|她)|夸(?:我|他|她)|撒娇|说晚安|说早安/;
+const GREET_OR_SLEEP_RE = /早安|早上好|起床|晚安|睡了|熬夜|睡不着|困死了|加班|累死了|好累|想你|在干嘛|无聊|陪我|开心|难过|气死|笨蛋|讨厌|喜欢|谢谢|加油|辛苦/i;
+const HIGH_EMO_VOICE_RE = /梅露露|妹系|galgame|gal|妹空|黑猫|绫濑|沙织|手办|谷子|出货|十连|歪了|沉船|抽卡|新番|神回|脸圆|圆脸|小fete|打雷|停电|生日|厉害|天才|笨蛋|吵死了|烦死了|好可爱|炫耀|约会/i;
+const ALREADY_VOICE_RE = /发(?:条|个|段)?语音|语音(?:说|聊|骂|夸|哄)|用语音|开口说话|听听你声音|想听你声音|骂(?:我|他|她)|夸(?:我|他|她)|哄(?:我|他|她)|撒娇|说晚安|说早安/;
+const VOICE_SKIP_RE = /https?:\/\/|天气|日报|状态|补漏|提醒|闹钟|搜图|出处|查一下|攻略|配队|贴吧|wiki|代码|报错|吵起来|去世|住院|抑郁|分手|被骗|报警|笔名|网名|外号|跟我念|倒着念|用日语念|爸爸|巴巴|霸霸|义父|干爹|主人|老公|达令/i;
 
-const PRIVATE_VOICE_COOLDOWN_MS = 12 * 60_000;
-const PRIVATE_VOICE_MAX_PER_DAY = 4;
+const PRIVATE_VOICE_COOLDOWN_MS = 2 * 60_000;
+const PRIVATE_VOICE_MAX_PER_DAY = 24;
+const GROUP_VOICE_COOLDOWN_MS = 5 * 60_000;
+const GROUP_VOICE_MAX_PER_DAY_PER_GROUP = 10;
 
 const BUILTIN_MILESTONES = {
   "01-01": { name: "元旦", note: "新年第一天！心情超好，傲娇地祝大家新年快乐，绝不承认期待压岁钱或礼物。" },
@@ -113,6 +117,8 @@ export function registerCircadian(api) {
   let voiceDay = "";
   let voiceCountToday = 0;
   let lastPrivateVoiceAt = 0;
+  const groupVoiceCount = new Map(); // chatId -> count today
+  const groupVoiceLastAt = new Map(); // chatId -> timestamp
 
   function loadPlan() {
     try {
@@ -219,22 +225,46 @@ export function registerCircadian(api) {
       hints.push(`【主动搭话生活线参考（${plan.theme}）】${seed}（保持 1–2 句极短自然口语，绝不报时，绝不说“好久没人说话了”这类机器人话术）`);
     }
 
-    // Brother private-only subtle voice easter egg (0% in groups, >=12min cooldown, <=4/day)
-    if (isPrivateOwner && !ALREADY_VOICE_RE.test(joined)) {
-      if (voiceDay !== now.dateKey) {
-        voiceDay = now.dateKey;
-        voiceCountToday = 0;
-      }
+    const userOnly = content
+      .filter((c) => c?.type === "text" && typeof c.text === "string")
+      .map((c) => c.text.split("\n").filter((l) => !/^\s*【/.test(l)).join(" "))
+      .join(" ")
+      .trim();
+
+    if (voiceDay !== now.dateKey) {
+      voiceDay = now.dateKey;
+      voiceCountToday = 0;
+      groupVoiceCount.clear();
+    }
+
+    const canSpontaneousVoice = Boolean(userOnly) && !ALREADY_VOICE_RE.test(userOnly) && !VOICE_SKIP_RE.test(userOnly);
+
+    // Spontaneous Kirino voice boost: Brother private (35%-55%, 2m cooldown, 24/day) + Groups (18%-32%, 5m cooldown, 10/day/group)
+    if (isPrivateOwner && canSpontaneousVoice) {
       const cooled = Date.now() - lastPrivateVoiceAt >= PRIVATE_VOICE_COOLDOWN_MS;
       if (cooled && voiceCountToday < PRIVATE_VOICE_MAX_PER_DAY) {
-        const isWarmWindow = slotId === "late_night" || slotId === "morning" || GREET_OR_SLEEP_RE.test(joined);
-        const prob = isWarmWindow ? 0.22 : 0.11;
+        const isHot = slotId === "late_night" || slotId === "morning" || GREET_OR_SLEEP_RE.test(userOnly) || HIGH_EMO_VOICE_RE.test(userOnly);
+        const prob = isHot ? 0.55 : 0.35;
         if (Math.random() < prob) {
           lastPrivateVoiceAt = Date.now();
           voiceCountToday++;
           const emoHint = slotId === "late_night" ? "shy 或 nag" : "angry/nag/shy/excited/smug/default 视语气任选";
-          hints.push(`【哥哥私聊语音彩蛋（本次触发）】这条回复情绪刚好到位，请自然发一条简短地道桐乃日语语音 <voice>[情绪] ...</voice>（情绪可选 ${emoHint}），并在下一行配上情绪同步的傲娇中文（加二次元颜文字，严禁写「翻译：」）。`);
-          api.log.info(`[circadian v2] 触发哥哥私聊语音彩蛋 (${voiceCountToday}/${PRIVATE_VOICE_MAX_PER_DAY}, slot=${slotId})`);
+          hints.push(`【桐乃语音高权重触发（私聊）】这条回复非常适合开口说！请用 <voice>[情绪] 简短地道桐乃日语口语（1-2句）</voice>（情绪选 ${emoHint}）发语音，并在下一行配上情绪完全同步的傲娇中文意思（不用逗号句号改用空格，严禁写「翻译：」）。`);
+          api.log.info(`[circadian v2.3] 触发私聊语音 (${voiceCountToday}/${PRIVATE_VOICE_MAX_PER_DAY}, hot=${isHot}, slot=${slotId})`);
+        }
+      }
+    } else if (info.chat.kind === "group" && canSpontaneousVoice) {
+      const cid = String(info.chat.chatId || "");
+      const used = groupVoiceCount.get(cid) || 0;
+      const cooled = Date.now() - (groupVoiceLastAt.get(cid) || 0) >= GROUP_VOICE_COOLDOWN_MS;
+      if (cid && cooled && used < GROUP_VOICE_MAX_PER_DAY_PER_GROUP) {
+        const isHot = HIGH_EMO_VOICE_RE.test(userOnly) || GREET_OR_SLEEP_RE.test(userOnly);
+        const prob = isHot ? 0.32 : 0.18;
+        if (Math.random() < prob) {
+          groupVoiceLastAt.set(cid, Date.now());
+          groupVoiceCount.set(cid, used + 1);
+          hints.push(`【桐乃语音高权重触发（群聊）】这句互动情绪很到位！只要不涉及占便宜/谐音套路，请用 <voice>[情绪] 简短地道桐乃日语口语（1句短台词）</voice>（情绪选 angry/nag/shy/excited/smug/default）发语音，并在下一行配上情绪同步的傲娇中文意思（空格分隔，严禁写「翻译：」）。`);
+          api.log.info(`[circadian v2.3] 触发群聊语音 (${cid} ${used + 1}/${GROUP_VOICE_MAX_PER_DAY_PER_GROUP}, hot=${isHot})`);
         }
       }
     }
@@ -249,7 +279,7 @@ export function registerCircadian(api) {
     const plan = getLivePlan(now);
     return {
       ok: true,
-      version: "2.2.0",
+      version: "2.3.0",
       todayMilestone: getTodayMilestone(now, milestoneFile),
       beijingTime: `${now.dateKey} ${now.dayLabel} ${now.hhmm}`,
       slot: slotId,
@@ -260,6 +290,12 @@ export function registerCircadian(api) {
         usedToday: voiceCountToday,
         maxPerDay: PRIVATE_VOICE_MAX_PER_DAY,
         cooldownMinutes: PRIVATE_VOICE_COOLDOWN_MS / 60_000,
+      },
+      groupVoiceWeight: {
+        day: voiceDay || now.dateKey,
+        usedByGroup: Object.fromEntries(groupVoiceCount),
+        maxPerGroupPerDay: GROUP_VOICE_MAX_PER_DAY_PER_GROUP,
+        cooldownMinutes: GROUP_VOICE_COOLDOWN_MS / 60_000,
       },
     };
   });

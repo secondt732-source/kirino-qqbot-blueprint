@@ -274,7 +274,7 @@ export function registerDeAi(api) {
   }
 
   // Safe voice-priority trigger: NEVER fires on custom nickname / parrot / exploit traps
-  const VOICE_SAFE_RE = /(?:发|来)(?:条|个|段)?语音|语音(?:说|骂|夸|哄|唱)|(?:骂|夸|哄|凶|安慰)(?:我|一下|几句)|说(?:早安|晚安|辛苦了|加油|笨蛋|杂鱼|变态)/;
+  const VOICE_SAFE_RE = /(?:发|来)(?:条|个|段)?语音|语音(?:说|聊|骂|夸|哄|唱)|开口说话|听听你声音|想听你声音|用日语说|(?:骂|夸|哄|凶|安慰)(?:我|一下|几句)|说(?:早安|晚安|辛苦了|加油|笨蛋|杂鱼|变态)/;
   const VOICE_OWNER_BRO_RE = /(?:叫|喊)(?:我)?(?:一声|声|个|一下)?(?:哥|哥哥|欧尼酱|兄贵)/;
 
   api.on("prompt", (content, info) => {

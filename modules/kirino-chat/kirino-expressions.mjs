@@ -121,23 +121,35 @@ export function registerKirinoExpressions(api, getAxes) {
     const chatId = String(info?.chatId || '');
     const voiceItem = items.find((i) => i?.kind === 'voice');
 
-    // Case 1: Voice reply (rare) -> sync 1 emotion kaomoji onto its Chinese companion line
+    // Case 1: Voice reply -> respect kaomoji cooldown so higher voice weight never causes kaomoji spam
     if (voiceItem) {
+      const nowV = Date.now();
+      const elapsedV = nowV - (lastTextKaomojiAt.get(chatId) || 0);
+      const gapV = repliesSinceKm.get(chatId) ?? 99;
+      const allowKm = elapsedV >= 120_000 && gapV >= 2 && Math.random() < 0.35;
       const emo = extractVoiceEmotion(voiceItem.value);
-      const km = pickKaomoji(chatId, emo);
-      let attached = false;
+      const km = allowKm ? pickKaomoji(chatId, emo) : '';
+      let handled = false;
       const next = items
         .filter((i) => i?.kind !== 'sticker')
         .map((it) => {
-          if (!attached && it?.kind === 'text' && String(it.value || '').trim()) {
-            attached = true;
-            return { ...it, value: appendKaomoji(it.value, km) };
+          if (!handled && it?.kind === 'text' && String(it.value || '').trim()) {
+            handled = true;
+            const rawV = String(it.value || '').replace(TRAILING_EMOJI_RE, '').trim();
+            if (allowKm) return { ...it, value: appendKaomoji(rawV, km) };
+            // Strip excess LLM kaomoji on voice subtitles during cooldown
+            const strippedV = rawV.replace(KAOMOJI_STRIP_RE, ' ').replace(/\s{2,}/g, ' ').trim();
+            return { ...it, value: strippedV || rawV };
           }
           return it;
         });
-      if (attached) {
-        lastTextKaomojiAt.set(chatId, Date.now());
-        repliesSinceKm.set(chatId, 0);
+      if (handled) {
+        if (allowKm) {
+          lastTextKaomojiAt.set(chatId, nowV);
+          repliesSinceKm.set(chatId, 0);
+        } else {
+          repliesSinceKm.set(chatId, gapV + 1);
+        }
       }
       return next;
     }
