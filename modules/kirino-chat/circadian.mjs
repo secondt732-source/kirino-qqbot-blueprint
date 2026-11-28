@@ -265,7 +265,7 @@ export function registerCircadian(api) {
 
     const ms = getTodayMilestone(now, milestoneFile);
     const msLine = ms ? `｜🎉今日特殊日子：${ms.name}（${ms.note}）` : "";
-    return `【今日生活线·${now.dayLabel} ${now.hhmm}】穿搭：${plan.outfit}｜今日主线：${plan.theme}｜此刻：${scene}${moodNote}${msLine}（仅作自然生活感背景，绝不生硬报时，聊到日常或主动搭话时自然带出）${brotherExtra}`;
+    return `【此刻·${now.dayLabel} ${now.hhmm}】穿搭:${plan.outfit}｜在做:${scene}${moodNote}${msLine}${brotherExtra}`;
   });
 
   // 2. SpeakUp living seed + Brother private-only voice easter egg
@@ -278,7 +278,7 @@ export function registerCircadian(api) {
     const isPrivateOwner = info.chat.kind === "private" && api.isOwner(info.senderId || info.chat.userId);
     const hints = [];
 
-    if (SPEAKUP_PROMPT_RE.test(joined) || (!info.queryText && joined.length < 180)) {
+    if (info.source === "speakup" || (!info.senderId && SPEAKUP_PROMPT_RE.test(joined))) {
       if (isPrivateOwner) {
         if (Math.random() < 0.45) {
           const pool = BROTHER_CONSULT_ARCS.filter((x) => !recentConsults.includes(x));

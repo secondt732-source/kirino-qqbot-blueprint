@@ -124,7 +124,7 @@ export function registerRelationship(api) {
       info.chat.userId ||
       ""
     );
-    const joinedText = content.filter((c) => c?.type === "text").map((c) => c.text || "").join(" ");
+    const joinedText = content.filter((c) => c?.type === "text" && typeof c.text === "string").flatMap((c) => c.text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("【"))).slice(-3).join(" ");
     const tier = resolveTier(uid, chatId, joinedText);
 
     const prevAxes = store.axes[chatId] || { tsun: 7, dere: 2, rival: 4 };

@@ -29,20 +29,44 @@ export function registerGroupLore(api) {
     return Array.isArray(arr) ? arr : [];
   }
 
-  api.context(({ chat }) => {
-    if (!chat || chat.kind !== "group") return "";
-    const gid = String(chat.groupId || String(chat.chatId || "").replace(/^group:/, ""));
-    if (!gid) return "";
+  const LORE_TIME_RE = /昨天|前天|前几天|最近|那天|上次|日报|纪事|还记得/;
+  api.on("prompt", (content, info) => {
+    if (!Array.isArray(content) || !info?.chat || info.chat.kind !== "group") return content;
+    const gid = String(info.chat.groupId || String(info.chat.chatId || "").replace(/^group:/, ""));
+    if (!gid) return content;
     const recent = getGroupEntries(gid).slice(-3);
-    if (!recent.length) return "";
+    if (!recent.length) return content;
 
-    const parts = recent.map((e) => {
+    const uText = content
+      .filter((c) => c?.type === "text" && typeof c.text === "string")
+      .flatMap((c) => c.text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("【")))
+      .slice(-3)
+      .join(" ");
+    if (uText.length < 2) return content;
+
+    let matched = [];
+    if (LORE_TIME_RE.test(uText)) {
+      matched = recent.slice(-2);
+    } else {
+      const cleanU = uText.replace(/[^\u4e00-\u9fffA-Za-z0-9]/g, "").toLowerCase();
+      if (cleanU.length >= 2) {
+        matched = recent.filter((e) => {
+          const hay = `${e.headline || ""} ${(e.topTopics || []).join(" ")} ${e.topQuote || ""}`
+            .replace(/[^\u4e00-\u9fffA-Za-z0-9]/g, "").toLowerCase();
+          for (let i = 0; i <= cleanU.length - 2; i++) {
+            if (hay.includes(cleanU.slice(i, i + 2))) return true;
+          }
+          return false;
+        }).slice(-2);
+      }
+    }
+    if (!matched.length) return content;
+
+    const parts = matched.map((e) => {
       const topics = (e.topTopics || []).slice(0, 2).join("；");
-      const quote = e.topQuote ? `｜金句:${e.topQuote}` : "";
-      return `[${e.date}] ${e.headline || ""}${topics ? `(${topics})` : ""}${quote}`;
+      return `[${e.date}] ${e.headline || ""}${topics ? `(${topics})` : ""}`;
     });
-    const line = parts.join(" / ").slice(0, 240);
-    return `【本群近日老梗纪事（仅限本群记忆，聊到相关人或事可自然接梗，绝不生硬复述）】${line}`;
+    return [{ type: "text", text: `【本群近日纪事】${parts.join(" / ").slice(0, 150)}` }, ...content];
   });
 
   api.route("/group-lore/status", () => {

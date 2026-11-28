@@ -263,7 +263,7 @@ export function registerHippocampus(api) {
       const feel = r.ep.innerFeeling ? `（心底想法：${r.ep.innerFeeling}）` : "";
       return `${i + 1}. [第${r.ep.vol}卷·${emo}] ${r.ep.memory}${feel}`;
     });
-    const block = `【高坂桐乃海马体浮现的亲身往事（这是你自己过去经历过的回忆，绝不是和眼前群友一起发生的；如果正好搭得上话，就像真人突然想起往事一样顺口带一嘴，别背百科也别硬塞）】\n${lines.join("\n")}`;
+    const block = `【亲身往事回忆（仅你过去经历，非眼前群友；搭上话再顺口带一嘴，绝不背百科）】\n${lines.join("\n")}`;
     api.log.info(`[hippo] 唤醒原著回忆 (${chatId}): ${recalled.map((r) => `Vol.${r.ep.vol}:${r.ep.title}(${r.score})`).join(" | ")}`);
     return [{ type: "text", text: block }, ...content];
   });

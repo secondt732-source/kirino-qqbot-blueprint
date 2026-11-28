@@ -70,13 +70,36 @@ export function registerEssenceAndLike(api) {
   api.later(12_000, () => syncAllGroupEssences());
   api.every(REFRESH_MS, () => syncAllGroupEssences(), "同步群精华老梗");
 
-  // 1. Inject strictly per-group essence highlights into context
-  api.context(({ chat }) => {
-    if (!chat || chat.kind !== "group") return "";
-    const gid = String(chat.groupId || String(chat.chatId || "").replace(/^group:/, ""));
+  // 1. On-demand per-group essence highlights (0 chars when unrelated; injects only matching gems!)
+  const ESS_TRIGGER_RE = /精华|镇群|名言|入典|老梗|圣经|语录/;
+  api.on("prompt", (content, info) => {
+    if (!Array.isArray(content) || !info?.chat || info.chat.kind !== "group") return content;
+    const gid = String(info.chat.groupId || String(info.chat.chatId || "").replace(/^group:/, ""));
     const items = essenceCache[gid]?.items || [];
-    if (!items.length) return "";
-    return `【本群精华镇群名言（仅限本群记忆，聊到相关梗可自然接茬）】${items.slice(0, 4).join(" ｜ ").slice(0, 210)}`;
+    if (!items.length) return content;
+    const uText = content
+      .filter((c) => c?.type === "text" && typeof c.text === "string")
+      .flatMap((c) => c.text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("【")))
+      .slice(-3)
+      .join(" ");
+    if (uText.length < 2) return content;
+    let picked = [];
+    if (ESS_TRIGGER_RE.test(uText)) {
+      picked = items.slice(0, 3);
+    } else {
+      const cleanU = uText.replace(/[^\u4e00-\u9fffA-Za-z0-9]/g, "").toLowerCase();
+      if (cleanU.length >= 2) {
+        picked = items.filter((it) => {
+          const ci = it.replace(/[^\u4e00-\u9fffA-Za-z0-9]/g, "").toLowerCase();
+          for (let i = 0; i <= cleanU.length - 2; i++) {
+            if (ci.includes(cleanU.slice(i, i + 2))) return true;
+          }
+          return false;
+        }).slice(0, 2);
+      }
+    }
+    if (!picked.length) return content;
+    return [{ type: "text", text: `【本群精华】${picked.join("｜").slice(0, 140)}` }, ...content];
   });
 
   // 2. Direct QQ profile like command ("赞我" / "给我点赞" / "互赞")

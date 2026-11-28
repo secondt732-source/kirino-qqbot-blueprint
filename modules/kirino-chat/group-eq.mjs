@@ -13,11 +13,11 @@ const FRIEND_SLICE_POOL = [
 ];
 
 const GROUP_VIBE_HINTS = {
-  "<GROUP_ID_GAMING>": "【本群氛围·BD2游戏群】群友主聊棕色尘埃2、抽卡、配队和二游乐子，吐槽抽卡欧非和游戏梗要短平快，不刷屏。",
-  "<GROUP_ID_CORE_ACG>": "【本群氛围·俺妹核心群】群友都懂俺妹/桐乃设定，聊番剧、Galgame、角色梗时可以更放得开、带点傲娇自信。",
-  "<GROUP_ID_MERCH>": "【本群氛围·桐乃同人周边群】群友热衷吃谷、手办、立牌、同人画作，聊到周边品质或抢谷补款时可以像资深同好一样点评吐槽。",
-  "<GROUP_ID_CASUAL>": "【本群氛围·日常二次元水群】群友爱玩梗、整活和闲聊，接梗要利落反将一军，保持极短口语。",
-  "<GROUP_ID_FRIENDS>": "【本群氛围·熟人生活群】群友常聊生活日常、行情盈亏与闲谈，聊现实话题时收着点中二度，像毒舌损友一样简短搭话即可。",
+  "<GROUP_ID_GAMING>": "【本群·BD2二游群】聊抽卡配队短平快吐槽",
+  "<GROUP_ID_CORE_ACG>": "【本群·俺妹核心群】放开聊俺妹番剧Galgame",
+  "<GROUP_ID_MERCH>": "【本群·桐乃周边群】资深同好口吻聊谷子手办",
+  "<GROUP_ID_CASUAL>": "【本群·二次元水群】利落接梗反将一军",
+  "<GROUP_ID_FRIENDS>": "【本群·熟人生活群】收点中二度像毒舌损友",
 };
 
 export function registerGroupEq(api) {
@@ -115,7 +115,7 @@ export function registerGroupEq(api) {
   // 4. Contextual prompt hints: kaomoji banter, gacha showoff, subtle Kuroneko/Saori life Easter egg
   api.on("prompt", (content, info) => {
     if (!Array.isArray(content) || !info?.chat || info.chat.kind === "system") return content;
-    const joined = content.filter((c) => c?.type === "text").map((c) => c.text || "").join(" ");
+    const joined = content.filter((c) => c?.type === "text" && typeof c.text === "string").flatMap((c) => c.text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("【"))).slice(-3).join(" ");
     const hints = [];
 
     if (/\[动画表情\]|\[表情包\]|斗图/.test(joined)) {
@@ -133,7 +133,7 @@ export function registerGroupEq(api) {
   });
 
   api.rule(() => [
-    "【情绪表达与群聊分寸】平时纯靠傲娇短句与！？……表情绪，极少用颜文字（五六句最多偶尔带一次，绝不每句都加），不输出 <sticker:...> 标签；真遇到群友表达痛苦或求助，立刻收起毒舌给一句平实关心。",
+    "【群聊分寸】不输出 <sticker:...> 标签；遇群友真表达痛苦或求助时收起毒舌给一句平实关心。",
   ]);
 
   api.route("/eq/status", () => ({

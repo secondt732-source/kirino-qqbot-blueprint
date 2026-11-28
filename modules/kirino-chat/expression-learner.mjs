@@ -107,7 +107,7 @@ export function registerExpressionLearner(api) {
     const items = store.groups[gid]?.items || [];
     if (!items.length) return content;
 
-    const joined = content.filter((c) => c?.type === 'text').map((c) => c.text || '').join(' ').toLowerCase();
+    const joined = content.filter((c) => c?.type === 'text' && typeof c.text === 'string').flatMap((c) => c.text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('【'))).slice(-3).join(' ').toLowerCase();
     const matched = items.filter((it) => joined.includes(it.term.toLowerCase())).slice(0, 3);
     if (!matched.length) return content;
 

@@ -118,14 +118,23 @@ export function registerChibaWeather(api) {
   api.later(2500, () => getChibaWeather(true));
   api.every(CACHE_TTL_MS, () => getChibaWeather(true), "千叶实时天气刷新");
 
-  // 1. Inject Chiba live weather + thunderstorm fear easter egg into context
+  // 1. Thunderstorm stays always-on (Kirino fear easter egg); normal Chiba weather injects on-demand only!
+  const WEATHER_TOPIC_RE = /天气|下雨|打雷|停电|冷|热|穿|外套|围巾|出门|带伞|雨伞|刮风|阴天|太阳|下雪|气温|温度|千叶|东京|外面/;
   api.context(({ chat }) => {
-    if (!chat || chat.kind === "system" || !chibaCache) return "";
+    if (!chat || chat.kind === "system" || !chibaCache || !chibaCache.isThunder) return "";
     const w = chibaCache;
-    if (w.isThunder) {
-      return `【千叶实时天气·打雷彩蛋】千叶此刻正在${w.desc}（${w.temp}°C）！桐乃其实很怕打雷，表面嘴硬但听到雷声会发虚结巴、下意识想找人陪聊。`;
-    }
-    return `【千叶实时天气】千叶现在 ${w.temp}°C ${w.desc}（${w.vibe}；仅作生活背景参考，聊到天气或出门时才自然带出）。`;
+    return `【打雷彩蛋】千叶此刻${w.desc}(${w.temp}°C)，桐乃很怕打雷，嘴硬但发虚结巴想找人陪。`;
+  });
+  api.on("prompt", (content, info) => {
+    if (!Array.isArray(content) || !info?.chat || info.chat.kind === "system" || !chibaCache || chibaCache.isThunder) return content;
+    const uText = content
+      .filter((c) => c?.type === "text" && typeof c.text === "string")
+      .flatMap((c) => c.text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("【")))
+      .slice(-3)
+      .join(" ");
+    if (!WEATHER_TOPIC_RE.test(uText)) return content;
+    const w = chibaCache;
+    return [{ type: "text", text: `【千叶实时天气】${w.temp}°C ${w.desc}（${w.vibe}）` }, ...content];
   });
 
   // 2. Direct quick weather lookup command (0 LLM tools!)

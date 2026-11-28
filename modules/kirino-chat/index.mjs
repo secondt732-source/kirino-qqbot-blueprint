@@ -104,7 +104,7 @@ export function registerMemoryCycle(api, now = Date.now) {
 export default {
   id: "kirino-chat",
   name: "桐乃群聊、关系分层与高保真守卫",
-  version: "4.0.0",
+  version: "4.1.0",
   api: 1,
   setup(api) {
     api.on("rules", (rules) => rules.replace(

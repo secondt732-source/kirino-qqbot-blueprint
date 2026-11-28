@@ -50,9 +50,7 @@ export function registerActivePoke(api) {
     ];
   });
 
-  api.rule(() => [
-    '【主动戳一戳】只有当群友/哥哥主动叫你戳一下，或者你特别傲娇/催人回话时，才偶尔调一次 poke_user，别滥用。',
-  ]);
+  // Rule removed to save per-turn prompt tokens; usage constraint lives directly in poke_user tool description.
 
   api.route('/poke/status', () => ({ ok: true, pokeCount }));
 }
