@@ -1,6 +1,6 @@
 # Kirino QQ Bot — 高保真二次元拟人陪伴型 QQ 机器人重构蓝图
 
-> **版本基线**：`kirino-chat v2.8.0` · `group-daily v2.1.0` · `tts v5.1` · `Aurabot + NapCat + DeepSeek + Kimi-K2.6 + MiniMax Speech-2.8-HD + Typst 0.15`
+> **版本基线**：`kirino-chat v2.9.0` · `acg-master v1.2.0` · `group-daily v2.1.0` · `tts v5.1` · `Aurabot + NapCat + DeepSeek + Kimi-K2.6 + MiniMax Speech-2.8-HD + Typst 0.15`
 >
 > 本仓库为**可直接从零一键重构**的完整脱敏工程蓝图：保留全部生产级模块源码、Typst 杂志排版模板、人设 Prompt、混合模型路由配置与安装脚本；所有服务器 IP、QQ 号、群号、API Key、Cookie、Token 均已脱敏为显式 `<PLACEHOLDER>`。
 
@@ -32,8 +32,8 @@ flowchart TB
     CV --> FF
   end
 
-  subgraph Core["10 个精简模块 · 17 个清晰 LLM 工具"]
-    KC["kirino-chat v2.6.0 (核心拟人/多模态/生活线/好感/防护)"]
+  subgraph Core["10 个精简模块 · 13 个清晰 LLM 工具"]
+    KC["kirino-chat v2.9.0 (核心拟人/多模态/生活线/好感/防护/重连补漏/体检)"]
     GD["group-daily v2.0.0 (SXP-Simon 4分析器 + Typst 杂志日报)"]
     RM["kirino-remind v1.0.0 (自然语言傲娇闹钟 + 哥哥语音提醒)"]
     ACG["acg-master / kirino-play / tieba-reader / meme-wiki"]
@@ -97,13 +97,13 @@ kirino-qqbot-blueprint/
 | **群聊高拟人互动** | `behavior.mjs`, `group-eq.mjs`, `emoji-react.mjs`, `social-radar.mjs`, `herd-echo.mjs`, `cold-war.mjs`, `typo-humanizer.mjs`, `typing-presence.mjs`, `essence-like.mjs`, `reconnect-catchup.mjs`, `active-poke.mjs` | 5 分钟多轮追问轻量裁判；2 次无人理冷场自动退避 +4h；严肃静默 + 晒卡围观；私聊单次温和「对方正在输入…」+ 自动已读；重连后 12 秒自动检索离线期间漏回的私聊与群内 `@桐乃` 消息并合并补回（支持 `补漏` 手动触发）；QQ 原生贴表情回应；撤回抓包/新人 L0 欢迎/改名察觉；复读机打断施法与 +1；连续低俗骚扰触发 5 分钟单人冷战；3.8% 手滑打错字补改；群精华消息记忆 + `赞我` 资料卡 10 连赞 |
 | **多模态与记忆闭环** | `img-bridge.mjs`, `link-reader.mjs`, `forward-reader.mjs`, `gif-grid.mjs`, `voice-stt.mjs`, `bili-parser.mjs`, `media-guard.mjs`, `memory-graph.mjs`, `group-lore.mjs`, `expression-learner.mjs`, `gal-bgm.mjs` | 25 秒“先发图后补文字”视觉桥接；通用网页/GitHub/音乐卡片静默读懂；合并转发完整展开；GIF 四格连环画；QQ 语音转写；B 站卡片匿名解析；全局 PNG base64 防错网关；Mem0+Graphiti 双时间线记忆去重；群聊日报 23:30 自动沉淀 7 天老梗纪事闭环；MaiBot 分群黑话自学习 |
 
-### 3.2 其余 9 个独立扩展模块（总计 17 个清晰 LLM 工具，零重叠）
+### 3.2 其余 9 个独立扩展模块（总计 13 个清晰 LLM 工具，零重叠）
 
 | 模块 | 版本 | 核心触发 / 工具 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `group-daily` | `2.0.0` | `群聊总结` / `昨日总结` / `今日词云` (`generate_group_daily`) | 仿 `SXP-Simon`：4 个并行 `Qwen3-30B-A3B` 分析器 + `Typst 0.15` 160 PPI 杂志长图（6 维 KPI、24h 活跃柱图、质量多维堆叠条、核心话题、群友称号与 MBTI + 圆形头像、金句、词云、桐乃毒舌终评），并自动沉淀至 `chronicle.json` |
+| `group-daily` | `2.1.0` | `群聊总结` / `昨日总结` / `今日词云` (`generate_group_daily`) | 仿 `SXP-Simon`：4 个并行 `Qwen3-30B-A3B` 分析器 + `Typst 0.15` 160 PPI 杂志长图，每晚 23:30 自动沉淀至 `chronicle.json` 并推送活跃群 |
 | `kirino-remind` | `1.0.0` | 自然语言闹钟 / `我的提醒` (`manage_reminder`) | 支持相对分钟、北京时间绝对时刻与每日循环；哥哥私聊到点附带 MiniMax 2.8 HD 日语语音提醒 |
-| `acg-master` | `1.1.0` | `出处` / 搜图 + 7 个精准检索工具 | BD2 GameKee Wiki、二游 BWiki、萌娘百科、AniList/VNDB、SauceNAO/Trace.moe 识图、联网搜索 |
+| `acg-master` | `1.2.0` | `出处` / 搜图 + 3 个高度聚合检索工具 (`search_acg_db`, `web_search`, `search_anime_image_source`) | 5 合 1 聚合 BD2 GameKee、二游 BWiki、萌娘百科、AniList、VNDB + 4 引擎识图 + 联网搜索 |
 | `kirino-play` | `1.1.0` | `get_airing_schedule`, `manage_watchlist` | AniList 新番放送日历与分会话追番清单 |
 | `tieba-reader` | `1.5.5` | `tieba_search`, `tieba_browse`, `tieba_read` | 贴吧只读巡逻与查帖（无写操作，低风控） |
 | `meme-maker` | `1.0.0` | `敲打/摸头/垃圾桶/逮捕 @某人` (`make_avatar_meme`) | 12 款 Pillow QQ 头像表情包模板 |

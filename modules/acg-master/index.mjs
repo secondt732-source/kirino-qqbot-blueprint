@@ -73,7 +73,7 @@ async function normalizeToJpeg(buf) {
 export default {
   id: 'acg-master',
   name: '二次元百科·游戏Wiki·搜图·联网搜索',
-  version: '1.1.0',
+  version: '1.2.0',
   api: 1,
   defaults: {
     enabled: true,
@@ -575,42 +575,24 @@ export default {
       const ownerQQ = String(api.config().ownerQQ || '<YOUR_OWNER_QQ>');
       return [
         api.defineTool({
-          name: 'search_bd2_wiki',
-          description: '查询《棕色尘埃2》(Brown Dust 2) GameKee Wiki，获取角色、服装、技能倍率、配队和魔兽攻略及网页链接。',
-          properties: { keyword: { type: 'string', description: '棕色尘埃2角色名、服装名或攻略关键词（如 罗安、悠丝缇亚、海伦娜）' } },
-          required: ['keyword'],
-          execute: async ({ keyword }) => ({ ok: true, result: await searchBd2Wiki(keyword) }),
-        }),
-        api.defineTool({
-          name: 'search_game_wiki',
-          description: '查询主流二次元游戏Wiki（棕色尘埃2、原神、星铁、绝区零、鸣潮、碧蓝档案、明日方舟、碧蓝航线、FGO）并返回原链接。',
+          name: 'search_acg_db',
+          description: '统一查询二次元垂直资料库：bd2(棕色尘埃2 GameKee Wiki)、game_wiki(原神/星铁/绝区零/鸣潮/碧蓝档案/方舟/碧蓝航线/FGO)、moegirl(萌娘百科角色/声优/梗)、anime(AniList+萌娘番剧评分简介)、galgame(VNDB 视觉小说)。',
           properties: {
-            game: { type: 'string', description: '游戏名称' },
-            keyword: { type: 'string', description: '角色、装备或攻略关键词' },
+            source: { type: 'string', description: 'bd2 | game_wiki | moegirl | anime | galgame' },
+            keyword: { type: 'string', description: '角色名、番名、Galgame名或攻略关键词' },
+            game: { type: 'string', description: '当 source=game_wiki 时填写游戏名（如 原神、星铁、鸣潮、棕色尘埃2）' },
           },
-          required: ['game', 'keyword'],
-          execute: async ({ game, keyword }) => ({ ok: true, result: await searchGameWiki(game, keyword) }),
-        }),
-        api.defineTool({
-          name: 'search_moegirl',
-          description: '查询萌娘百科(Moegirlpedia)获取二次元角色、声优、动漫设定与ACG梗资料。',
-          properties: { keyword: { type: 'string', description: '二次元词条名、角色名或声优名' } },
-          required: ['keyword'],
-          execute: async ({ keyword }) => ({ ok: true, result: await searchMoegirl(keyword) }),
-        }),
-        api.defineTool({
-          name: 'search_anime',
-          description: '查询动漫/番剧评分、集数、制作公司与中文简介（AniList + 萌娘百科双源）。',
-          properties: { keyword: { type: 'string', description: '番剧名称' } },
-          required: ['keyword'],
-          execute: async ({ keyword }) => ({ ok: true, result: await searchAnime(keyword) }),
-        }),
-        api.defineTool({
-          name: 'search_galgame',
-          description: '查询 VNDB 视觉小说/Galgame 数据库（发售日、会社、评分、简介）。',
-          properties: { keyword: { type: 'string', description: 'Galgame 作品名' } },
-          required: ['keyword'],
-          execute: async ({ keyword }) => ({ ok: true, result: await searchGalgame(keyword) }),
+          required: ['source', 'keyword'],
+          execute: async ({ source, keyword, game = '' }) => {
+            const src = String(source || '').toLowerCase().trim();
+            if (src === 'bd2' || (src === 'game_wiki' && /棕色尘埃|bd2/i.test(game))) {
+              return { ok: true, result: await searchBd2Wiki(keyword) };
+            }
+            if (src === 'game_wiki') return { ok: true, result: await searchGameWiki(game || '原神', keyword) };
+            if (src === 'moegirl') return { ok: true, result: await searchMoegirl(keyword) };
+            if (src === 'galgame' || src === 'gal') return { ok: true, result: await searchGalgame(keyword) };
+            return { ok: true, result: await searchAnime(keyword) };
+          },
         }),
         api.defineTool({
           name: 'web_search',
