@@ -2,10 +2,10 @@ import { askLite } from './sf-lite.mjs';
 // Behavior adapted from https://github.com/Vegra85/astrbot_plugin_fatfish_alive/blob/main/core/rhythm.py
 // and https://github.com/OIY916/astrbot_plugin_human_presence/blob/master/core/composer.py.
 // The two source projects target AstrBot. This implementation uses Aurabot hooks.
-const WINDOW = 8 * 60_000;
-const MAX_TURNS = 12;
-const JUDGE_GAP = 6_000;
-const JUDGE_LIMIT = 150;
+const WINDOW = 6 * 60_000;
+const MAX_TURNS = 10;
+const JUDGE_GAP = 10_000;
+const JUDGE_LIMIT = 80;
 const JUDGE_TIMEOUT = 2800;
 const CLOSE = /^(?:(?:那就)?算了(?:吧|啦)?|不用(?:回|说)?了|先不聊了|到这儿吧|就这样(?:吧)?|睡了|晚安)[，。！!？?～~\s]*$/u;
 const QUESTION = /[?？]|什么|怎么|为啥|为什么|哪[个一部集款里]|咋|多少|有没有|能不能|是不是|吗$|呢$/u;
@@ -42,15 +42,14 @@ export function scoreFollowup(msg, recent, last, now) {
   let score = samePerson ? 2.5 : 0;
   if (/你(?!们)/u.test(text)) score += 1.5;
   if (QUESTION.test(text) || CONTINUE.test(text)) score += 1;
-  if (botOverlap) score += botOverlap >= 2 ? 2.5 : 1.2;
-  else if (!samePerson) score -= 0.5;
-  if (dt <= 45_000) score += 1.5;
-  else if (dt <= 120_000) score += 1;
-  else if (dt <= 240_000) score += 0.5;
-  if (!recent.some((h) => h.uid === msg.userId && h.t > last.at)) score += 0.5;
+  if (botOverlap) score += botOverlap >= 2 ? 2.2 : 1;
+  else if (!samePerson) score -= 1.2;
+  if (dt <= 45_000) score += 1.2;
+  else if (dt <= 120_000) score += 0.8;
+  else if (dt <= 240_000) score += 0.3;
+  if (samePerson && !recent.some((h) => h.uid === msg.userId && h.t > last.at)) score += 0.5;
   if (samePerson && others.length === 0 && dt <= 60_000) score += 0.5;
-  if (others.length >= 3) score -= 1.5;
-  else if (others.length === 2) score -= 0.8;
+  if (others.length >= 2) score -= 1.5;
   if (otherOverlap >= 2 && otherOverlap > botOverlap) score -= 2.5;
   return score;
 }
@@ -150,8 +149,18 @@ export function registerRhythm(api, clock = Date.now) {
     if ((state.turns.get(msg.userId)?.count || 0) >= Math.min(policy.engagedMax ?? MAX_TURNS, MAX_TURNS)) {
       return skip('该群友的免 @ 续聊已到上限');
     }
+    // Bot-echo guard: skip when group members are just copy-pasting Kirino's own last message
+    const normEcho = (s) => String(s || '').replace(/[\s，。！？!?…~～、.]/g, '');
+    const tNorm = normEcho(text);
+    const lNorm = normEcho(last.text);
+    if (tNorm.length >= 4 && lNorm.length >= 4 && (tNorm === lNorm || lNorm.includes(tNorm) || tNorm.includes(lNorm))) {
+      return skip('群友在复读桐乃上句，不重复接话');
+    }
     const score = scoreFollowup(msg, history, last, now);
-    if (score >= 3.5 || (score >= 0.5 && await judge(info, state, last, score))) {
+    const isSame = last.answered.has(msg.userId);
+    const directMin = isSame ? 3.8 : 4.5;
+    const judgeMin = isSame ? 1.5 : 1.8;
+    if (score >= directMin || (score >= judgeMin && await judge(info, state, last, score))) {
       stats.followup++;
       return engage('鱼力max 接住追问，分数 ' + score.toFixed(1));
     }

@@ -52,12 +52,12 @@ export function registerGroupEq(api) {
       const gid = String(msg.groupId || "");
       const obsGap = nowTs - (lastObsAt.get(gid) || 0);
       if (KIRINO_CORE_OBS_RE.test(text) && obsGap >= 20_000) {
-        if (Math.random() < 0.85) {
+        if (Math.random() < 0.80) {
           lastObsAt.set(gid, nowTs);
           return { reply: true, mode: "interject", reason: "桐乃本命话题雷达（梅露露/俺妹/黑猫）" };
         }
       } else if (KIRINO_SUB_OBS_RE.test(text) && obsGap >= 30_000) {
-        if (Math.random() < 0.55) {
+        if (Math.random() < 0.35) {
           lastObsAt.set(gid, nowTs);
           return { reply: true, mode: "interject", reason: "桐乃核心宅话题触发" };
         }
@@ -68,7 +68,7 @@ export function registerGroupEq(api) {
     if (!explicit && !capped && !base?.reply && !isQuiet && !talkingToOther && SHOWOFF_IMG_RE.test(text)) {
       const hasImg = (msg.images && msg.images.length > 0) || /\[图片\]/.test(text);
       const gid = String(msg.groupId || "");
-      const textChance = (gid === "<GROUP_ID_GAMING>" || gid === "<GROUP_ID_MERCH>") ? 0.55 : 0.38;
+      const textChance = (gid === "<GROUP_ID_GAMING>" || gid === "<GROUP_ID_MERCH>") ? 0.38 : 0.25;
       if (hasImg || Math.random() < textChance) {
         return { reply: true, mode: "interject", reason: "晒卡/手办/周边围观吐槽" };
       }
@@ -138,7 +138,7 @@ export function registerGroupEq(api) {
 
   api.route("/eq/status", () => ({
     ok: true,
-    version: "2.1.0",
+    version: "2.2.0",
     kaomojiAligned: true,
     groupProfiles: Object.keys(GROUP_VIBE_HINTS),
     ignoredSpeakups: Object.fromEntries(unignoredSpeakups),
