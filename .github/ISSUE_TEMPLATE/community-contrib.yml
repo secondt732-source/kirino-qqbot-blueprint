@@ -1,0 +1,32 @@
+name: "🌸 提交桐乃灵魂共创数据（0 隐私脱敏蒸馏）"
+description: "自愿分享本地脱敏蒸馏后的桐乃语感范例、防套路新攻击模式或 OOC 病例，反哺社区进化包（绝不含任何 QQ 号、群号或原始聊天记录）"
+title: "[共创投稿] 桐乃脱敏蒸馏样本"
+labels:
+  - "community-data"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢参与 **桐乃灵魂共创计划**！所有通过审核的优质脱敏样本都会合入 `community/community-pack.json`，让全网所有实例的桐乃一起进化。
+  - type: checkboxes
+    id: privacy_check
+    attributes:
+      label: 隐私安全自查（提交前必勾）
+      options:
+        - label: 我已逐条预览下方 JSON，确认不包含任何 QQ 号、群号、真实昵称、原始私聊正文、图片或 API Key
+          required: true
+        - label: 我同意将这份脱敏后的抽象语料/规则以 MIT 协议合入本开源项目的社区进化包
+          required: true
+  - type: textarea
+    id: payload
+    attributes:
+      label: 脱敏蒸馏 JSON（由面板「一键投稿」自动填入，或手动粘贴）
+      placeholder: '{"schemaVersion":1,"antiExploit":[],"kirinoLines":[],"oocCases":[],"consultArcs":[]}'
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: 补充说明（可选）
+      placeholder: 例如：最近在群里遇到的新谐音套路，或某段特别像原著桐乃的回复体验

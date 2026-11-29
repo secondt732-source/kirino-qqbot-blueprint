@@ -33,6 +33,20 @@ const BROTHER_CONSULT_ARCS = [
   "……人生咨询 有！沙织周末拉了个线下宅友茶会，你说我穿哪套去既显眼又不会被认出是模特？",
 ];
 
+const COMMUNITY_PACK_FILE = "/home/ubuntu/.dsh/plugins-data/aurabot/modules-data/community-contrib/community-pack.json";
+
+function getMergedConsultArcs() {
+  try {
+    if (existsSync(COMMUNITY_PACK_FILE)) {
+      const pack = JSON.parse(readFileSync(COMMUNITY_PACK_FILE, "utf8"));
+      if (Array.isArray(pack?.extraConsultArcs) && pack.extraConsultArcs.length) {
+        return [...BROTHER_CONSULT_ARCS, ...pack.extraConsultArcs.filter((x) => typeof x === "string" && x.trim())];
+      }
+    }
+  } catch {}
+  return BROTHER_CONSULT_ARCS;
+}
+
 const GROUP_SPEAKUP_ANGLES = [
   "聊一句今天刷《梅露露》或补新番时看到的离谱/神回桥段，顺手安利或吐槽",
   "分享一句刚拍完杂志外景或练完田径累得半死的现充日常小抱怨",
@@ -369,8 +383,9 @@ export function registerCircadian(api, lifeMem = null) {
     if (info.source === "speakup" || (!info.senderId && SPEAKUP_PROMPT_RE.test(joined))) {
       if (isPrivateOwner) {
         if (Math.random() < 0.45) {
-          const pool = BROTHER_CONSULT_ARCS.filter((x) => !recentConsults.includes(x));
-          const pick = (pool.length ? pool : BROTHER_CONSULT_ARCS)[Math.floor(Math.random() * (pool.length || BROTHER_CONSULT_ARCS.length))];
+          const allArcs = getMergedConsultArcs();
+          const pool = allArcs.filter((x) => !recentConsults.includes(x));
+          const pick = (pool.length ? pool : allArcs)[Math.floor(Math.random() * (pool.length || allArcs.length))];
           recentConsults.push(pick);
           if (recentConsults.length > 5) recentConsults.shift();
           hints.push(`【哥哥专属·人生咨询小剧场】用高坂桐乃原著经典的别扭开场（如「……人生咨询 有」），顺口抛一个简短烦恼找哥哥商量：${pick}（保持 1–2 句短口语，别长篇大论，绝不报时）。`);

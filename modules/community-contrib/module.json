@@ -1,0 +1,14 @@
+{
+  "id": "community-contrib",
+  "name": "桐乃共创与进化包",
+  "version": "1.0.0",
+  "description": "方案 A + C：自愿本地脱敏蒸馏（每次上传前先询问并由你预览确认，绝不自动上传或泄露隐私）+ 自动拉取 GitHub 社区进化包。",
+  "category": "tools",
+  "tags": ["共创", "进化包", "隐私安全", "蒸馏"],
+  "author": "kirino-bot",
+  "license": "MIT",
+  "api": 1,
+  "minPluginVersion": "1.2.0",
+  "requires": [],
+  "capabilities": ["network", "filesystem"]
+}
