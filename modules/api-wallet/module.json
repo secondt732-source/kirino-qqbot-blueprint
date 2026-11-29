@@ -1,0 +1,22 @@
+{
+  "id": "api-wallet",
+  "name": "API 余额与账单面板",
+  "version": "1.0.0",
+  "description": "DeepSeek 真实余额实时查询 + 硅基流动/MiniMax 本地精准计费估算 + 低余额傲娇私聊预警 + Web 可视化面板与 /余额 命令。",
+  "category": "tools",
+  "tags": [
+    "余额",
+    "账单",
+    "监控",
+    "API"
+  ],
+  "author": "kirino-bot",
+  "license": "MIT",
+  "api": 1,
+  "minPluginVersion": "1.2.0",
+  "requires": [],
+  "capabilities": [
+    "network",
+    "filesystem"
+  ]
+}

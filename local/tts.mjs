@@ -7,13 +7,23 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 const HERE = dirname(fileURLToPath(import.meta.url));
+const WALLET_LEDGER = "/home/ubuntu/.dsh/plugins-data/aurabot/modules-data/api-wallet/ledger.jsonl";
+function recordTtsSpend(provider, model, chars, cached = false) {
+  try {
+    mkdirSync("/home/ubuntu/.dsh/plugins-data/aurabot/modules-data/api-wallet", { recursive: true });
+    const estCny = cached ? 0 : (provider === "minimax" ? chars * 0.00035 : chars * 0.00015);
+    const ts = Date.now();
+    const date = new Date(ts + 8 * 3600_000).toISOString().slice(0, 10);
+    appendFileSync(WALLET_LEDGER, JSON.stringify({ ts, date, provider, kind: "tts", model, units: chars, estCny, cached }) + "\n");
+  } catch {}
+}
 const MM_CFG_PATH = join(HERE, "minimax-tts.json");
 const SF_CFG_PATH = join(HERE, "siliconflow-tts.json");
 const MOOD_STATE_PATH = join(HERE, "..", "mood.json");
@@ -259,6 +269,7 @@ async function synthMiniMax(mm, parsed) {
   }
   const buf = Buffer.from(j.data.audio, "hex");
   if (buf.length < 400) throw new Error(`MiniMax audio too short (${buf.length}B)`);
+  recordTtsSpend("minimax", mm.model || "speech-2.8-hd", String(parsed.text || "").length, false);
   return buf;
 }
 
@@ -287,6 +298,7 @@ async function synthSiliconFlow(sf, mood, cleanText) {
   if (!res.ok) throw new Error(`SiliconFlow HTTP ${res.status}`);
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.length < 400) throw new Error("SiliconFlow audio too short");
+  recordTtsSpend("siliconflow", sf.model || "FunAudioLLM/CosyVoice2-0.5B", String(cleanText || "").length, false);
   return buf;
 }
 

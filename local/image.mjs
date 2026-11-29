@@ -3,7 +3,7 @@
 // - 参考图改画：走 Qwen/Qwen-Image-Edit-2509
 // - 普通文生图：走 OpenMOSS-Team/MOSS-Image（自动吸附至官方白名单尺寸，防 400 / 超时自动降级 Qwen/Qwen-Image -> Tongyi-MAI/Z-Image-Turbo）
 
-import { existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const supportsImage = true;
@@ -11,6 +11,17 @@ export const supportsImage = true;
 const AURABOT_DIR = "/home/ubuntu/.dsh/plugins-data/aurabot";
 const CFG_FILE = join(AURABOT_DIR, "config.json");
 const REF_DIR = join(AURABOT_DIR, "local", "kirino-ref");
+const WALLET_LEDGER = join(AURABOT_DIR, "modules-data", "api-wallet", "ledger.jsonl");
+function recordImgSpend(model) {
+  try {
+    mkdirSync(join(AURABOT_DIR, "modules-data", "api-wallet"), { recursive: true });
+    const m = String(model || "");
+    const estCny = m.includes("Edit") ? 0.12 : m.includes("Turbo") ? 0.02 : 0.08;
+    const ts = Date.now();
+    const date = new Date(ts + 8 * 3600_000).toISOString().slice(0, 10);
+    appendFileSync(WALLET_LEDGER, JSON.stringify({ ts, date, provider: "siliconflow", kind: "image", model: m, units: 1, estCny }) + "\n");
+  } catch {}
+}
 
 const KIRINO_SELF_RE =
   /高坂桐乃|桐乃|kirino|kousaka|自拍|对镜拍|照镜子|近照|日常照|穿搭照|美照|本人照|我的照片|拍张照|发张照|selfie/i;
@@ -146,7 +157,9 @@ async function callSiliconFlow({ baseUrl, apiKey, payload, timeoutMs = 130_000 }
     const msg = json?.error?.message || json?.message || `HTTP ${res.status}`;
     throw new Error(`${payload.model}: ${msg}`);
   }
-  return fetchResultBuffer(json);
+  const buf = await fetchResultBuffer(json);
+  recordImgSpend(payload.model);
+  return buf;
 }
 
 function getBeijingMonth() {
