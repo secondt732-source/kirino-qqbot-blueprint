@@ -1,7 +1,7 @@
-// 高坂桐乃高保真双路由生图引擎 v1.0.0
+// 高坂桐乃高保真双路由生图引擎 v1.1.0
 // - 桐乃自拍 / 本人出镜：自动挂载官方 TV 动画设定参考图（R01–R05 / F02–F10 / P01）+ 基准外观锚点，走硅基流动 Qwen/Qwen-Image-Edit-2509 多图角色一致性生成
 // - 参考图改画：走 Qwen/Qwen-Image-Edit-2509
-// - 普通文生图：走 OpenMOSS-Team/MOSS-Image（失败自动兜底 Tongyi-MAI/Z-Image-Turbo）
+// - 普通文生图：走 OpenMOSS-Team/MOSS-Image（自动吸附至官方白名单尺寸，防 400 / 超时自动降级 Qwen/Qwen-Image -> Tongyi-MAI/Z-Image-Turbo）
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,6 +15,36 @@ const REF_DIR = join(AURABOT_DIR, "local", "kirino-ref");
 const KIRINO_SELF_RE =
   /高坂桐乃|桐乃|kirino|kousaka|自拍|对镜拍|照镜子|近照|日常照|穿搭照|美照|本人照|我的照片|拍张照|发张照|selfie/i;
 const MIRROR_SELFIE_RE = /镜子|对镜|全身镜|试衣间|mirror\s*selfie|in\s+the\s+mirror/i;
+
+const MOSS_WHITELIST = [
+  [1024, 1024],
+  [832, 1216],
+  [1216, 832],
+  [896, 1152],
+  [1152, 896],
+  [768, 1344],
+  [1344, 768],
+  [1568, 672],
+];
+
+export function snapMossSize(size) {
+  const m = /^(\d+)\s*[x×*]\s*(\d+)$/i.exec(String(size || ""));
+  if (!m) return "1024x1024";
+  const w = Number(m[1]);
+  const h = Number(m[2]);
+  if (!w || !h) return "1024x1024";
+  const ratio = w / h;
+  let best = MOSS_WHITELIST[0];
+  let bestDiff = Infinity;
+  for (const cand of MOSS_WHITELIST) {
+    const diff = Math.abs(cand[0] / cand[1] - ratio);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = cand;
+    }
+  }
+  return `${best[0]}x${best[1]}`;
+}
 
 const OUTFIT_RULES = [
   {
@@ -43,9 +73,9 @@ const OUTFIT_RULES = [
   },
   {
     name: "s2_casual",
-    re: /浅黄|连体|黄裙|便服|居家|在家|房间|卧室|睡衣|针织|毛衣|hoodie|room|bedroom/i,
+    re: /浅黄|连体|黄裙|便服|居家|在家|房间|卧室|睡衣|针织|毛衣|开衫|hoodie|room|bedroom/i,
     ref: null,
-    hint: "Wearing stylish modern Japanese teen casual fashion (or the light-yellow ruffled outfit from image 1 when unspecified).",
+    hint: "Wearing stylish modern Japanese teen casual fashion matching the prompt (or the light-yellow ruffled outfit from image 1 when unspecified).",
   },
 ];
 
@@ -58,7 +88,7 @@ const EXPR_RULES = [
 
 const KIRINO_TV_ANCHOR =
   "2010s Japanese TV anime cel-shaded screenshot style (Oreimo TV anime by Hiroyuki Oda, crisp clean dark outlines, flat colors and restrained cel shading, NO text, NO pink dotted background, NO character sheet layout, single full-bleed anime frame). " +
-  "The exact girl from image 1 (Kirino Kousaka): fashionable slender Japanese middle-school girl, very long waist-length straight warm golden-brown hair flowing past her shoulders and chest, side-swept layered bangs, two long face-framing strands, subtly flipped outer ends, two thin pale lilac-pink hair clips overlapping at her left temple (viewer right side), large blue-teal eyes, warm fair skin.";
+  "The exact girl from image 1 (Kirino Kousaka): fashionable slender Japanese middle-school girl, very long waist-length straight warm golden-brown hair flowing past her shoulders and chest, side-swept layered bangs, two long face-framing strands, subtly flipped outer ends, two thin pale lilac-pink hair clips overlapping at her left temple (viewer right side), NO headband, large blue-teal eyes, warm fair skin.";
 
 const refCache = new Map();
 
@@ -101,7 +131,7 @@ async function fetchResultBuffer(respJson) {
   throw new Error("生图接口未返回有效图片");
 }
 
-async function callSiliconFlow({ baseUrl, apiKey, payload, timeoutMs = 150_000 }) {
+async function callSiliconFlow({ baseUrl, apiKey, payload, timeoutMs = 130_000 }) {
   const res = await fetch(`${baseUrl}/images/generations`, {
     method: "POST",
     headers: {
@@ -123,11 +153,11 @@ function getBeijingMonth() {
   return new Date(Date.now() + 8 * 3600_000).getUTCMonth() + 1;
 }
 
-function buildKirinoSelfieRequest(rawPrompt) {
+function buildKirinoSelfieRequest(rawPrompt, { mirror = null } = {}) {
   const baseRef = loadRefDataUri("01_角色与设定/R04_第二季官网手机角色图.jpg");
   if (!baseRef) return null;
 
-  const isMirror = MIRROR_SELFIE_RE.test(rawPrompt);
+  const isMirror = typeof mirror === "boolean" ? mirror : MIRROR_SELFIE_RE.test(rawPrompt);
   let outfit = OUTFIT_RULES.find((r) => r.re.test(rawPrompt));
   if (!outfit) {
     const month = getBeijingMonth();
@@ -159,7 +189,7 @@ function buildKirinoSelfieRequest(rawPrompt) {
 
   const neg = [
     isMirror ? "" : "smartphone, phone, mobile phone, holding phone, camera",
-    "text, logo, character sheet, multiple views, split screen, 3d render, photorealistic, realistic skin, short hair, missing hair clips, hair clips on wrong side, pink dotted background, deformed hands, extra fingers",
+    "headband, hairband, brown eyes, text, logo, character sheet, multiple views, split screen, 3d render, photorealistic, realistic skin, short hair, missing hair clips, hair clips on wrong side, pink dotted background, deformed hands, extra fingers",
   ]
     .filter(Boolean)
     .join(", ");
@@ -181,10 +211,10 @@ function buildKirinoSelfieRequest(rawPrompt) {
   };
 }
 
-export default async function generateImage({ prompt, size, image, log }) {
+export default async function generateImage({ prompt, size, image, forceKirinoSelfie = false, mirror = null, log }) {
   const text = String(prompt || "").trim();
   const { baseUrl, apiKey, fallbackModel } = getSiliconFlowConfig();
-  const isKirinoSelf = KIRINO_SELF_RE.test(text);
+  const isKirinoSelf = Boolean(forceKirinoSelfie) || KIRINO_SELF_RE.test(text);
 
   // 路线 A：传入了外部参考图（img2img 改画）
   if (image) {
@@ -194,7 +224,7 @@ export default async function generateImage({ prompt, size, image, log }) {
     const editPrompt = isKirinoSelf
       ? `${KIRINO_TV_ANCHOR.replace("image 1", "image 2")} Edit image 1 according to: ${text}.`
       : text;
-    log?.info?.(`[image-v1] 改画模式 Qwen-Image-Edit-2509 (kirinoRef=${Boolean(ref2)})`);
+    log?.info?.(`[image-v1.1] 改画模式 Qwen-Image-Edit-2509 (kirinoRef=${Boolean(ref2)})`);
     return callSiliconFlow({
       baseUrl,
       apiKey,
@@ -211,38 +241,41 @@ export default async function generateImage({ prompt, size, image, log }) {
 
   // 路线 B：桐乃自拍 / 本人出镜（官方 TV 设定图多图角色一致性）
   if (isKirinoSelf) {
-    const req = buildKirinoSelfieRequest(text);
+    const req = buildKirinoSelfieRequest(text, { mirror });
     if (req) {
       try {
         log?.info?.(
-          `[image-v1] 桐乃自拍 Qwen-Image-Edit-2509 (outfit=${req.meta.outfit}, expr=${req.meta.expr}, refs=${req.meta.refCount}, mirror=${req.meta.mirror})`
+          `[image-v1.1] 桐乃自拍 Qwen-Image-Edit-2509 (outfit=${req.meta.outfit}, expr=${req.meta.expr}, refs=${req.meta.refCount}, mirror=${req.meta.mirror})`
         );
-        return await callSiliconFlow({ baseUrl, apiKey, payload: req.payload });
+        return await callSiliconFlow({ baseUrl, apiKey, payload: req.payload, timeoutMs: 130_000 });
       } catch (err) {
-        log?.warn?.(`[image-v1] Qwen-Image-Edit-2509 失败，降级 MOSS-Image: ${err.message}`);
+        log?.warn?.(`[image-v1.1] Qwen-Image-Edit-2509 失败，降级文生图: ${err.message}`);
       }
     }
   }
 
-  // 路线 C：非桐乃普通画图（MOSS-Image 主力，Z-Image-Turbo 兜底）
-  const imgSize = /^\d+x\d+$/i.test(String(size || "")) ? String(size) : "1024x1024";
+  // 路线 C：非桐乃普通文生图（MOSS-Image 白名单尺寸主力，超时/失败降级 Qwen-Image -> Z-Image-Turbo）
+  const rawSize = /^\d+x\d+$/i.test(String(size || "")) ? String(size) : "1024x1024";
+  const mossSize = snapMossSize(rawSize);
   const t2iPrompt = isKirinoSelf ? `${KIRINO_TV_ANCHOR} ${text}` : text;
   const candidates = [
-    { model: "OpenMOSS-Team/MOSS-Image", extra: { image_size: imgSize, num_inference_steps: 28 } },
-    { model: fallbackModel || "Tongyi-MAI/Z-Image-Turbo", extra: { image_size: imgSize } },
+    { model: "OpenMOSS-Team/MOSS-Image", extra: { image_size: mossSize }, timeoutMs: 65_000 },
+    { model: "Qwen/Qwen-Image", extra: { image_size: mossSize }, timeoutMs: 75_000 },
+    { model: fallbackModel || "Tongyi-MAI/Z-Image-Turbo", extra: { image_size: rawSize }, timeoutMs: 60_000 },
   ];
   let lastErr;
   for (const cand of candidates) {
     try {
-      log?.info?.(`[image-v1] 文生图 ${cand.model} (${imgSize})`);
+      log?.info?.(`[image-v1.1] 文生图 ${cand.model} (${cand.extra.image_size})`);
       return await callSiliconFlow({
         baseUrl,
         apiKey,
         payload: { model: cand.model, prompt: t2iPrompt, ...cand.extra },
+        timeoutMs: cand.timeoutMs,
       });
     } catch (err) {
       lastErr = err;
-      log?.warn?.(`[image-v1] ${cand.model} 失败: ${err.message}`);
+      log?.warn?.(`[image-v1.1] ${cand.model} 失败: ${err.message}`);
     }
   }
   throw lastErr || new Error("生图全部渠道失败");
