@@ -13,11 +13,11 @@ const FRIEND_SLICE_POOL = [
 ];
 
 const GROUP_VIBE_HINTS = {
-  "<GROUP_ID_GAMING>": "【本群·BD2二游群】聊抽卡配队短平快吐槽",
-  "<GROUP_ID_CORE_ACG>": "【本群·俺妹核心群】放开聊俺妹番剧Galgame",
-  "<GROUP_ID_MERCH>": "【本群·桐乃周边群】资深同好口吻聊谷子手办",
-  "<GROUP_ID_CASUAL>": "【本群·二次元水群】利落接梗反将一军",
-  "<GROUP_ID_FRIENDS>": "【本群·熟人生活群】收点中二度像毒舌损友",
+  "<GROUP_ID_1>": "【本群·BD2二游群】聊抽卡配队短平快吐槽",
+  "<GROUP_ID_2>": "【本群·俺妹核心群】放开聊俺妹番剧Galgame",
+  "<GROUP_ID_3>": "【本群·桐乃周边群】资深同好口吻聊谷子手办",
+  "<GROUP_ID_4>": "【本群·二次元水群】利落接梗反将一军",
+  "<GROUP_ID_5>": "【本群·熟人生活群】收点中二度像毒舌损友",
 };
 
 export function registerGroupEq(api) {
@@ -68,7 +68,7 @@ export function registerGroupEq(api) {
     if (!explicit && !capped && !base?.reply && !isQuiet && !talkingToOther && SHOWOFF_IMG_RE.test(text)) {
       const hasImg = (msg.images && msg.images.length > 0) || /\[图片\]/.test(text);
       const gid = String(msg.groupId || "");
-      const textChance = (gid === "<GROUP_ID_GAMING>" || gid === "<GROUP_ID_MERCH>") ? 0.38 : 0.25;
+      const textChance = (gid === "<GROUP_ID_1>" || gid === "<GROUP_ID_3>") ? 0.38 : 0.25;
       if (hasImg || Math.random() < textChance) {
         return { reply: true, mode: "interject", reason: "晒卡/手办/周边围观吐槽" };
       }
@@ -119,7 +119,7 @@ export function registerGroupEq(api) {
     const hints = [];
 
     if (/\[动画表情\]|\[表情包\]|斗图/.test(joined)) {
-      hints.push("【表情吐槽】对方甩了表情包，回一句极短傲娇吐槽即可，情绪到位可用贴合的二次元颜文字反击，不要输出 <sticker:...> 标签。");
+      hints.push("【表情吐槽】对方甩了表情包，回一句极短傲娇吐槽，可按气氛二选一配一个贴合表情包（<sticker:名字>）或二次元颜文字（绝不同时发）。");
     }
     if (SHOWOFF_IMG_RE.test(joined)) {
       hints.push("【晒图围观】群友在晒抽卡/手办/周边/战绩：欧皇就嘴硬酸一句，沉船就幸灾乐祸再补一句别扭安慰，保持极短口语。");
@@ -133,7 +133,7 @@ export function registerGroupEq(api) {
   });
 
   api.rule(() => [
-    "【群聊分寸】不输出 <sticker:...> 标签；遇群友真表达痛苦或求助时收起毒舌给一句平实关心。",
+    "【群聊分寸】发语音只配颜文字不发表情包；普通文字回复里颜文字和表情包二选一，绝不同时塞；遇群友真表达痛苦或求助时收起毒舌给一句平实关心。",
   ]);
 
   api.route("/eq/status", () => ({

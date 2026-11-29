@@ -154,6 +154,27 @@ export function registerKirinoExpressions(api, getAxes) {
       return next;
     }
 
+    // Case 2: Normal reply WITH sticker(s) -> strict mutual exclusion (表情包与颜文字二选一：有表情包就不带颜文字，且单轮最多1张表情包)
+    const hasSticker = items.some((i) => i?.kind === 'sticker');
+    if (hasSticker) {
+      let stickerKept = false;
+      const gapS = repliesSinceKm.get(chatId) ?? 99;
+      repliesSinceKm.set(chatId, gapS + 1);
+      return items
+        .filter((it) => {
+          if (it?.kind !== 'sticker') return true;
+          if (stickerKept) return false;
+          stickerKept = true;
+          return true;
+        })
+        .map((it) => {
+          if (it?.kind !== 'text') return it;
+          const rawS = String(it.value || '');
+          const cleanedS = rawS.replace(KAOMOJI_STRIP_RE, ' ').replace(/\s{2,}/g, ' ').trim();
+          return { ...it, value: cleanedS || rawS };
+        });
+    }
+
     const textIdx = items.findLastIndex((i) => i?.kind === 'text' && String(i.value || '').trim().length >= 2);
     if (textIdx < 0) return items;
     const val = String(items[textIdx].value || '');
@@ -206,7 +227,7 @@ export function registerKirinoExpressions(api, getAxes) {
 
   api.route('/expressions/status', () => ({
     ok: true,
-    mode: 'kaomoji',
+    mode: 'kaomoji_or_sticker_exclusive',
     totalKaomoji: Object.values(bank).reduce((a, b) => a + b.length, 0),
     counts: Object.fromEntries(Object.entries(bank).map(([k, v]) => [k, v.length])),
     samples: Object.fromEntries(Object.keys(bank).map((k) => [k, pickKaomoji('status', k)])),
