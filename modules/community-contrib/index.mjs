@@ -11,7 +11,11 @@ import { dirname, join } from "node:path";
 
 const REPO_OWNER = "secondt732-source";
 const REPO_NAME = "kirino-qqbot-blueprint";
-const PACK_RAW_URL = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/main/community/community-pack.json`;
+const PACK_URLS = [
+  `https://fastly.jsdelivr.net/gh/${REPO_OWNER}/${REPO_NAME}@main/community/community-pack.json`,
+  `https://cdn.jsdelivr.net/gh/${REPO_OWNER}/${REPO_NAME}@main/community/community-pack.json`,
+  `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/main/community/community-pack.json`,
+];
 const ISSUE_BASE_URL = `https://github.com/${REPO_OWNER}/${REPO_NAME}/issues/new`;
 
 const CHATLOG_DIR = "/home/ubuntu/.dsh/plugins-data/aurabot/chatlog";
@@ -166,40 +170,45 @@ export default {
     const getSettings = () => ({ ...DEFAULT_SETTINGS, ...(api.settings?.() || {}) });
     const persist = () => saveJson(stateFile, state);
 
-    // ── 方案 C：同步 GitHub 官方审核后的社区进化包 ──
+    // ── 方案 C：同步 GitHub 官方审核后的社区进化包（国内友好多源镜像自动兜底） ──
     async function syncCommunityPack() {
-      try {
-        const res = await fetch(PACK_RAW_URL, {
-          headers: { "User-Agent": "kirino-qqbot-community-sync/1.0" },
-          signal: AbortSignal.timeout(15_000),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const pack = await res.json();
-        if (!pack || typeof pack !== "object" || !pack.version) {
-          throw new Error("社区包格式无效");
+      let lastErr = "同步失败";
+      for (const url of PACK_URLS) {
+        try {
+          const res = await fetch(url, {
+            headers: { "User-Agent": "kirino-qqbot-community-sync/1.0" },
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const pack = await res.json();
+          if (!pack || typeof pack !== "object" || !pack.version) {
+            throw new Error("社区包格式无效");
+          }
+          saveJson(packFile, pack);
+          state.packMeta = {
+            version: String(pack.version),
+            updatedAt: String(pack.updatedAt || ""),
+            syncedAt: Date.now(),
+            source: new URL(url).host,
+            lastError: "",
+            changelog: String(pack.changelog || "").slice(0, 140),
+            counts: {
+              consultArcs: Array.isArray(pack.extraConsultArcs) ? pack.extraConsultArcs.length : 0,
+              kirinoLines: Array.isArray(pack.extraKirinoLines) ? pack.extraKirinoLines.length : 0,
+              exploitPatterns: Array.isArray(pack.extraExploitPatterns) ? pack.extraExploitPatterns.length : 0,
+            },
+          };
+          persist();
+          api.log.info(`[community-contrib] 社区进化包已同步 v${pack.version} (${state.packMeta.source})`);
+          return { ok: true, packMeta: state.packMeta };
+        } catch (err) {
+          lastErr = String(err?.message || "同步失败").slice(0, 80);
         }
-        saveJson(packFile, pack);
-        state.packMeta = {
-          version: String(pack.version),
-          updatedAt: String(pack.updatedAt || ""),
-          syncedAt: Date.now(),
-          lastError: "",
-          changelog: String(pack.changelog || "").slice(0, 140),
-          counts: {
-            consultArcs: Array.isArray(pack.extraConsultArcs) ? pack.extraConsultArcs.length : 0,
-            kirinoLines: Array.isArray(pack.extraKirinoLines) ? pack.extraKirinoLines.length : 0,
-            exploitPatterns: Array.isArray(pack.extraExploitPatterns) ? pack.extraExploitPatterns.length : 0,
-          },
-        };
-        persist();
-        api.log.info(`[community-contrib] 社区进化包已同步 v${pack.version}`);
-        return { ok: true, packMeta: state.packMeta };
-      } catch (err) {
-        state.packMeta.lastError = String(err?.message || "同步失败").slice(0, 80);
-        persist();
-        api.log.warn(`[community-contrib] 同步社区进化包失败: ${state.packMeta.lastError}`);
-        return { ok: false, message: state.packMeta.lastError };
       }
+      state.packMeta.lastError = lastErr;
+      persist();
+      api.log.warn(`[community-contrib] 同步社区进化包失败: ${lastErr}`);
+      return { ok: false, message: lastErr };
     }
 
     // ── 方案 A：本地脱敏蒸馏（严禁自动上传！只生成待审阅草稿） ──
