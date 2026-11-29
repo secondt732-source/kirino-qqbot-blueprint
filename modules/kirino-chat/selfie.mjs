@@ -17,13 +17,14 @@ function getBeijingSlot() {
   const d = new Date(Date.now() + 8 * 3600_000);
   const h = d.getUTCHours();
   const dateKey = d.toISOString().slice(0, 10);
-  let slot = "prime_night";
-  if (h < 6) slot = "late_night";
-  else if (h < 9) slot = "morning";
-  else if (h < 12) slot = "forenoon";
-  else if (h < 14) slot = "noon";
-  else if (h < 18) slot = "afternoon";
-  else if (h < 21) slot = "evening";
+  let slot = "late_night";
+  if (h >= 2 && h < 6) slot = "deep_sleep";
+  else if (h >= 6 && h < 8) slot = "early_morning";
+  else if (h >= 8 && h < 12) slot = "morning_class";
+  else if (h >= 12 && h < 14) slot = "noon_break";
+  else if (h >= 14 && h < 18) slot = "afternoon";
+  else if (h >= 18 && h < 20) slot = "evening_home";
+  else if (h >= 20 && h < 23) slot = "otaku_prime";
   return { dateKey, slot, hour: h };
 }
 
@@ -33,10 +34,12 @@ function getTodaySceneSnippet(api) {
     if (!existsSync(file)) return "";
     const plan = JSON.parse(readFileSync(file, "utf8"));
     const { dateKey, slot } = getBeijingSlot();
-    if (plan?.dateKey !== dateKey) return "";
-    const s = plan.slots?.[slot] || {};
-    const parts = [s.activity, plan.outfit].filter(Boolean);
-    return parts.join("；").slice(0, 80);
+    const planDate = plan?.date || plan?.dateKey || "";
+    if (planDate !== dateKey) return "";
+    const s = plan.slots?.[slot];
+    const locAct = typeof s === "string" ? s : [s?.place, s?.activity].filter(Boolean).join("·");
+    const parts = [plan.outfit ? `穿搭:${plan.outfit}` : "", locAct ? `此刻:${locAct}` : ""].filter(Boolean);
+    return parts.join("；").slice(0, 90);
   } catch {
     return "";
   }

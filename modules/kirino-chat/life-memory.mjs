@@ -1,0 +1,432 @@
+// 高坂桐乃·专属生活长线、私密手账与哥哥记忆学习引擎 v5.0.0
+// 1. life-arcs.json：4 条跨周/跨月演进的个人暗线（《妹☆空》写作 / 杂志模特 / 田径部 / 隐宅宅友圈）
+// 2. kirino-diary.json：每晚 23:45 自动复盘当天日程 + 哥哥私聊，生成第一人称傲娇私密手账（仅存本地，绝不发空间）
+// 3. owner-memory.json：自动从私聊学习哥哥习惯、相识纪念与短期「嘴硬牵挂清单」（严格与群聊隔离）
+// 4. 私聊专属暗号「偷看手账 / 看手账 / 生活长线」：仅哥哥本人私聊可触发，非主人或群聊完全静默
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { askLiteJson } from "./sf-lite.mjs";
+
+const CHATLOG_DIR = "/home/ubuntu/.dsh/plugins-data/aurabot/chatlog";
+const PEEK_RE = /^[/／]?(?:偷看手账|看手账|偷看日记|看日记|桐乃手账|手账|生活长线|成长线|我的记忆)(?:\s+(\d+))?$/;
+
+const DEFAULT_ARCS = {
+  updatedAt: "",
+  arcs: {
+    novel: {
+      title: "《妹☆空》小说连载",
+      stage: "构思新章大纲，偶尔卡文抓狂想找哥哥人生咨询",
+      progress: 35,
+      nextBeat: "把卡住的妹妹告白转折写顺，找机会让哥哥试读挑刺",
+    },
+    model: {
+      title: "杂志读者模特企划",
+      stage: "筹备初冬特辑穿搭试装与原宿/涉谷外景拍摄",
+      progress: 40,
+      nextBeat: "跟绫濑敲定下次棚拍时间，挑一套最显气质的冬装大衣",
+    },
+    track: {
+      title: "田径部日常与备战",
+      stage: "放学后坚持短跑起跑与冲刺加练，保持王牌状态",
+      progress: 45,
+      nextBeat: "在队内计时赛刷新百米成绩，绝不输给后辈",
+    },
+    otaku: {
+      title: "隐宅日常与宅友圈",
+      stage: "一边提防老爸和绫濑，一边筹备冬CM与追《梅露露》新回",
+      progress: 50,
+      nextBeat: "去秋叶原盯限定《梅露露》周边补货，顺便和黑猫辩论新番",
+    },
+  },
+};
+
+const DEFAULT_OWNER_MEMORY = {
+  metDate: "2026-11-26",
+  lastLearnedDate: "",
+  profile: {
+    schedule: [],
+    hobbies: [],
+    traits: [],
+    insideJokes: [],
+  },
+  milestones: [
+    { date: "2026-11-26", title: "和哥哥正式连上线", note: "以后就归我管了……才不是特意记住这天的！" },
+  ],
+  concerns: [], // { topic, addedDate, expiresAt, mentioned }
+};
+
+function getBeijingNow(offsetDays = 0) {
+  const d = new Date(Date.now() + 8 * 3600_000 + offsetDays * 86400_000);
+  const hour = d.getUTCHours();
+  const minute = d.getUTCMinutes();
+  const dow = d.getUTCDay();
+  const dayNames = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+  return {
+    hour,
+    minute,
+    dow,
+    dayLabel: dayNames[dow],
+    dateKey: d.toISOString().slice(0, 10),
+  };
+}
+
+function daysBetween(dateA, dateB) {
+  const a = Date.parse(`${dateA}T00:00:00Z`);
+  const b = Date.parse(`${dateB}T00:00:00Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 1;
+  return Math.max(1, Math.floor((b - a) / 86400_000) + 1);
+}
+
+function readJson(file, fallback) {
+  try {
+    if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
+  } catch {}
+  return structuredClone(fallback);
+}
+
+function saveJson(file, data) {
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    const tmp = file + ".tmp";
+    writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", { mode: 0o600 });
+    renameSync(tmp, file);
+  } catch {}
+}
+
+function mergeUniqueStrings(baseArr, incomingArr, maxLen = 8, maxItemChars = 28) {
+  const out = Array.isArray(baseArr) ? baseArr.filter((x) => typeof x === "string" && x.trim()) : [];
+  const seen = new Set(out.map((s) => s.toLowerCase()));
+  for (const raw of Array.isArray(incomingArr) ? incomingArr : []) {
+    const s = String(raw || "").trim().slice(0, maxItemChars);
+    if (!s || s.length < 2) continue;
+    const key = s.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(s);
+  }
+  return out.slice(-maxLen);
+}
+
+function readOwnerPrivateChatForDate(dateKey, ownerQQ) {
+  const file = join(CHATLOG_DIR, `${dateKey}.jsonl`);
+  if (!existsSync(file)) return [];
+  const targetChat = `private:${ownerQQ}`;
+  const out = [];
+  try {
+    const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
+    for (const line of lines) {
+      try {
+        const r = JSON.parse(line);
+        if (r.chatId !== targetChat) continue;
+        const text = String(r.text || "").replace(/\s+/g, " ").trim();
+        if (!text || text.startsWith("[系统")) continue;
+        const who = r.who === "bot" ? "桐乃" : "哥哥";
+        out.push(`${who}: ${text.slice(0, 90)}`);
+      } catch {}
+    }
+  } catch {}
+  return out;
+}
+
+export function registerLifeMemory(api) {
+  const arcsFile = api.dataDir("life-arcs.json");
+  const diaryFile = api.dataDir("kirino-diary.json");
+  const ownerFile = api.dataDir("owner-memory.json");
+  const planFile = api.dataDir("daily-life.json");
+
+  let arcsData = readJson(arcsFile, DEFAULT_ARCS);
+  let diaryList = readJson(diaryFile, []);
+  if (!Array.isArray(diaryList)) diaryList = [];
+  let ownerMem = readJson(ownerFile, DEFAULT_OWNER_MEMORY);
+  if (!ownerMem.profile) ownerMem.profile = structuredClone(DEFAULT_OWNER_MEMORY.profile);
+  if (!Array.isArray(ownerMem.milestones)) ownerMem.milestones = structuredClone(DEFAULT_OWNER_MEMORY.milestones);
+  if (!Array.isArray(ownerMem.concerns)) ownerMem.concerns = [];
+
+  if (!existsSync(arcsFile)) saveJson(arcsFile, arcsData);
+  if (!existsSync(diaryFile)) saveJson(diaryFile, diaryList);
+  if (!existsSync(ownerFile)) saveJson(ownerFile, ownerMem);
+
+  let reflecting = false;
+
+  function getLatestDiary() {
+    return diaryList.length ? diaryList[diaryList.length - 1] : null;
+  }
+
+  function getCarryoverForPlanning() {
+    const latest = getLatestDiary();
+    const arcLines = Object.values(arcsData.arcs || {})
+      .map((a) => `${a.title}:${a.stage}（下一步:${a.nextBeat}）`)
+      .join("；");
+    return {
+      latestDate: latest?.date || "",
+      carryover: latest?.carryover || "",
+      brotherMoments: latest?.brotherMoments || "",
+      arcSummary: arcLines,
+    };
+  }
+
+  function getActiveConcerns(nowDateKey) {
+    const nowMs = Date.parse(`${nowDateKey}T23:59:59Z`) || Date.now();
+    ownerMem.concerns = ownerMem.concerns.filter((c) => {
+      if (!c?.topic) return false;
+      const exp = Date.parse(`${c.expiresAt || nowDateKey}T23:59:59Z`);
+      return !Number.isFinite(exp) || exp >= nowMs;
+    });
+    return ownerMem.concerns;
+  }
+
+  async function reflectDate(dateKey, { force = false } = {}) {
+    if (reflecting) return { ok: false, reason: "already reflecting" };
+    if (!force && diaryList.some((d) => d.date === dateKey)) {
+      return { ok: true, skipped: true, date: dateKey };
+    }
+    reflecting = true;
+    try {
+      const ownerQQ = String(api.config?.()?.ownerQQ || "");
+      const ownerLines = ownerQQ ? readOwnerPrivateChatForDate(dateKey, ownerQQ) : [];
+      const plan = readJson(planFile, null);
+      const dayPlanText =
+        plan && plan.date === dateKey
+          ? `今日主题:${plan.theme}｜穿搭:${plan.outfit}｜日程摘要:${Object.values(plan.slots || {})
+              .map((s) => (typeof s === "string" ? s : `${s.place || ""}:${s.activity || ""}`))
+              .slice(0, 5)
+              .join("；")}`
+          : `常规千叶初中生日常（上课/田径或原宿模特工作/晚上隐宅时间）`;
+
+      const chatSample = ownerLines.slice(-45).join("\n") || "（今天和哥哥私聊很少，大概各自在忙）";
+      const currentArcsStr = JSON.stringify(arcsData.arcs, null, 0);
+      const existingProfileStr = JSON.stringify(ownerMem.profile, null, 0);
+
+      const j = await askLiteJson({
+        system:
+          "你是《我的妹妹哪有这么可爱》原著 14 岁高坂桐乃的私密手账与记忆整理引擎。" +
+          "严格遵守原著：千叶初中生（住千叶高坂家自己粉红卧室，绝不住校/无宿舍）、田径部+原宿/涉谷读者模特、无宠物、死守隐宅秘密（绝不直播/不发公开动态）、对哥哥（唯一私聊对象）嘴硬毒舌但内心非常在意。" +
+          "绝不编造聊天记录里没出现过的哥哥隐私，只提炼真实出现的习惯/喜好/近况。" +
+          "只输出严格 JSON：" +
+          '{"mood":"4-8字心情标签","entry":"110-160字桐乃第一人称傲娇私密手账（自然写今天的事和对哥哥的别扭真心话）","brotherMoments":"30字内今天和哥哥互动精华（没聊就写今天没怎么搭理他）","carryover":"35字内明天要延续的事情或约定","arcUpdate":{"key":"novel|model|track|otaku","stage":"24字内推进后的新进展","nextBeat":"24字内下一步打算","delta":5},"learnedProfile":{"schedule":[],"hobbies":[],"traits":[],"insideJokes":[]},"newConcern":"26字内哥哥最近提到的累/忙/烦心事或待办（没有就留空字符串）","newMilestone":{"title":"","note":""}}',
+        prompt:
+          `日期：${dateKey}\n` +
+          `今日生活线：${dayPlanText}\n` +
+          `当前4条生活长线：${currentArcsStr}\n` +
+          `已学到的哥哥画像：${existingProfileStr}\n` +
+          `今日与哥哥私聊记录：\n${chatSample}\n` +
+          `请生成今晚的桐乃私密手账，推进1条最相关的生活长线，并仅从真实私聊里谨慎提炼新增的哥哥习惯/牵挂（没有新增就留空数组或空串）。`,
+        maxTokens: 700,
+        temperature: 0.65,
+        timeoutMs: 25_000,
+      });
+
+      if (!j || !j.entry) {
+        return { ok: false, reason: "lite llm returned empty" };
+      }
+
+      const dObj = new Date(Date.parse(`${dateKey}T12:00:00Z`));
+      const dayNames = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+      const diaryItem = {
+        date: dateKey,
+        dayLabel: dayNames[dObj.getUTCDay()] || "",
+        outfit: plan?.date === dateKey ? plan.outfit : "",
+        mood: String(j.mood || "嘴硬但挺充实").slice(0, 16),
+        entry: String(j.entry).trim().slice(0, 220),
+        brotherMoments: String(j.brotherMoments || "").trim().slice(0, 60),
+        carryover: String(j.carryover || "").trim().slice(0, 60),
+        createdAt: Date.now(),
+      };
+
+      const idx = diaryList.findIndex((d) => d.date === dateKey);
+      if (idx >= 0) diaryList[idx] = diaryItem;
+      else diaryList.push(diaryItem);
+      diaryList.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      if (diaryList.length > 90) diaryList = diaryList.slice(-90);
+      saveJson(diaryFile, diaryList);
+
+      // Update life arc
+      const au = j.arcUpdate;
+      if (au && au.key && arcsData.arcs?.[au.key]) {
+        const target = arcsData.arcs[au.key];
+        if (au.stage) target.stage = String(au.stage).trim().slice(0, 40);
+        if (au.nextBeat) target.nextBeat = String(au.nextBeat).trim().slice(0, 40);
+        const delta = Math.max(0, Math.min(15, Number(au.delta) || 5));
+        target.progress = ((Number(target.progress) || 0) + delta) % 100;
+        if (target.progress < 10) target.progress = 15;
+        arcsData.updatedAt = dateKey;
+        saveJson(arcsFile, arcsData);
+      }
+
+      // Incrementally learn Owner profile & short-term concerns
+      const lp = j.learnedProfile || {};
+      ownerMem.profile.schedule = mergeUniqueStrings(ownerMem.profile.schedule, lp.schedule, 6, 24);
+      ownerMem.profile.hobbies = mergeUniqueStrings(ownerMem.profile.hobbies, lp.hobbies, 8, 24);
+      ownerMem.profile.traits = mergeUniqueStrings(ownerMem.profile.traits, lp.traits, 6, 24);
+      ownerMem.profile.insideJokes = mergeUniqueStrings(ownerMem.profile.insideJokes, lp.insideJokes, 6, 24);
+      ownerMem.lastLearnedDate = dateKey;
+
+      const nc = String(j.newConcern || "").trim().slice(0, 36);
+      if (nc && !ownerMem.concerns.some((c) => c.topic === nc)) {
+        const expDate = new Date(Date.parse(`${dateKey}T12:00:00Z`) + 5 * 86400_000).toISOString().slice(0, 10);
+        ownerMem.concerns.push({ topic: nc, addedDate: dateKey, expiresAt: expDate, mentioned: false });
+        ownerMem.concerns = ownerMem.concerns.slice(-5);
+      }
+
+      const nm = j.newMilestone;
+      if (nm?.title && String(nm.title).trim().length >= 3) {
+        const title = String(nm.title).trim().slice(0, 24);
+        if (!ownerMem.milestones.some((m) => m.title === title)) {
+          ownerMem.milestones.push({
+            date: dateKey,
+            title,
+            note: String(nm.note || "").trim().slice(0, 48),
+          });
+          ownerMem.milestones = ownerMem.milestones.slice(-20);
+        }
+      }
+      saveJson(ownerFile, ownerMem);
+
+      api.log.info(`[life-memory] 已写完 ${dateKey} 私密手账并更新专属记忆 (${diaryItem.mood})`);
+      return { ok: true, date: dateKey, diary: diaryItem };
+    } catch (err) {
+      api.log.warn(`[life-memory] 复盘 ${dateKey} 失败: ${err.message}`);
+      return { ok: false, error: err.message };
+    } finally {
+      reflecting = false;
+    }
+  }
+
+  // Nightly scheduler: 23:45 write today's diary; if missed yesterday, catch up once after startup
+  function checkNightlyReflection() {
+    const now = getBeijingNow();
+    if (now.hour === 23 && now.minute >= 42) {
+      if (!diaryList.some((d) => d.date === now.dateKey)) {
+        reflectDate(now.dateKey);
+      }
+      return;
+    }
+    const yKey = getBeijingNow(-1).dateKey;
+    if (!diaryList.some((d) => d.date === yKey) && existsSync(join(CHATLOG_DIR, `${yKey}.jsonl`))) {
+      reflectDate(yKey);
+    }
+  }
+
+  api.later(15_000, checkNightlyReflection);
+  api.every(10 * 60_000, checkNightlyReflection, "桐乃每晚私密手账与哥哥记忆沉淀");
+
+  // 1) Strictly Owner-Private Context Injection (0 chars in all group chats!)
+  api.context(({ chat }) => {
+    if (!chat || chat.kind !== "private" || !api.isOwner(chat.userId)) return "";
+    const now = getBeijingNow();
+    const parts = [];
+    const metDays = daysBetween(ownerMem.metDate || "2026-11-26", now.dateKey);
+
+    const latest = getLatestDiary();
+    if (latest?.carryover) {
+      parts.push(`昨日延续(${latest.date}):${latest.carryover}`);
+    }
+
+    const arcKeys = Object.keys(arcsData.arcs || {});
+    if (arcKeys.length) {
+      const todayIdx = (now.dow + Number(now.dateKey.slice(8, 10))) % arcKeys.length;
+      const a = arcsData.arcs[arcKeys[todayIdx]];
+      if (a) parts.push(`近期心事[${a.title}]:${a.stage}`);
+    }
+
+    const activeConcerns = getActiveConcerns(now.dateKey);
+    if (activeConcerns.length) {
+      parts.push(`悄悄记着哥哥的事:${activeConcerns[activeConcerns.length - 1].topic}`);
+    }
+
+    const pBits = [
+      ...ownerMem.profile.hobbies.slice(-3),
+      ...ownerMem.profile.schedule.slice(-2),
+      ...ownerMem.profile.insideJokes.slice(-2),
+    ].filter(Boolean);
+    if (pBits.length) {
+      parts.push(`了解哥哥:${pBits.join("、").slice(0, 60)}`);
+    }
+
+    if (!parts.length) return "";
+    return `【哥哥专属记忆·相识第${metDays}天（严禁在群里泄密）】${parts.join("｜")}`;
+  });
+
+  // 2) Owner-only secret command: 偷看手账 / 看手账 / 生活长线 (strictly private chat!)
+  api.on("message", async (msg) => {
+    if (!msg || msg.chat?.kind !== "private" || !api.isOwner(msg.userId)) return false;
+    const text = String(msg.text || "").trim();
+    const m = PEEK_RE.exec(text);
+    if (!m) return false;
+
+    const now = getBeijingNow();
+    const metDays = daysBetween(ownerMem.metDate || "2026-11-26", now.dateKey);
+
+    if (/生活长线|成长线/.test(text)) {
+      const lines = [
+        "……干嘛偷翻我备忘录啊！也就给你看一眼啦（不准笑）：",
+        "",
+        ...Object.values(arcsData.arcs || {}).map(
+          (a) => `• ${a.title}（${a.progress}%）\n  近况：${a.stage}\n  下一步：${a.nextBeat}`
+        ),
+      ];
+      await api.reply(msg, lines.join("\n"));
+      return true;
+    }
+
+    if (/我的记忆/.test(text)) {
+      const prof = ownerMem.profile;
+      const concerns = getActiveConcerns(now.dateKey);
+      const lines = [
+        `……哼 谁会专门记你的事啊（相识第 ${metDays} 天）`,
+        prof.hobbies.length ? `• 喜好/常聊：${prof.hobbies.join("、")}` : "",
+        prof.schedule.length ? `• 作息习惯：${prof.schedule.join("、")}` : "",
+        prof.traits.length ? `• 印象：${prof.traits.join("、")}` : "",
+        prof.insideJokes.length ? `• 专属梗：${prof.insideJokes.join("、")}` : "",
+        concerns.length ? `• 最近悄悄记挂：${concerns.map((c) => c.topic).join("；")}` : "",
+        ownerMem.milestones.length
+          ? `• 重要日子：${ownerMem.milestones.slice(-4).map((x) => `${x.date} ${x.title}`).join("｜")}`
+          : "",
+      ].filter(Boolean);
+      await api.reply(msg, lines.join("\n"));
+      return true;
+    }
+
+    // Default: 偷看手账 [N]
+    const count = Math.max(1, Math.min(5, Number(m[1]) || 2));
+    if (!diaryList.length) {
+      await api.reply(msg, "……喂！偷翻我抽屉干嘛！手账本才刚拆封呢，今晚 23:45 才写第一篇好不好！");
+      return true;
+    }
+    const recent = diaryList.slice(-count).reverse();
+    const entries = recent.map(
+      (d) =>
+        `📖 ${d.date} ${d.dayLabel}｜心情：${d.mood}\n${d.entry}` +
+        (d.carryover ? `\n↳ 明日备忘：${d.carryover}` : "")
+    );
+    const header = [
+      "……喂！！谁准你翻我抽屉里的手账的啊！？（啪地按住本子但已经晚了）",
+      `—— 哼 看完不准笑也不准跟任何人说！（相识第 ${metDays} 天｜共 ${diaryList.length} 篇）`,
+      "",
+      ...entries,
+      "",
+      "（可发「偷看手账 5」「生活长线」「我的记忆」查看更多）",
+    ];
+    await api.reply(msg, header.join("\n"));
+    return true;
+  });
+
+  // 3) Debug & management routes
+  api.route("/life/status", () => ({
+    ok: true,
+    metDays: daysBetween(ownerMem.metDate || "2026-11-26", getBeijingNow().dateKey),
+    diaryCount: diaryList.length,
+    latestDiary: getLatestDiary(),
+    arcs: arcsData,
+    ownerMemory: ownerMem,
+  }));
+
+  api.route("/life/reflect", async (req) => {
+    const q = api.core?.http?.query?.(req) || {};
+    const dateKey = String(q.date || getBeijingNow().dateKey);
+    return reflectDate(dateKey, { force: q.force === "1" || q.force === "true" });
+  });
+
+  return { getCarryoverForPlanning, reflectDate, getLatestDiary };
+}

@@ -1,16 +1,26 @@
-// 桐乃动态生活线 v2.0（Daily Dynamic Life Scheduler + Circadian Rhythm + 哥哥私聊语音彩蛋）
-// - 每天自动用 Qwen3-30B-A3B 结合日期/星期/昨日热点生成独一无二的「桐乃今日日程与穿搭」并缓存
-// - 绝不每天复读同一套静态文案，全天聊天与 speakUp 共享同一条连续生活剧情！
-// - 保留哥哥私聊（ownerQQ）专属低概率自然语音彩蛋（群聊 0% 防刷屏）
+// 桐乃双面活人时间线 v4.0.0（8时段流动感 + 工作日哥哥互动要素 + 跨天延续 + 元气情绪韧性 + L0表世界保护 + 语音高权重）
+// - 严格遵守原著 1–12 卷：14岁千叶初中生 + 田径部 + 东京原宿/涉谷读者模特 + 隐宅不直播 + 无宠物
+// - 自动融合：昨日手账 carryover + 4条生活长线 + 日本校历/季节事件 + 千叶真实天气
+// - 每时段结构化 { place, activity, brotherHook }，注入「刚才 → 此刻 → 晚点」时间流动感，并直连 kirino_take_selfie
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { askLiteJson } from "./sf-lite.mjs";
 import { getChibaWeather } from "./weather-chiba.mjs";
 
-const CHATLOG_DIR = "/home/ubuntu/.dsh/plugins-data/aurabot/chatlog";
 const MOOD_FILE = "/home/ubuntu/.dsh/plugins-data/aurabot/mood.json";
 const KIRINO_MOOD_FLOOR = 44;
+
+const SLOT_ORDER = [
+  "early_morning",
+  "morning_class",
+  "noon_break",
+  "afternoon",
+  "evening_home",
+  "otaku_prime",
+  "late_night",
+  "deep_sleep",
+];
 
 const BROTHER_CONSULT_ARCS = [
   "……人生咨询 有！《妹☆空》下一章卡文卡到抓狂，明明大纲超棒的，怎么写都不顺手",
@@ -31,12 +41,34 @@ const GROUP_SPEAKUP_ANGLES = [
   "傲娇吐槽一句今天千叶天气和穿搭，顺手问群里都在摸鱼干嘛",
 ];
 
-function getSeasonLabel(dateKey) {
+const KNOWN_L2_GROUPS = new Set(["<GROUP_ID_1>", "<GROUP_ID_2>"]);
+const SURFACE_SPEAKUP_ANGLES = [
+  "开朗自然地分享一句刚拍完杂志外景或练完田径有点小累但挺充实的日常",
+  "随口聊聊今天千叶的天气、穿搭或者路过甜品店看到的新品，顺便问大家今天在忙什么",
+  "礼貌元气地聊一句放学/周末的休闲计划，保持表世界时尚少女形象，绝不提宅话题",
+];
+
+const OOC_FORBIDDEN_RE = /直播|vlog|阳台.*拍|晨间瑜伽|瑜伽|猫爪|遛狗|撸猫|铲屎|宠物|高中生|高一|高二|高三|大学|宿舍|住校/i;
+const WEEKEND_SCHOOL_RE = /教室|上课|课间|早读|自习室/;
+
+function getSeasonAndCalendar(dateKey) {
   const m = Number(String(dateKey || "").slice(5, 7)) || 11;
-  if (m >= 3 && m <= 5) return `${m}月春季`;
-  if (m >= 6 && m <= 8) return `${m}月夏季`;
-  if (m >= 9 && m <= 10) return `${m}月秋季`;
-  return `${m}月深秋初冬`;
+  const d = Number(String(dateKey || "").slice(8, 10)) || 15;
+  let season = `${m}月深秋初冬`;
+  if (m >= 3 && m <= 5) season = `${m}月春季`;
+  else if (m >= 6 && m <= 8) season = `${m}月夏季`;
+  else if (m >= 9 && m <= 10) season = `${m}月秋季`;
+
+  let cal = "平常学期周";
+  if ((m === 11 && d >= 20) || (m === 12 && d <= 12)) cal = "二学期期末考复习期 & 原宿初冬灯饰 & 冬CM筹备倒计时";
+  else if (m === 12 && d >= 13 && d <= 25) cal = "圣诞季街头灯饰 & 寒假前夕 & 杂志圣诞冬装特辑";
+  else if (m === 12 && d >= 26) cal = "寒假 & 冬CM同人展狂欢 & 年末倒计时";
+  else if (m === 1 && d <= 8) cal = "寒假新年初诣 & 压岁钱买限定周边";
+  else if (m === 2 && d >= 8 && d <= 16) cal = "情人节前夕（嘴硬说才不稀罕送巧克力）";
+  else if (m === 3 && d >= 20) cal = "春假出游与春季杂志特辑";
+  else if (m === 7 && d >= 20 || m === 8) cal = "暑假 & 夏CM & 8月11日高坂桐乃生日季";
+  else if (m === 10 && d >= 20) cal = "秋季田径记录赛 & 万圣节杂志特辑";
+  return { season, cal };
 }
 
 function kirinoMoodVibe(val) {
@@ -59,10 +91,11 @@ function stabilizeKirinoMood(logFn) {
       const tmp = MOOD_FILE + ".tmp";
       writeFileSync(tmp, JSON.stringify(st, null, 2), "utf8");
       renameSync(tmp, MOOD_FILE);
-      if (logFn) logFn(`[circadian v3] 桐乃元气韧性校准: mood ${cur} -> ${next}`);
+      if (logFn) logFn(`[circadian v4] 桐乃元气韧性校准: mood ${cur} -> ${next}`);
     }
   } catch {}
 }
+
 const SPEAKUP_PROMPT_RE = /冷场|主动|搭话|好久没说话|发一条|闲聊开场|speakup|破冰|打个招呼/i;
 const GREET_OR_SLEEP_RE = /早安|早上好|起床|晚安|睡了|熬夜|睡不着|困死了|加班|累死了|好累|想你|在干嘛|无聊|陪我|开心|难过|气死|笨蛋|讨厌|喜欢|谢谢|加油|辛苦/i;
 const HIGH_EMO_VOICE_RE = /梅露露|妹系|galgame|gal|妹空|黑猫|绫濑|沙织|手办|谷子|出货|十连|歪了|沉船|抽卡|新番|神回|脸圆|圆脸|小fete|打雷|停电|生日|厉害|天才|笨蛋|吵死了|烦死了|好可爱|炫耀|约会/i;
@@ -89,14 +122,13 @@ const BUILTIN_MILESTONES = {
 };
 
 function getTodayMilestone(now, customFile) {
-  const mmdd = now.dateKey.slice(5); // MM-DD
+  const mmdd = now.dateKey.slice(5);
   let custom = {};
   try {
     if (existsSync(customFile)) custom = JSON.parse(readFileSync(customFile, "utf8")) || {};
   } catch {}
   return custom[mmdd] || BUILTIN_MILESTONES[mmdd] || null;
 }
-
 
 function getBeijingNow(offsetDays = 0) {
   const d = new Date(Date.now() + 8 * 3600_000 + offsetDays * 86400_000);
@@ -110,69 +142,88 @@ function getBeijingNow(offsetDays = 0) {
   return { hour, minute, dow, isWeekend, dayLabel: dayNames[dow], dateKey, hhmm };
 }
 
-function getSlotId(hour) {
-  if (hour >= 0 && hour < 6) return "late_night";
-  if (hour >= 6 && hour < 9) return "morning";
-  if (hour >= 9 && hour < 12) return "forenoon";
-  if (hour >= 12 && hour < 14) return "noon";
+export function getSlotId(hour) {
+  if (hour >= 2 && hour < 6) return "deep_sleep";
+  if (hour >= 6 && hour < 8) return "early_morning";
+  if (hour >= 8 && hour < 12) return "morning_class";
+  if (hour >= 12 && hour < 14) return "noon_break";
   if (hour >= 14 && hour < 18) return "afternoon";
-  if (hour >= 18 && hour < 21) return "evening";
-  return "prime_night";
+  if (hour >= 18 && hour < 20) return "evening_home";
+  if (hour >= 20 && hour < 23) return "otaku_prime";
+  return "late_night";
 }
 
-function fallbackSlots(isWeekend) {
+function fallbackSlots(isWeekend, dateKey) {
+  const m = Number(String(dateKey || "").slice(5, 7)) || 11;
+  const cold = m >= 11 || m <= 2;
+  if (isWeekend) {
+    return {
+      outfit: cold ? "浅蓝毛领冬装外套配米色围巾和短靴" : "浅黄荷叶边便服短装配轻薄针织外套",
+      theme: "原宿杂志冬装外拍后顺路偷溜去秋叶原淘《梅露露》周边",
+      slots: {
+        early_morning: { place: "千叶高坂家卧室", activity: "周末缩在被窝里赖床，闹钟按掉两次", brotherHook: "才刚醒不准催我起床" },
+        morning_class: { place: "千叶高坂家卧室", activity: "挑好出门穿搭、整理发夹顺便刷两眼新番情报", brotherHook: "出门前顺口嫌弃哥哥还在发呆" },
+        noon_break: { place: "东京原宿竹下通咖啡店", activity: "和绫濑碰头喝热可可吃松饼，聊下午拍摄安排", brotherHook: "顺手炫耀今天穿搭超上镜" },
+        afternoon: { place: "原宿/涉谷外景拍摄现场", activity: "完成杂志初冬特辑街头外拍，收工后偷偷绕去秋叶原看周边", brotherHook: "拍完累死了想顺口跟哥哥吐槽摄影师要求多" },
+        evening_home: { place: "千叶高坂家客厅与卧室", activity: "提着购物袋回家吃晚饭，偷偷把战利品藏进房间暗格", brotherHook: "警告哥哥不准乱翻我刚带回来的袋子" },
+        otaku_prime: { place: "反锁房门的粉红卧室", activity: "洗完澡拆刚买的周边、推暗格里的《真妹大歼》并写《妹☆空》", brotherHook: "写卡文或打到神回时想敲门找哥哥人生咨询" },
+        late_night: { place: "关灯的卧室被窝", activity: "躲在被窝里偷偷刷手机和《梅露露》二创", brotherHook: "抓包哥哥还没睡，嘴硬催他早点滚去睡觉" },
+        deep_sleep: { place: "千叶高坂家卧室", activity: "早就睡着了，被吵醒会迷迷糊糊发起床气", brotherHook: "迷糊嘟囔一句笨蛋大晚上的干嘛" },
+      },
+      speakupGroup: "刚从原宿和秋叶原逛完回来累死了，顺口问大家周末都在干嘛",
+      speakupBrother: "刚到家拆战利品呢，喂你今天不会一整天都在摸鱼吧",
+    };
+  }
   return {
-    outfit: isWeekend ? "米白针织外套配格纹短裙，顺手戴了发夹" : "清爽水手校服搭配运动外套",
-    theme: isWeekend ? "周末偷溜去秋叶原淘限量《梅露露》周边" : "放学后杂志外拍加田径训练的忙碌日常",
+    outfit: cold ? "白色水手校服外搭米白针织开衫与深色围巾" : "清爽白色短袖水手校服配浅粉紫领巾",
+    theme: "千叶初中上课 + 放学田径冲刺/原宿棚拍 + 晚间锁门隐宅",
     slots: {
-      late_night: "躲在房间关灯偷偷推妹系 Galgame，语气偏轻偏别扭",
-      morning: isWeekend ? "刚睡醒还在被窝里磨蹭，有点起床气" : "早起收拾书包赶时间，满脸写着困",
-      forenoon: isWeekend ? "在房间整理刚到的《梅露露》手办和快递" : "课间/拍摄间隙偷偷摸鱼刷手机",
-      noon: "刚吃完午饭准备趴着午休，顺手刷两眼群里乐子",
-      afternoon: isWeekend ? "正在原宿/秋叶原逛街看新款和周边，顺手跟黑猫扯皮" : "刚跑完田径/拍完外景累得半死，在休息室刷手机回血",
-      evening: "刚回到家瘫在房间里吃晚饭拆快递，准备开启二次元时间",
-      prime_night: "洗完澡窝在房间刷《梅露露》新番和推 Galgame，聊兴最旺",
+      early_morning: { place: "千叶住宅街与玄关", activity: "晨跑 5 公里回来洗漱吃吐司，赶着出门上学", brotherHook: "在玄关撞见哥哥，嘴硬嫌他挡路顺便提醒别迟到" },
+      morning_class: { place: "千叶市立初中教室", activity: "当全校模范生认真听课，课间偷偷看一眼手机", brotherHook: "课间摸鱼偷偷给哥哥发句短吐槽，叮嘱别打扰上课" },
+      noon_break: { place: "学校教室窗边", activity: "和绫濑及同学们吃便当聊杂志新款，顺便刷手机", brotherHook: "午休顺口问哥哥午饭吃没，别随便拿泡面糊弄" },
+      afternoon: { place: "学校操场田径部或涉谷摄影棚", activity: "放学后在田径部冲刺训练（或搭电车去东京杂志棚拍）累得半死", brotherHook: "训练/拍摄刚结束坐电车回家，顺口跟哥哥吐苦水或臭美" },
+      evening_home: { place: "千叶高坂家餐桌与走廊", activity: "回到家吃晚饭、和哥哥在客厅拌两句嘴后回房洗澡", brotherHook: "晚饭后互相嫌弃两句，顺便问哥哥今天忙完没有" },
+      otaku_prime: { place: "反锁房门的粉红卧室", activity: "锁门进入隐宅时间：补《梅露露》、推妹系 Galgame 或写《妹☆空》", brotherHook: "遇到卡文或和黑猫吵完架，别扭地找哥哥「人生咨询」" },
+      late_night: { place: "关灯的卧室被窝", activity: "躲在被窝里偷推游戏收尾或刷手机", brotherHook: "发现哥哥还在熬夜，嘴硬催睡却又忍不住多聊两句" },
+      deep_sleep: { place: "千叶高坂家卧室", activity: "熟睡中，明天还要早起上学晨跑", brotherHook: "被吵醒迷迷糊糊吐槽一句笨蛋快睡" },
     },
-    speakupGroup: isWeekend
-      ? "分享一点今天逛街/拆周边的小日常，或者吐槽群里周末怎么这么安静"
-      : "吐槽今天拍摄/上课累死了，顺口抛个二游或新番小话题破冰",
-    speakupBrother: "嘴硬戳一下哥哥问他在忙啥还是摸鱼，顺带吐槽一句今天的小事",
+    speakupGroup: "放学后训练加拍摄累死了，群里都在摸鱼干嘛呢",
+    speakupBrother: "喂 忙完了没，今天累死了陪我聊两句",
   };
 }
 
-function sampleYesterdayBuzz() {
-  try {
-    const yKey = getBeijingNow(-1).dateKey;
-    const f = join(CHATLOG_DIR, `${yKey}.jsonl`);
-    if (!existsSync(f)) return "";
-    const lines = readFileSync(f, "utf8").split("\n").filter(Boolean);
-    const texts = [];
-    for (const line of lines.slice(-120)) {
-      try {
-        const r = JSON.parse(line);
-        if (r.who !== "bot" && r.chatId?.startsWith("group:") && r.text && !String(r.text).startsWith("[")) {
-          texts.push(String(r.text).slice(0, 30));
-        }
-      } catch {}
-    }
-    return texts.slice(-12).join(" / ").slice(0, 180);
-  } catch {
-    return "";
+function normalizeSlotObj(raw, fb, isWeekend = false) {
+  if (raw && typeof raw === "object") {
+    const place = String(raw.place || fb.place).trim().slice(0, 22);
+    const activity = String(raw.activity || fb.activity).trim().slice(0, 38);
+    const brotherHook = String(raw.brotherHook || fb.brotherHook).trim().slice(0, 34);
+    const combined = `${place} ${activity} ${brotherHook}`;
+    if (OOC_FORBIDDEN_RE.test(combined) || (isWeekend && WEEKEND_SCHOOL_RE.test(combined))) return fb;
+    return { place, activity, brotherHook };
   }
+  if (typeof raw === "string" && raw.trim() && !OOC_FORBIDDEN_RE.test(raw)) {
+    return { place: fb.place, activity: raw.trim().slice(0, 38), brotherHook: fb.brotherHook };
+  }
+  return fb;
 }
 
-export function registerCircadian(api) {
+export function registerCircadian(api, lifeMem = null) {
   const planFile = api.dataDir("daily-life.json");
   const milestoneFile = api.dataDir("milestones.json");
-  if (!existsSync(milestoneFile)) { try { mkdirSync(dirname(milestoneFile), { recursive: true }); writeFileSync(milestoneFile, JSON.stringify({ "08-11": BUILTIN_MILESTONES["08-11"] }, null, 2), "utf8"); } catch {} }
+  if (!existsSync(milestoneFile)) {
+    try {
+      mkdirSync(dirname(milestoneFile), { recursive: true });
+      writeFileSync(milestoneFile, JSON.stringify({ "08-11": BUILTIN_MILESTONES["08-11"] }, null, 2), "utf8");
+    } catch {}
+  }
   let cachedPlan = null;
   let generating = false;
 
   let voiceDay = "";
   let voiceCountToday = 0;
   let lastPrivateVoiceAt = 0;
-  const groupVoiceCount = new Map(); // chatId -> count today
-  const groupVoiceLastAt = new Map(); // chatId -> timestamp
+  const groupVoiceCount = new Map();
+  const groupVoiceLastAt = new Map();
 
   function loadPlan() {
     try {
@@ -184,7 +235,7 @@ export function registerCircadian(api) {
     try {
       mkdirSync(dirname(planFile), { recursive: true });
       const tmp = planFile + ".tmp";
-      writeFileSync(tmp, JSON.stringify(plan, null, 2), "utf8");
+      writeFileSync(tmp, JSON.stringify(plan, null, 2) + "\n", "utf8");
       renameSync(tmp, planFile);
       cachedPlan = plan;
     } catch {}
@@ -192,32 +243,60 @@ export function registerCircadian(api) {
 
   async function ensureDailyPlan(force = false) {
     const now = getBeijingNow();
-    if (!force && cachedPlan?.date === now.dateKey) return cachedPlan;
+    if (!force && cachedPlan?.date === now.dateKey && cachedPlan?.schemaVersion === 2) return cachedPlan;
     if (generating) return cachedPlan;
     generating = true;
     try {
       const chibaW = await getChibaWeather(false);
-      const weatherNote = chibaW ? `【千叶市实时天气：${chibaW.temp}°C ${chibaW.desc}，${chibaW.vibe}】请让今日穿搭和行程贴合这个真实天气！` : "";
+      const { season, cal } = getSeasonAndCalendar(now.dateKey);
+      const weatherNote = chibaW ? `【千叶实时天气：${chibaW.temp}°C ${chibaW.desc}，${chibaW.vibe}】` : "";
+      const ms = getTodayMilestone(now, milestoneFile);
+      const msNote = ms ? `【今日节日/纪念日：${ms.name}】${ms.note}` : "";
+      const carry = lifeMem?.getCarryoverForPlanning?.() || {};
+      const carryNote = carry.carryover ? `【昨日延续事项(${carry.latestDate})】${carry.carryover}` : "";
+      const arcNote = carry.arcSummary ? `【当前4条持续生活长线】${carry.arcSummary}` : "";
+
       const j = await askLiteJson({
-        system: "你是《我的妹妹哪有这么可爱》原著 1–12 卷高坂桐乃的日常编剧。严格遵守原著设定：1）桐乃是 14 岁千叶县初中生（不是高中生），田径部王牌+东京原宿/涉谷杂志读者模特；2）高坂家没有养猫狗或任何宠物（严禁出现猫爪/宠物）；3）黑猫（五更琉璃）是傲娇中二毒舌女同学不是真猫，沙织是御宅大姐头，绫濑是温柔但偏执的闺蜜；4）《梅露露》是动画不是偷推游戏，她只在自己粉红房间书柜暗格里偷推妹系 Galgame（《真妹大歼 Siscalypse》《和妹妹谈恋爱吧》）；5）穿搭和拍摄企划必须严格符合当前真实月份季节，绝不编造和群友/哥哥的虚假共同回忆。只输出严格 JSON：{\"outfit\":\"18字内当季穿搭\",\"theme\":\"20字内今日主线\",\"slots\":{\"late_night\":\"22字内\",\"morning\":\"22字内\",\"forenoon\":\"22字内\",\"noon\":\"22字内\",\"afternoon\":\"22字内\",\"evening\":\"22字内\",\"prime_night\":\"22字内\"},\"speakupGroup\":\"25字内群里冷场开场方向\",\"speakupBrother\":\"25字内私聊哥哥开场方向\"}",
-        prompt: `今天是 ${now.dateKey}（${getSeasonLabel(now.dateKey)}，${now.dayLabel}，${now.isWeekend ? "周末" : "工作日"}）。${(() => { const ms = getTodayMilestone(now, milestoneFile); return ms ? `【今日特殊节日/纪念日：${ms.name}】${ms.note}` : ""; })()}${weatherNote}请严格按 14 岁初中生模特+隐宅高坂桐乃的当季真实日常编排，无宠物，黑猫是人类中二宅友，绝不抄袭网络烂梗。`,
-        maxTokens: 520,
-        temperature: 0.75,
-        timeoutMs: 12_000,
+        system:
+          "你是《我的妹妹哪有这么可爱》原著 1–12 卷高坂桐乃的专属日常编剧。" +
+          "【铁律（违者作废）】1）桐乃是14岁千叶县初中生（绝非高中生/大学生），田径部王牌+东京原宿/涉谷杂志读者模特；" +
+          "2）高坂家无任何宠物（严禁猫爪/狗/宠物）；3）黑猫是傲娇中二女同学，沙织是宅友大姐头，绫濑是温柔偏执闺蜜；" +
+          "4）死守隐宅秘密：严禁直播玩游戏、严禁拍Vlog、严禁在自家阳台拍杂志外景、严禁晨间瑜伽！杂志拍摄只能在东京原宿/涉谷棚拍或街拍，隐宅只能在反锁房门的粉红房间里偷偷看《梅露露》/写《妹☆空》/推暗格里的妹系Galgame；" +
+          "5）工作日必须体现「早起晨跑玄关遇哥哥 → 上学课间摸鱼 → 午休便当 → 放学田径或东京棚拍 → 回家晚饭互怼 → 20点后锁门隐宅与找哥哥人生咨询 → 深夜被窝抓包催睡」的互动节奏！" +
+          '只输出严格 JSON：{"outfit":"22字内贴合当季天气的真实穿搭","theme":"24字内今日主线","slots":{"early_morning":{"place":"","activity":"","brotherHook":""},"morning_class":{"place":"","activity":"","brotherHook":""},"noon_break":{"place":"","activity":"","brotherHook":""},"afternoon":{"place":"","activity":"","brotherHook":""},"evening_home":{"place":"","activity":"","brotherHook":""},"otaku_prime":{"place":"","activity":"","brotherHook":""},"late_night":{"place":"","activity":"","brotherHook":""},"deep_sleep":{"place":"","activity":"","brotherHook":""}},"speakupGroup":"26字内群聊破冰方向","speakupBrother":"26字内私聊哥哥开场方向"}',
+        prompt:
+          `今天是 ${now.dateKey}（${season}，${now.dayLabel}，${now.isWeekend ? "周末" : "工作日"}，校历节点：${cal}）。` +
+          `${weatherNote}${msNote}${carryNote}${arcNote}` +
+          (now.isWeekend ? "今天是周末放假（严禁出现教室/上课/课间！以赖床、原宿涉谷外拍逛街、秋叶原淘周边、晚上锁门隐宅为主），" : "今天是工作日上学（融入玄关偶遇、课间偷刷、午休便当、放学田径/东京棚拍、晚饭互怼、晚间锁门隐宅与人生咨询），") + "请生成连续、真实、无OOC的8时段双面日程（每项 place<=14字, activity<=28字, brotherHook<=24字，每段带和哥哥的自然互动钩子）。",
+        maxTokens: 1100,
+        temperature: 0.72,
+        timeoutMs: 20_000,
       });
-      const fb = fallbackSlots(now.isWeekend);
+
+      const fb = fallbackSlots(now.isWeekend, now.dateKey);
+      const rawOutfit = String(j?.outfit || "").trim();
+      const rawTheme = String(j?.theme || "").trim();
+      const slots = {};
+      for (const k of SLOT_ORDER) {
+        slots[k] = normalizeSlotObj(j?.slots?.[k], fb.slots[k], now.isWeekend);
+      }
+
       const plan = {
+        schemaVersion: 2,
         date: now.dateKey,
         dayLabel: now.dayLabel,
+        isWeekend: now.isWeekend,
+        calendarEvent: cal,
         generatedBy: j && j.slots ? "qwen3-30b-a3b" : "fallback",
-        outfit: String(j?.outfit || fb.outfit).slice(0, 32),
-        theme: String(j?.theme || fb.theme).slice(0, 36),
-        slots: { ...fb.slots, ...(j?.slots || {}) },
+        outfit: rawOutfit && !OOC_FORBIDDEN_RE.test(rawOutfit) ? rawOutfit.slice(0, 34) : fb.outfit,
+        theme: rawTheme && !OOC_FORBIDDEN_RE.test(rawTheme) ? rawTheme.slice(0, 40) : fb.theme,
+        carryoverUsed: carry.carryover || "",
+        slots,
         speakupGroup: String(j?.speakupGroup || fb.speakupGroup).slice(0, 45),
         speakupBrother: String(j?.speakupBrother || fb.speakupBrother).slice(0, 45),
       };
       savePlan(plan);
-      api.log.info(`[circadian v2] 今日动态生活线已生成 (${plan.date}, ${plan.generatedBy}): ${plan.theme}`);
+      api.log.info(`[circadian v4] 今日双面生活线已生成 (${plan.date}, ${plan.generatedBy}): ${plan.theme}`);
       return plan;
     } finally {
       generating = false;
@@ -232,21 +311,30 @@ export function registerCircadian(api) {
   api.later(4000, () => ensureDailyPlan(false));
   api.every(30 * 60_000, () => {
     const now = getBeijingNow();
-    if (!cachedPlan || cachedPlan.date !== now.dateKey) ensureDailyPlan(false);
-  }, "桐乃每日动态生活线刷新");
+    if (!cachedPlan || cachedPlan.date !== now.dateKey || cachedPlan.schemaVersion !== 2) ensureDailyPlan(false);
+  }, "桐乃每日双面生活线刷新");
 
   function getLivePlan(now) {
-    if (cachedPlan?.date === now.dateKey) return cachedPlan;
-    return { date: now.dateKey, dayLabel: now.dayLabel, generatedBy: "fallback", ...fallbackSlots(now.isWeekend) };
+    if (cachedPlan?.date === now.dateKey && cachedPlan?.schemaVersion === 2) return cachedPlan;
+    return { schemaVersion: 2, date: now.dateKey, dayLabel: now.dayLabel, isWeekend: now.isWeekend, generatedBy: "fallback", ...fallbackSlots(now.isWeekend, now.dateKey) };
   }
 
-  // 1. Live circadian context injection
+  // 1. Live flowing circadian context injection (刚才 -> 此刻 -> 晚点 + 工作日哥哥互动钩子)
   api.context(({ chat }) => {
     if (!chat || chat.kind === "system") return "";
     const now = getBeijingNow();
     const slotId = getSlotId(now.hour);
+    const idx = SLOT_ORDER.indexOf(slotId);
+    const prevId = SLOT_ORDER[(idx - 1 + SLOT_ORDER.length) % SLOT_ORDER.length];
+    const nextId = SLOT_ORDER[(idx + 1) % SLOT_ORDER.length];
     const plan = getLivePlan(now);
-    const scene = plan.slots?.[slotId] || "";
+
+    const cur = plan.slots?.[slotId] || {};
+    const prev = plan.slots?.[prevId] || {};
+    const next = plan.slots?.[nextId] || {};
+    const curText = typeof cur === "string" ? cur : `${cur.place || ""}·${cur.activity || ""}`;
+    const prevText = typeof prev === "string" ? prev : prev.activity || "";
+    const nextText = typeof next === "string" ? next : next.activity || "";
 
     const moodApi = api.use("mood");
     let moodNote = "";
@@ -254,18 +342,16 @@ export function registerCircadian(api) {
       const st = moodApi?.state?.();
       if (st && typeof st.value === "number") {
         const eff = Math.max(KIRINO_MOOD_FLOOR, Math.round(st.value));
-        moodNote = `｜此刻状态：${kirinoMoodVibe(eff)}`;
+        moodNote = `｜状态:${kirinoMoodVibe(eff)}`;
       }
     } catch {}
 
-    const brotherExtra =
-      chat.kind === "private" && api.isOwner(chat.userId) && slotId === "late_night"
-        ? "｜若哥哥这么晚还在聊，可顺口嘴硬抓包催睡。"
-        : "";
-
+    const isPrivateOwner = chat.kind === "private" && api.isOwner(chat.userId);
+    const hook = isPrivateOwner && cur.brotherHook ? `｜哥哥互动感:${cur.brotherHook}` : "";
     const ms = getTodayMilestone(now, milestoneFile);
-    const msLine = ms ? `｜🎉今日特殊日子：${ms.name}（${ms.note}）` : "";
-    return `【此刻·${now.dayLabel} ${now.hhmm}】穿搭:${plan.outfit}｜在做:${scene}${moodNote}${msLine}${brotherExtra}`;
+    const msLine = ms ? `｜🎉今日:${ms.name}(${ms.note})` : "";
+
+    return `【此刻·${now.dayLabel} ${now.hhmm}】穿搭:${plan.outfit}｜刚才:${prevText.slice(0, 18)} → 此刻:${curText} → 晚点:${nextText.slice(0, 18)}${moodNote}${hook}${msLine}`;
   });
 
   // 2. SpeakUp living seed + Brother private-only voice easter egg
@@ -275,6 +361,7 @@ export function registerCircadian(api) {
     const now = getBeijingNow();
     const slotId = getSlotId(now.hour);
     const plan = getLivePlan(now);
+    const curSlot = plan.slots?.[slotId] || {};
     const isPrivateOwner = info.chat.kind === "private" && api.isOwner(info.senderId || info.chat.userId);
     const hints = [];
 
@@ -287,10 +374,13 @@ export function registerCircadian(api) {
           if (recentConsults.length > 5) recentConsults.shift();
           hints.push(`【哥哥专属·人生咨询小剧场】用高坂桐乃原著经典的别扭开场（如「……人生咨询 有」），顺口抛一个简短烦恼找哥哥商量：${pick}（保持 1–2 句短口语，别长篇大论，绝不报时）。`);
         } else {
-          hints.push(`【主动搭话生活线参考（${plan.theme}）】${plan.speakupBrother}（保持 1–2 句极短自然口语，绝不报时）。`);
+          const hookText = curSlot.brotherHook || plan.speakupBrother;
+          hints.push(`【主动搭话生活线参考（${plan.theme}）】结合当前时段互动点自然找哥哥搭话：${hookText}（保持 1–2 句极短自然口语，绝不报时）。`);
         }
       } else {
-        const angle = GROUP_SPEAKUP_ANGLES[groupAngleCursor % GROUP_SPEAKUP_ANGLES.length];
+        const gid = String(info.chat.chatId || "").startsWith("group:") ? String(info.chat.chatId).slice(6) : "";
+        const pool = KNOWN_L2_GROUPS.has(gid) ? GROUP_SPEAKUP_ANGLES : SURFACE_SPEAKUP_ANGLES;
+        const angle = pool[groupAngleCursor % pool.length];
         groupAngleCursor++;
         hints.push(`【主动搭话生活线参考（本群专属切入点，严禁和其他群复读同一句抱怨）】结合今日背景「${plan.theme}」但从这个独立角度自然开场：${angle}（1–2 句极短活人口语，绝不报时，绝不说“好久没人说话了”）。`);
       }
@@ -310,18 +400,17 @@ export function registerCircadian(api) {
 
     const canSpontaneousVoice = Boolean(userOnly) && !ALREADY_VOICE_RE.test(userOnly) && !VOICE_SKIP_RE.test(userOnly);
 
-    // Spontaneous Kirino voice boost: Brother private (35%-55%, 2m cooldown, 24/day) + Groups (18%-32%, 5m cooldown, 10/day/group)
     if (isPrivateOwner && canSpontaneousVoice) {
       const cooled = Date.now() - lastPrivateVoiceAt >= PRIVATE_VOICE_COOLDOWN_MS;
       if (cooled && voiceCountToday < PRIVATE_VOICE_MAX_PER_DAY) {
-        const isHot = slotId === "late_night" || slotId === "morning" || GREET_OR_SLEEP_RE.test(userOnly) || HIGH_EMO_VOICE_RE.test(userOnly);
+        const isHot = slotId === "late_night" || slotId === "early_morning" || GREET_OR_SLEEP_RE.test(userOnly) || HIGH_EMO_VOICE_RE.test(userOnly);
         const prob = isHot ? 0.55 : 0.35;
         if (Math.random() < prob) {
           lastPrivateVoiceAt = Date.now();
           voiceCountToday++;
           const emoHint = slotId === "late_night" ? "shy 或 nag" : "angry/nag/shy/excited/smug/default 视语气任选";
           hints.push(`【桐乃语音高权重触发（私聊）】这条回复非常适合开口说！请用 <voice>[情绪] 简短地道桐乃日语口语（1-2句）</voice>（情绪选 ${emoHint}）发语音，并在下一行配上情绪完全同步的傲娇中文意思（不用逗号句号改用空格，严禁写「翻译：」）。`);
-          api.log.info(`[circadian v2.3] 触发私聊语音 (${voiceCountToday}/${PRIVATE_VOICE_MAX_PER_DAY}, hot=${isHot}, slot=${slotId})`);
+          api.log.info(`[circadian v4] 触发私聊语音 (${voiceCountToday}/${PRIVATE_VOICE_MAX_PER_DAY}, hot=${isHot}, slot=${slotId})`);
         }
       }
     } else if (info.chat.kind === "group" && canSpontaneousVoice) {
@@ -335,7 +424,7 @@ export function registerCircadian(api) {
           groupVoiceLastAt.set(cid, Date.now());
           groupVoiceCount.set(cid, used + 1);
           hints.push(`【桐乃语音高权重触发（群聊）】这句互动情绪很到位！只要不涉及占便宜/谐音套路，请用 <voice>[情绪] 简短地道桐乃日语口语（1句短台词）</voice>（情绪选 angry/nag/shy/excited/smug/default）发语音，并在下一行配上情绪同步的傲娇中文意思（空格分隔，严禁写「翻译：」）。`);
-          api.log.info(`[circadian v2.3] 触发群聊语音 (${cid} ${used + 1}/${GROUP_VOICE_MAX_PER_DAY_PER_GROUP}, hot=${isHot})`);
+          api.log.info(`[circadian v4] 触发群聊语音 (${cid} ${used + 1}/${GROUP_VOICE_MAX_PER_DAY_PER_GROUP}, hot=${isHot})`);
         }
       }
     }
@@ -350,24 +439,12 @@ export function registerCircadian(api) {
     const plan = getLivePlan(now);
     return {
       ok: true,
-      version: "3.0.0",
+      version: "4.0.0",
       todayMilestone: getTodayMilestone(now, milestoneFile),
       beijingTime: `${now.dateKey} ${now.dayLabel} ${now.hhmm}`,
       slot: slotId,
       currentScene: plan.slots?.[slotId] || "",
       dailyPlan: plan,
-      privateVoiceEasterEgg: {
-        day: voiceDay || now.dateKey,
-        usedToday: voiceCountToday,
-        maxPerDay: PRIVATE_VOICE_MAX_PER_DAY,
-        cooldownMinutes: PRIVATE_VOICE_COOLDOWN_MS / 60_000,
-      },
-      groupVoiceWeight: {
-        day: voiceDay || now.dateKey,
-        usedByGroup: Object.fromEntries(groupVoiceCount),
-        maxPerGroupPerDay: GROUP_VOICE_MAX_PER_DAY_PER_GROUP,
-        cooldownMinutes: GROUP_VOICE_COOLDOWN_MS / 60_000,
-      },
     };
   });
 
@@ -375,4 +452,6 @@ export function registerCircadian(api) {
     const plan = await ensureDailyPlan(true);
     return { ok: true, dailyPlan: plan };
   });
+
+  return { ensureDailyPlan, getLivePlan };
 }
