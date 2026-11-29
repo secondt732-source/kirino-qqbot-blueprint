@@ -67,7 +67,7 @@ function inferTextEmotion(text, axes = {}) {
 }
 
 export function registerKirinoExpressions(api, getAxes) {
-  api.rule?.(() => "【挑表情审美】只有画质清晰、好玩、贴合二次元/动漫/萌系/傲娇吐槽风格的表情包才用 qq_add_sticker 收进库并起简短贴切名字；糊图、土味图、低俗图、文字截图、广告和陌生真人照一律无视不收（哥哥明确让你收的除外）。");
+  api.rule?.(() => "【挑表情审美】只有画质清晰、好玩、贴合二次元/动漫/萌系/傲娇吐槽风格的表情包才用 qq_add_sticker 收进库；若图中是《俺妹》角色（桐乃/黑猫/绫濑/沙织/麻奈实/加奈子/京介/梅露露），命名必须标出角色名（如「桐乃炸毛」「黑猫冷笑」）并把角色名放进 tags；糊图、土味图、低俗图、广告截图、陌生真人照一律无视不收（哥哥明确让你收的除外）。");
   const bank = loadBank();
   const recentByChat = new Map(); // chatId -> string[] (last 8 used)
   const lastTextKaomojiAt = new Map();
@@ -92,6 +92,177 @@ export function registerKirinoExpressions(api, getAxes) {
     s = s.replace(TRAILING_EMOJI_RE, '').trim();
     return s ? `${s} ${kaomoji}` : kaomoji;
   }
+
+
+  const OREIMO_CAPTION_PROMPT =
+    "你是《我的妹妹哪有这么可爱》（俺妹 / Oreimo）资深二次元表情包标注员。请仔细看这张表情包图片，先判断图中是否为《俺妹》角色：\n" +
+    "- 桐乃（高坂桐乃）：暖金棕/浅茶色长直发、左太阳穴两枚细长粉紫发夹、蓝青色眼睛、傲娇/生气/害羞/得意/哭泣等。\n" +
+    "- 黑猫（五更琉璃）：黑长直齐刘海、常穿黑白哥特萝莉洋装或校服、紫红/暗红眼、眼角泪痣、有时戴猫耳。\n" +
+    "- 绫濑（新垣绫濑）：黑长直、温柔模特少女或黑化病娇眼神。\n" +
+    "- 沙织（槙岛沙织）：大圆厚眼镜或摘镜御姐、宅女大姐头。\n" +
+    "- 麻奈实（田村麻奈实）：圆眼镜棕发土妹子风格。\n" +
+    "- 加奈子（来栖加奈子）：双马尾娇小毒舌/偶像风。\n" +
+    "- 京介（高坂京介）：深棕短发普通男高中生。\n" +
+    "- 梅露露（星尘☆小魔女梅露露）：粉色双马尾魔法少女、星星发饰。\n" +
+    "【标注规则】\n" +
+    "1) 如果是《俺妹》角色，name 必须以角色简称开头（如「桐乃炸毛」「黑猫冷笑」「绫濑黑化」「梅露露卖萌」「京介无语」），总长 4–10 字；tags 第一项必须是该角色简称（如 [\"桐乃\",\"生气\",\"傲娇\"]）。\n" +
+    "2) 如果明显不是《俺妹》角色（如其他番剧/猫猫/纯文字梗），绝不要硬套俺妹角色，直接按画面角色/情绪起 4–10 字简短名和 2–3 个标签。\n" +
+    "只输出严格 JSON：{\"character\":\"角色名或无\",\"name\":\"4-10字名字\",\"tags\":[\"标签1\",\"标签2\",\"标签3\"]}";
+
+  function getSfVisionKey() {
+    try {
+      const c = api.config?.() || {};
+      return String(c.imageGen?.apiKey || c.memory?.vector?.apiKey || "").trim();
+    } catch { return ""; }
+  }
+
+  function detectMime(buf) {
+    if (buf[0] === 0x89 && buf[1] === 0x50) return "image/png";
+    if (buf[0] === 0x47 && buf[1] === 0x49) return "image/gif";
+    if (buf[0] === 0x52 && buf[1] === 0x49) return "image/webp";
+    return "image/jpeg";
+  }
+
+  async function captionStickerOreimo(buf) {
+    const apiKey = getSfVisionKey();
+    if (!apiKey || !Buffer.isBuffer(buf) || buf.length < 200) return null;
+    const mime = detectMime(buf);
+    const dataUri = `data:${mime};base64,${buf.toString("base64")}`;
+    try {
+      const res = await fetch("https://api.siliconflow.cn/v1/chat/completions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "Qwen/Qwen3-VL-30B-A3B-Instruct",
+          messages: [{
+            role: "user",
+            content: [
+              { type: "image_url", image_url: { url: dataUri } },
+              { type: "text", text: OREIMO_CAPTION_PROMPT },
+            ],
+          }],
+          max_tokens: 140,
+          temperature: 0.2,
+        }),
+        signal: AbortSignal.timeout(25_000),
+      });
+      if (!res.ok) return null;
+      const j = await res.json();
+      const raw = String(j?.choices?.[0]?.message?.content || "").trim();
+      const m = raw.match(/\{[\s\S]*\}/);
+      if (!m) return null;
+      const parsed = JSON.parse(m[0]);
+      const name = String(parsed.name || "").trim().slice(0, 12);
+      const tags = (Array.isArray(parsed.tags) ? parsed.tags : [])
+        .map((t) => String(t || "").trim().slice(0, 10))
+        .filter(Boolean)
+        .slice(0, 3);
+      return name ? { character: String(parsed.character || ""), name, tags } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function fetchStickerBuffer(seg) {
+    const d = seg?.data || {};
+    let url = String(d.url || "").trim();
+    if (!url && d.file) {
+      try {
+        const r = await api.onebot("get_image", { file: String(d.file) }, { timeoutMs: 8000 });
+        url = String(r?.url || r?.data?.url || "").trim();
+        const localFile = String(r?.file || r?.data?.file || "").trim();
+        if (!url && localFile && existsSync(localFile)) return readFileSync(localFile);
+      } catch {}
+    }
+    if (!url) return null;
+    const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.length >= 200 && buf.length <= 5 * 1024 * 1024 ? buf : null;
+  }
+
+  async function saveOwnerStickerSeg(seg, fromChatId, { syncCaption = false } = {}) {
+    const store = api.use?.("stickers");
+    if (!store?.addFromBuffer) return { ok: false, reason: "no stickers store" };
+    const buf = await fetchStickerBuffer(seg);
+    if (!buf) return { ok: false, reason: "download failed" };
+    const r = await store.addFromBuffer(buf, { from: fromChatId || "owner-private", toQQ: true });
+    if (!r?.ok || !r.item?.md5) return r;
+    const md5 = r.item.md5;
+    const needCaption = !r.item.name || !/桐乃|黑猫|绫濑|沙织|麻奈实|加奈子|京介|梅露露/.test(r.item.name);
+    const runCap = async () => {
+      const cap = await captionStickerOreimo(buf);
+      if (cap?.name) {
+        await store.rename?.(md5, cap.name, cap.tags);
+        api.log?.info?.(`[stickers-oreimo] 标注完成 ${md5.slice(0, 8)} -> 「${cap.name}」 #${cap.tags.join(" #")}`);
+        return cap;
+      }
+      return null;
+    };
+    if (needCaption) {
+      if (syncCaption) {
+        const cap = await runCap();
+        return { ...r, captioned: cap };
+      }
+      runCap().catch(() => {});
+    }
+    return r;
+  }
+
+  async function importOwnerRecentStickers(count = 40) {
+    const ownerQQ = String(api.config?.()?.ownerQQ || "");
+    if (!ownerQQ) return { ok: false, message: "no ownerQQ" };
+    const res = await api.onebot("get_friend_msg_history", { user_id: Number(ownerQQ), count }, { timeoutMs: 12_000 });
+    const msgs = Array.isArray(res?.messages) ? res.messages : (Array.isArray(res?.data?.messages) ? res.data.messages : []);
+    let found = 0, added = 0, existed = 0, failed = 0;
+    const items = [];
+    for (const m of msgs) {
+      if (String(m?.user_id || m?.sender?.user_id || "") !== ownerQQ) continue;
+      const segs = Array.isArray(m?.message) ? m.message : [];
+      for (const seg of segs) {
+        if (seg?.type !== "image") continue;
+        const d = seg.data || {};
+        const isSticker = Number(d.sub_type ?? d.subType ?? 0) === 1 || /表情/.test(String(d.summary || "")) || String(d.file || "").toLowerCase().endsWith(".gif");
+        if (!isSticker) continue;
+        found++;
+        const r = await saveOwnerStickerSeg(seg, `private:${ownerQQ}`, { syncCaption: true });
+        if (r?.ok && r.existed) {
+          existed++;
+          items.push({ md5: r.item?.md5?.slice(0, 8), status: "existed", name: r.captioned?.name || r.item?.name || "", tags: r.captioned?.tags || r.item?.tags || [] });
+        } else if (r?.ok) {
+          added++;
+          items.push({ md5: r.item?.md5?.slice(0, 8), status: "added", name: r.captioned?.name || r.item?.name || "", tags: r.captioned?.tags || r.item?.tags || [] });
+        } else {
+          failed++;
+        }
+      }
+    }
+    return { ok: true, found, added, existed, failed, items };
+  }
+
+  // Owner private chat: auto-collect ALL stickers Brother sends + Oreimo character-aware labeling!
+  api.on("message", (msg) => {
+    const isPrivate = msg?.kind === "private" || String(msg?.chatId || "").startsWith("private:");
+    if (!msg || !isPrivate || !api.isOwner?.(msg.userId)) return false;
+    const rawSegs = Array.isArray(msg.raw?.message) ? msg.raw.message : [];
+    const stickerSegs = Array.isArray(msg.stickers) && msg.stickers.length
+      ? msg.stickers
+      : rawSegs.filter((s) => s?.type === "image" && (Number(s.data?.sub_type ?? s.data?.subType ?? 0) === 1 || /表情/.test(String(s.data?.summary || ""))));
+    if (!stickerSegs.length) return false;
+    for (const seg of stickerSegs) {
+      saveOwnerStickerSeg(seg, msg.chatId || `private:${msg.userId}`, { syncCaption: false })
+        .then((r) => {
+          if (r?.ok && !r.existed) api.log?.info?.(`[stickers-owner] 已自动收下哥哥私聊表情 ${r.item?.md5?.slice(0, 8) || ""}`);
+        })
+        .catch(() => {});
+    }
+    return false;
+  });
+
+  api.route("/expressions/import-owner-recent", async (req) => {
+    const q = api.core?.http?.query?.(req) || {};
+    return importOwnerRecentStickers(Math.min(60, Math.max(5, Number(q.count) || 40)));
+  });
 
   // Optional browse command: /颜文字 [情绪]
   api.on('message', async (msg) => {
