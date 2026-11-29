@@ -90,7 +90,8 @@ export function registerHealthCmd(api) {
     } catch {}
 
     const chiba = weather?.chiba ? `${weather.chiba.temp}°C ${weather.chiba.desc}` : "未拉取";
-    const scene = circ?.currentScene ? String(circ.currentScene).slice(0, 22) : "—";
+    const cs = circ?.currentScene;
+    const scene = cs ? (typeof cs === "string" ? cs : `${cs.place || ""}·${cs.activity || ""}`).slice(0, 26) : "—";
     const leakPct = deai ? `${deai.leakRatePercent}%` : "—";
     const privVoice = circ?.privateVoiceEasterEgg ? `${circ.privateVoiceEasterEgg.usedToday}/${circ.privateVoiceEasterEgg.maxPerDay}` : "—";
     const recovered = catchup?.stats ? (Number(catchup.stats.privateRecovered || 0) + Number(catchup.stats.groupRecovered || 0)) : 0;

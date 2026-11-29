@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { askLiteJson } from "./sf-lite.mjs";
 
 const CHATLOG_DIR = "/home/ubuntu/.dsh/plugins-data/aurabot/chatlog";
-const PEEK_RE = /^[/／]?(?:偷看手账|看手账|偷看日记|看日记|桐乃手账|手账|生活长线|成长线|我的记忆)(?:\s+(\d+))?$/;
+const PEEK_RE = /^[/／]?(?:偷看手[账帐]|看手[账帐]|偷看日记|看日记|桐乃手[账帐]|手[账帐]|生活长线|成长线|我的记忆)(?:\s+(\d+))?$/;
 
 const DEFAULT_ARCS = {
   updatedAt: "",
@@ -350,8 +350,9 @@ export function registerLifeMemory(api) {
 
   // 2) Owner-only secret command: 偷看手账 / 看手账 / 生活长线 (strictly private chat!)
   api.on("message", async (msg) => {
-    if (!msg || msg.chat?.kind !== "private" || !api.isOwner(msg.userId)) return false;
-    const text = String(msg.text || "").trim();
+    const isPrivate = msg?.kind === "private" || msg?.chat?.kind === "private" || String(msg?.chatId || "").startsWith("private:");
+    if (!msg || !isPrivate || !api.isOwner(msg.userId)) return false;
+    const text = String(msg.text || msg.wakeText || "").trim();
     const m = PEEK_RE.exec(text);
     if (!m) return false;
 
