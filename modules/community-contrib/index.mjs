@@ -12,8 +12,10 @@ import { dirname, join } from "node:path";
 const REPO_OWNER = "secondt732-source";
 const REPO_NAME = "kirino-qqbot-blueprint";
 const PACK_URLS = [
-  `https://fastly.jsdelivr.net/gh/${REPO_OWNER}/${REPO_NAME}@main/community/community-pack.json`,
-  `https://cdn.jsdelivr.net/gh/${REPO_OWNER}/${REPO_NAME}@main/community/community-pack.json`,
+  `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/contents/community/community-pack.json`,
+  `https://testingcf.jsdelivr.net/gh/${REPO_OWNER}/${REPO_NAME}@main/community/community-pack.json`,
+  `https://gcore.jsdelivr.net/gh/${REPO_OWNER}/${REPO_NAME}@main/community/community-pack.json`,
+  `https://gh-proxy.com/https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/main/community/community-pack.json`,
   `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/main/community/community-pack.json`,
 ];
 const ISSUE_BASE_URL = `https://github.com/${REPO_OWNER}/${REPO_NAME}/issues/new`;
@@ -175,9 +177,11 @@ export default {
       let lastErr = "同步失败";
       for (const url of PACK_URLS) {
         try {
+          const headers = { "User-Agent": "kirino-qqbot-community-sync/1.0" };
+          if (url.includes("api.github.com")) headers.Accept = "application/vnd.github.raw+json";
           const res = await fetch(url, {
-            headers: { "User-Agent": "kirino-qqbot-community-sync/1.0" },
-            signal: AbortSignal.timeout(10_000),
+            headers,
+            signal: AbortSignal.timeout(8_000),
           });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const pack = await res.json();
