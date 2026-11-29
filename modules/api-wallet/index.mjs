@@ -169,6 +169,8 @@ export default {
   name: "API 余额与账单面板",
   version: "1.0.0",
   api: 1,
+  panel: "panel.js",
+  defaults: DEFAULT_SETTINGS,
   setup(api) {
     const stateFile = api.dataDir("wallet-state.json");
     let state = readJson(stateFile, DEFAULT_STATE);

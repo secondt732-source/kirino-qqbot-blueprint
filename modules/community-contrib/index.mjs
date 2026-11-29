@@ -161,6 +161,8 @@ export default {
   name: "桐乃共创与进化包",
   version: "1.0.0",
   api: 1,
+  panel: "panel.js",
+  defaults: DEFAULT_SETTINGS,
   setup(api) {
     const stateFile = api.dataDir("contrib-state.json");
     const packFile = api.dataDir("community-pack.json");
