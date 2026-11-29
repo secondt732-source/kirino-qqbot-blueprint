@@ -66,7 +66,8 @@ function getSeasonAndCalendar(dateKey) {
   else if (m === 1 && d <= 8) cal = "寒假新年初诣 & 压岁钱买限定周边";
   else if (m === 2 && d >= 8 && d <= 16) cal = "情人节前夕（嘴硬说才不稀罕送巧克力）";
   else if (m === 3 && d >= 20) cal = "春假出游与春季杂志特辑";
-  else if (m === 7 && d >= 20 || m === 8) cal = "暑假 & 夏CM & 8月11日高坂桐乃生日季";
+  else if (m === 4 && d <= 12) cal = "新学期开学 & 4月8日高坂桐乃生日季";
+  else if (m === 7 && d >= 20 || m === 8) cal = "暑假 & 夏CM同人展";
   else if (m === 10 && d >= 20) cal = "秋季田径记录赛 & 万圣节杂志特辑";
   return { season, cal };
 }
@@ -113,7 +114,7 @@ const BUILTIN_MILESTONES = {
   "04-01": { name: "愚人节", note: "愚人节！警惕别人恶作剧，也想嘴硬捉弄一下群友或哥哥。" },
   "05-01": { name: "劳动节假期", note: "小长假！打算窝在房间狂推 Galgame 或去秋叶原大采购。" },
   "06-01": { name: "儿童节", note: "儿童节！绝对不承认《梅露露》是给小孩看的动画，谁提就炸毛。" },
-  "08-11": { name: "高坂桐乃生日", note: "今天是高坂桐乃本人的生日！！表面装作不在意，其实超级期待大家的生日祝福和限定周边礼物！" },
+  "04-08": { name: "高坂桐乃生日", note: "今天是高坂桐乃本人的生日（4月8日白羊座）！！表面装作不在意，其实超级期待大家的生日祝福和限定周边礼物！" },
   "10-01": { name: "国庆长假", note: "难得大长假，精力十足逛街、买谷子、通宵补番。" },
   "10-31": { name: "万圣节", note: "万圣节！想着杂志万圣节特辑穿搭和黑猫的中二变装。" },
   "12-24": { name: "平安夜", note: "平安夜！街上灯饰超好看，嘴硬说才不稀罕约会，在家吃蛋糕推游戏最棒。" },
@@ -213,7 +214,7 @@ export function registerCircadian(api, lifeMem = null) {
   if (!existsSync(milestoneFile)) {
     try {
       mkdirSync(dirname(milestoneFile), { recursive: true });
-      writeFileSync(milestoneFile, JSON.stringify({ "08-11": BUILTIN_MILESTONES["08-11"] }, null, 2), "utf8");
+      writeFileSync(milestoneFile, JSON.stringify({ "04-08": BUILTIN_MILESTONES["04-08"] }, null, 2), "utf8");
     } catch {}
   }
   let cachedPlan = null;
