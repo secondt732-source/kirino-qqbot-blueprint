@@ -186,7 +186,7 @@ export function registerKirinoExpressions(api, getAxes) {
     if (!store?.addFromBuffer) return { ok: false, reason: "no stickers store" };
     const buf = await fetchStickerBuffer(seg);
     if (!buf) return { ok: false, reason: "download failed" };
-    const r = await store.addFromBuffer(buf, { from: fromChatId || "owner-private", toQQ: true });
+    const r = await store.addFromBuffer(buf, { from: fromChatId || "owner-private", toQQ: false });
     if (!r?.ok || !r.item?.md5) return r;
     const md5 = r.item.md5;
     const needCaption = !r.item.name || !/桐乃|黑猫|绫濑|沙织|麻奈实|加奈子|京介|梅露露/.test(r.item.name);
