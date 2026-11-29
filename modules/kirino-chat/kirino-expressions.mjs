@@ -3,7 +3,7 @@
 // 2. 高情绪纯文字回复按自然节奏（~38% + 25s 冷却）自动点缀匹配颜文字，不刷屏、不连续重复
 // 3. 停用自动附发图片表情包；保留 `/颜文字 [情绪]` 查看词库指令
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -285,6 +285,77 @@ export function registerKirinoExpressions(api, getAxes) {
   });
 
   // Global kaomoji rate limiter: keep kaomoji rare & tasteful (~10-15% max, never back-to-back!)
+
+  const STICKER_INDEX_FILE = '/home/ubuntu/.dsh/plugins-data/aurabot/stickers/index.json';
+  const EMO_STICKER_KW = {
+    angry: ['炸毛', '生气', '瞪眼', '叉叉', '拒绝', '嘲讽'],
+    shy: ['害羞', '捂脸', '咬笔', '脸红', '微笑', '捂嘴'],
+    smug: ['吐舌', '得意', '嘲讽', '点赞', '卖萌'],
+    nag: ['累', '躺平', '疲惫', '叉叉', '拒绝', '委屈', '思考'],
+    excited: ['卖萌', '微笑', '萌', '捂嘴', '点赞', '开心'],
+    cry: ['委屈', '泪', '呆萌', '疲惫'],
+    default: ['微笑', '呆萌', '思考', '卖萌', '猫门', '捂嘴', '确认'],
+  };
+  let cachedStickers = { mtime: 0, items: [] };
+  const lastStickerAt = new Map();
+  const recentStickersByChat = new Map();
+
+  function loadStickerItems() {
+    try {
+      if (!existsSync(STICKER_INDEX_FILE)) return [];
+      const st = statSync(STICKER_INDEX_FILE);
+      if (st.mtimeMs !== cachedStickers.mtime) {
+        const d = JSON.parse(readFileSync(STICKER_INDEX_FILE, 'utf8'));
+        cachedStickers = {
+          mtime: st.mtimeMs,
+          items: Array.isArray(d?.items) ? d.items.filter((x) => x?.file && !(x.tags || []).includes('不随机发')) : [],
+        };
+      }
+      return cachedStickers.items;
+    } catch {
+      return [];
+    }
+  }
+
+  function pickSmartSticker(chatId, replyText, emo) {
+    const items = loadStickerItems();
+    if (!items.length) return null;
+    const recent = recentStickersByChat.get(chatId) || [];
+    const fresh = items.filter((it) => !recent.includes(it.md5));
+    const pool = fresh.length >= 3 ? fresh : items;
+
+    const kws = EMO_STICKER_KW[emo] || EMO_STICKER_KW.default;
+    const mentionsKirino = /桐乃|本姑娘/.test(replyText);
+    const mentionsKuroneko = /黑猫|琉璃/.test(replyText);
+
+    let bestScore = -1;
+    let bestBucket = [];
+    for (const it of pool) {
+      const hay = `${it.name || ''} ${(it.tags || []).join(' ')}`;
+      let score = 0;
+      for (const kw of kws) {
+        if (hay.includes(kw)) score += 3;
+      }
+      if (mentionsKirino && hay.includes('桐乃')) score += 4;
+      if (mentionsKuroneko && hay.includes('黑猫')) score += 4;
+      if (/累|躺平|不想动|困/.test(replyText) && /累|躺平/.test(hay)) score += 6;
+      if (/滚|闭嘴|别来|烦|吵死了|笨蛋/.test(replyText) && /炸毛|生气|叉叉|瞪眼|拒绝/.test(hay)) score += 4;
+      if (/才不是|脸红|害羞|别盯/.test(replyText) && /害羞|捂脸|脸红|咬笔/.test(hay)) score += 4;
+      if (/好|行|对|OK|可以|确认/.test(replyText) && /确认|点赞|微笑/.test(hay)) score += 3;
+      if (score > bestScore) {
+        bestScore = score;
+        bestBucket = [it];
+      } else if (score === bestScore) {
+        bestBucket.push(it);
+      }
+    }
+    const chosen = (bestBucket.length ? bestBucket : pool)[Math.floor(Math.random() * (bestBucket.length || pool.length))];
+    if (chosen?.md5) {
+      recentStickersByChat.set(chatId, [chosen.md5, ...recent].slice(0, 8));
+    }
+    return chosen || null;
+  }
+
   const repliesSinceKm = new Map(); // chatId -> plain replies since last kaomoji
   const KAOMOJI_STRIP_RE = new RegExp(`\\s*(?:${HAS_KAOMOJI_RE.source})\\s*`, "g");
 
@@ -356,6 +427,32 @@ export function registerKirinoExpressions(api, getAxes) {
     const elapsed = now - (lastTextKaomojiAt.get(chatId) || 0);
     const gapTurns = repliesSinceKm.get(chatId) ?? 99;
     const existingM = val.match(new RegExp(HAS_KAOMOJI_RE.source));
+
+    // Case 2-Sticker: Pure text reply without sticker -> contextually attach an emotion-matched sticker (~36% on expressive short replies, 45s cooldown) and strip kaomoji (strict 二选一!)
+    const axesNow = typeof getAxes === 'function' ? getAxes(chatId) : {};
+    const inferredEmo = inferTextEmotion(val, axesNow);
+    const stickerElapsed = now - (lastStickerAt.get(chatId) || 0);
+    const stickerChance = inferredEmo ? 0.38 : 0.22;
+    if (
+      api.config?.()?.stickers?.enabled !== false &&
+      val.length <= 55 &&
+      stickerElapsed >= 45_000 &&
+      Math.random() < stickerChance
+    ) {
+      const pickedSticker = pickSmartSticker(chatId, val, inferredEmo || 'default');
+      if (pickedSticker) {
+        lastStickerAt.set(chatId, now);
+        repliesSinceKm.set(chatId, gapTurns + 1);
+        api.log?.info?.(`[expressions] 智能配表情包 (${chatId}, emo=${inferredEmo || 'default'}): 「${pickedSticker.name || pickedSticker.md5?.slice(0, 8)}」`);
+        const cleanedItems = items.map((it) => {
+          if (it?.kind !== 'text') return it;
+          const rawS = String(it.value || '');
+          const cleanedS = rawS.replace(KAOMOJI_STRIP_RE, ' ').replace(/\s{2,}/g, ' ').trim();
+          return { ...it, value: cleanedS || rawS };
+        });
+        return [...cleanedItems, { kind: 'sticker', value: pickedSticker }];
+      }
+    }
 
     // Case 2A: LLM itself typed a kaomoji -> strip it if within 120s OR fewer than 3 plain replies since last kaomoji!
     if (existingM) {
