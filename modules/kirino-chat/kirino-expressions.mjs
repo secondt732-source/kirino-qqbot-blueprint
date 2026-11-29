@@ -67,6 +67,7 @@ function inferTextEmotion(text, axes = {}) {
 }
 
 export function registerKirinoExpressions(api, getAxes) {
+  api.rule?.(() => "【挑表情审美】只有画质清晰、好玩、贴合二次元/动漫/萌系/傲娇吐槽风格的表情包才用 qq_add_sticker 收进库并起简短贴切名字；糊图、土味图、低俗图、文字截图、广告和陌生真人照一律无视不收（哥哥明确让你收的除外）。");
   const bank = loadBank();
   const recentByChat = new Map(); // chatId -> string[] (last 8 used)
   const lastTextKaomojiAt = new Map();
