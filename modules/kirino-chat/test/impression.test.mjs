@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { applyImpression, impressionPolicy, impressionSignal, recoverImpression } from "../impression.mjs";
+import { initialBondImpression } from "../bond.mjs";
 import { replyDelayMs } from "../deai.mjs";
 import { buildFidelityReview } from "../fidelity-review.mjs";
 import { canonExample } from "../lorebook.mjs";
@@ -29,6 +30,12 @@ test("limits, recovery, and hysteresis are independent from familiarity", () => 
   assert.equal(applyImpression(recoverImpression(null, T), "spam", T).score, 46);
   assert.equal(applyImpression(init(20, 1), "doublesDown", T, true).score, 20);
   assert.deepEqual([applyImpression(init(80, 2), "help", T).band, applyImpression(init(10, 3), "spam", T).band], [3, 2]);
+});
+
+test("existing member archives start neutral and only newcomers start at fifty", () => {
+  assert.equal(initialBondImpression({ score: 83, msgs: 14 }, T).score, 55);
+  assert.equal(initialBondImpression(null, T).score, 50);
+  assert.equal(initialBondImpression({ msgs: 14, impression: 47 }, T).score, 47);
 });
 
 test("signals are conservative and owner replies never lose a probability draw", () => {

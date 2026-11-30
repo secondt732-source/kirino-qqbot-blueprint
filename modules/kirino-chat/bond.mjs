@@ -72,6 +72,15 @@ export function evolveBondScore(score, dailyDelta, delta, isOwner) {
   };
 }
 
+export function initialBondImpression(record, time) {
+  const firstSeen = record?.days?.[0] ? Date.parse(record.days[0] + "T00:00:00+08:00") : undefined;
+  return {
+    first: firstSeen ?? record?.updatedAt ?? time,
+    ...record?.impressionState,
+    score: record?.impression ?? (record?.msgs > 0 ? 55 : 50),
+  };
+}
+
 export function registerBond(api) {
   const python = probePython(api, "印象卡", ["PIL", "typst"]);
   const avatarCache = join(tmpdir(), "kirino-meme-avatars");
@@ -317,19 +326,14 @@ export function registerBond(api) {
     };
   }
 
-  function impressionState(rec, time) {
-    const firstSeen = rec?.days?.[0] ? Date.parse(rec.days[0] + "T00:00:00+08:00") : undefined;
-    return { first: firstSeen ?? rec?.updatedAt ?? time, ...rec?.impressionState, score: rec?.impression };
-  }
-
   function impressionView(chatId, uid, time = Date.now()) {
     const scope = memberScope(chatId, uid, api.config().ownerQQ);
-    return recoverImpression(impressionState(store.records[scope], time), time, api.isOwner(uid));
+    return recoverImpression(initialBondImpression(store.records[scope], time), time, api.isOwner(uid));
   }
 
   function changeImpression(chatId, uid, signal, time) {
     const { rec } = getOrCreate(chatId, uid);
-    const { score, ...state } = applyImpression(impressionState(rec, time), signal, time, api.isOwner(uid));
+    const { score, ...state } = applyImpression(initialBondImpression(rec, time), signal, time, api.isOwner(uid));
     rec.impression = score;
     rec.impressionState = state;
     scheduleSave();
