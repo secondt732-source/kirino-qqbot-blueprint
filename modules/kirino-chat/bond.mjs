@@ -12,6 +12,8 @@ import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { askLiteJson } from "./sf-lite.mjs";
 import { memberScope } from "./memory-scope.mjs";
+import { applyImpression, recoverImpression } from "./impression.mjs";
+import { isHarassment } from "./cold-war.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -137,6 +139,8 @@ export function registerBond(api) {
         chatId: String(chatId),
         name: String(nick || uid).slice(0, 16),
         score: isOwner ? 92 : 28,
+        impression: 50,
+        impressionState: { first: Date.now() },
         msgs: 0,
         mediaMsgs: 0,
         otakuHits: 0,
@@ -238,7 +242,7 @@ export function registerBond(api) {
         const scopeLabel = msg.kind === "private" ? "私聊专属档案" : "本群互动档案";
         const png = await renderCardPng(target.rec, target.isOwner, scopeLabel);
         await api.sendSegments(msg.chatId, [{ type: "image", data: { file: "base64://" + png.toString("base64") } }], "kirino-bond-card");
-        api.log.info(`[bond] 发送印象卡 target=${targetUid} score=${target.rec.score} (${png.length}B)`);
+        api.log.info(`[bond] 已发送印象卡 (${png.length}B)`);
       } catch (err) {
         api.log.warn(`[bond] 印象卡渲染失败: ${err.message}`);
         await api.reply(msg, `印象分 ${target.rec.score}/100（${tierInfo(target.rec.score, target.isOwner).label}）：${target.rec.verdict}`);
@@ -313,6 +317,46 @@ export function registerBond(api) {
     };
   }
 
+  function impressionState(rec, time) {
+    const firstSeen = rec?.days?.[0] ? Date.parse(rec.days[0] + "T00:00:00+08:00") : undefined;
+    return { first: firstSeen ?? rec?.updatedAt ?? time, ...rec?.impressionState, score: rec?.impression };
+  }
+
+  function impressionView(chatId, uid, time = Date.now()) {
+    const scope = memberScope(chatId, uid, api.config().ownerQQ);
+    return recoverImpression(impressionState(store.records[scope], time), time, api.isOwner(uid));
+  }
+
+  function changeImpression(chatId, uid, signal, time) {
+    const { rec } = getOrCreate(chatId, uid);
+    const { score, ...state } = applyImpression(impressionState(rec, time), signal, time, api.isOwner(uid));
+    rec.impression = score;
+    rec.impressionState = state;
+    scheduleSave();
+    return { score, ...state };
+  }
+
+  function takeImpressionJab(chatId, uid, time) {
+    const { rec } = getOrCreate(chatId, uid);
+    const { score, ...state } = impressionView(chatId, uid, time);
+    if (state.used >= 2) return false;
+    state.used++;
+    rec.impression = score;
+    rec.impressionState = state;
+    scheduleSave();
+    return true;
+  }
+
+  function impressionDistribution(time) {
+    const counts = { avoid: 0, annoyed: 0, cool: 0, normal: 0, good: 0 };
+    for (const [key, rec] of Object.entries(store.records)) {
+      if (!key.startsWith("group:")) continue;
+      const state = impressionView(rec.chatId, rec.uid, time);
+      counts[Object.keys(counts)[state.band]]++;
+    }
+    return counts;
+  }
+
   function forget(scope) {
     delete store.records[scope];
     scheduleSave();
@@ -338,5 +382,5 @@ export function registerBond(api) {
     writeFileSync(join(outputDir, "last_bond_smoke.png"), buf);
     return { ok: true, bytes: buf.length, score: rec.score, tags: rec.tags, verdict: rec.verdict };
   });
-  return { view, forget, status };
+  return { view, forget, status, impressionView, applyImpression: changeImpression, takeImpressionJab, impressionDistribution, harassment: isHarassment };
 }

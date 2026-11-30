@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { readObject, saveObject } from "./memory-scope.mjs";
+
 // 桐乃「真性情冷战机制」(0 额外工具、防低俗骚扰刷屏、极度贴合高坂桐乃脾气)
 // - 同一群友 10 分钟内连续发 2 次低俗/恶意骚扰词（或极端脏话），桐乃直接扔一句嫌弃并进入 5 分钟冷战不理他
 // - 冷战期间只屏蔽该群友，完全不影响群里其他人正常聊天；对方发「对不起/错了/道歉」可提前傲娇原谅
@@ -19,7 +22,23 @@ const FORGIVE_LINES = [
   "哼 算你识相 以后再乱说话我可真不理你了",
 ];
 
+export function isHarassment(text) {
+  return HARASS_RE.test(String(text || ""));
+}
+
 export function registerColdWar(api) {
+  const flagFile = api.dataDir("cold-war-flags.json");
+  const globalFlags = readObject(flagFile, {});
+  const flagLifetime = 30 * 24 * 3600_000;
+  function prune(now) {
+    for (const [id, mark] of Object.entries(globalFlags)) if (mark.at + flagLifetime <= now) delete globalFlags[id];
+  }
+  function markGlobal(uid, now) {
+    prune(now);
+    const key = createHash("sha256").update(uid).digest("hex");
+    globalFlags[key] = { strikes: (globalFlags[key]?.strikes || 0) + 1, at: now };
+    try { saveObject(flagFile, globalFlags); } catch { api.log.warn("[cold-war] 全局标记保存失败"); }
+  }
   const strikes = new Map(); // `${chatId}:${uid}` -> [ts, ...]
   const coldUntil = new Map(); // `${chatId}:${uid}` -> ts
   const stats = { coldWarsTriggered: 0, forgivenEarly: 0, ignoredWhileCold: 0 };
@@ -41,12 +60,14 @@ export function registerColdWar(api) {
 
   // 1. Detect harassment strikes & apologies in group chats (never lock out owner in private chat)
   api.on("message", async (msg) => {
-    if (!msg || msg.kind !== "group" || !msg.chatId || !msg.userId) return false;
+    if (!msg || !msg.chatId || !msg.userId) return false;
     const chatId = String(msg.chatId);
     const uid = String(msg.userId);
     const text = String(msg.text || msg.wakeText || "").replace(/^@\S+\s*/, "").trim();
     if (!text) return false;
 
+    if (isHarassment(text)) markGlobal(uid, Date.now());
+    if (msg.kind !== "group") return false;
     const k = keyOf(chatId, uid);
 
     // If currently in cold war with this user: check if they apologize!
@@ -68,7 +89,7 @@ export function registerColdWar(api) {
     }
 
     // Track offensive harassment directed at Kirino or repeated in group
-    if (!HARASS_RE.test(text)) return false;
+    if (!isHarassment(text)) return false;
     const now = Date.now();
     const arr = (strikes.get(k) || []).filter((t) => now - t <= STRIKE_WINDOW_MS);
     arr.push(now);
@@ -103,6 +124,7 @@ export function registerColdWar(api) {
     for (const [k, until] of coldUntil) {
       if (until > now) active.push({ key: k, remainSec: Math.round((until - now) / 1000) });
     }
-    return { ok: true, active, ...stats };
+    prune(now);
+    return { ok: true, active, globalFlags: Object.keys(globalFlags).length, ...stats };
   });
 }

@@ -332,7 +332,7 @@
     "faces": true,
     "autoChance": 0,
     "collect": false,
-    "collectMode": "auto",
+    "collectMode": "ask",
     "fromGroups": true,
     "fromPrivate": true,
     "maxPerHour": 15,

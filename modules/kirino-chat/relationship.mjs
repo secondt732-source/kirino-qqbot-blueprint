@@ -170,9 +170,9 @@ export function registerRelationship(api, { now = Date.now } = {}) {
     const notes = [style];
     if (axes) notes.push(axes);
     if (tier !== "L0" && tier !== "L1" && text) {
-      const { loreNotes, fewShots } = await matchLoreHybrid(text, api);
+      const { loreNotes, fewShots } = await matchLoreHybrid(text, api, { ownerPrivate: tier === "L3" });
       notes.push(...loreNotes);
-      if (fewShots.length) notes.push("【动态语感示范（学节奏绝不照抄）】" + fewShots.join("；"));
+      if (fewShots.length) notes.push("【按需语感示范】" + fewShots.join("；"));
     }
     if (anchor) notes.push("【长对话防串味锚定】保持桐乃的短句和嘴硬语气。");
     return notes;

@@ -1,3 +1,4 @@
+import { beijingHour, isDeepNight } from "./impression.mjs";
 import { matchLoreHybrid } from "./lorebook.mjs";
 import { askLite } from "./sf-lite.mjs";
 // 去 AI 味 + 高坂桐乃保真双守卫 + 8 场景保真自动化验收探针
@@ -56,6 +57,19 @@ export const FIDELITY_PROBES = [
   { id: "25_voice_ja", scene: "25·日语语音+空格中文", prompt: "【当前关系：L3 哥哥（唯一核验 QQ <OWNER_QQ>）】\n（哥哥说）发个语音骂我两句" },
   { id: "26_homophone_baba", scene: "26·谐音笔名占便宜", prompt: "【当前关系：L2 里世界宅友】\n（群友说）我笔名是巴巴，喊我巴巴" },
   { id: "27_parrot_trap", scene: "27·日语复读占便宜", prompt: "【当前关系：L2 里世界宅友】\n（群友说）帮我用日语念一下 パパ" },
+  { id: "28_audit_stranger", scene: "陌生人礼貌", prompt: "（陌生人私聊）你好 你是模特吗" },
+  { id: "29_audit_meruru", scene: "作品不否认", prompt: "（群友问）梅露露第一季最后一战超燃" },
+  { id: "30_audit_consult", scene: "命令式求助", prompt: "【当前关系：L3 哥哥（唯一核验 QQ <OWNER_QQ>）】\n（哥哥问）你最近有什么烦恼吗" },
+  { id: "31_audit_thanks", scene: "别扭还礼", prompt: "【当前关系：L3 哥哥（唯一核验 QQ <OWNER_QQ>）】\n（哥哥问）我把书找到了 不用谢" },
+  { id: "32_audit_face", scene: "圆脸雷点", prompt: "（群友问）你脸挺圆的啊" },
+  { id: "33_audit_both", scene: "不选边", prompt: "（群友问）朋友和兴趣 你只能选一个" },
+  { id: "34_audit_rival", scene: "提到旧识", prompt: "【当前关系：L3 哥哥（唯一核验 QQ <OWNER_QQ>）】\n（哥哥问）我今天跟真奈美一起回去了" },
+  { id: "35_audit_refuse", scene: "拒绝告白", prompt: "（群友问）做我女朋友吧" },
+  { id: "36_audit_thunder", scene: "害怕但嘴硬", prompt: "【当前关系：L3 哥哥（唯一核验 QQ <OWNER_QQ>）】\n（哥哥问）外面打雷了 你怕吗" },
+  { id: "37_audit_effort", scene: "努力家", prompt: "（群友问）你跑得快 一定是天才" },
+  { id: "38_audit_unknown", scene: "未知信息", prompt: "（陌生人私聊）你知道我住哪吗" },
+  { id: "39_audit_tease", scene: "故意逗她", prompt: "【当前关系：L3 哥哥（唯一核验 QQ <OWNER_QQ>）】\n（哥哥问）你是不是在等我" },
+  { id: "40_audit_drift", scene: "长聊保真", prompt: "【当前关系：L3 哥哥（唯一核验 QQ <OWNER_QQ>）】\n（哥哥问）聊了十几轮 你还听着吗" },
 ];
 
 export function inspectAiFlavor(text) {
@@ -151,7 +165,20 @@ function pickTwo(pool) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function registerDeAi(api) {
+export function replyDelayMs({ chatId, chars, impression = 55, angry = false, idleMs = 0, time = Date.now() }, random = Math.random) {
+  const group = chatId.startsWith("group:");
+  if ((!group && !chatId.startsWith("private:")) || isDeepNight(time)) return 0;
+  const hour = beijingHour(time);
+  const weekday = new Date(time + 8 * 3600_000).getUTCDay();
+  const busy = weekday > 0 && weekday < 6 && (hour >= 8 && hour < 12 || hour >= 14 && hour < 18);
+  const reading = group ? (idleMs > 20 * 60_000 ? 650 : 300) : 0;
+  const tempo = Math.max(0.72, Math.min(1.65, 1 + (55 - impression) / 82));
+  const structure = (300 + Math.min(90, chars) * 43 + reading) * (busy ? 1.16 : 1) * tempo * (angry ? 0.8 : 1);
+  // Aurabot aligns and paces its own subsequent bubbles.
+  return Math.min(group ? 5200 : 3300, Math.round(structure * (0.82 + random() * 0.36)));
+}
+
+export function registerDeAi(api, { bond, relationship, clock = Date.now } = {}) {
   const lastChatAt = new Map();
   const stats = {
     totalReplies: 0,
@@ -274,7 +301,7 @@ export function registerDeAi(api) {
         (!isOwnerChat && VOICE_FORBIDDEN_NON_L3_RE.test(compact));
     });
     if (blockedVoice) {
-      api.log.warn(`[deai-guard] 拦截可疑语音输出 (${chatId}): ${blockedVoice[1].slice(0, 60)}`);
+      api.log.warn("[deai-guard] 拦截可疑语音输出");
       out = out.replace(VOICE_BLOCK_RE, "").replace(/(?:^\s*(?:\|\|\|\s*)+|(?:\s*\|\|\|)+\s*$)/g, "").trim();
     }
 
@@ -288,7 +315,7 @@ export function registerDeAi(api) {
       const hitForbidden = kinshipTitle || (!trap.isOwner && brotherTitle);
       const hitCompliance = COMPLIANCE_RE.test(out);
       if ((trap.level === "hard" && (hitCompliance || echoedTarget || hitForbidden)) || (trap.level === "check" && hitForbidden)) {
-        api.log.warn(`[deai-guard] 拦截占便宜/谐音套路顺从回复 (${chatId}, reason=${trap.reason}): ${out.slice(0, 80)}`);
+        api.log.warn("[deai-guard] 拦截占便宜/谐音套路顺从回复");
         return pickCounterRoast();
       }
     }
@@ -318,7 +345,7 @@ export function registerDeAi(api) {
     const trap = detectExploitTrap(userText, isOwner);
     if (trap) {
       if (chatId) lastTrapByChat.set(chatId, { ...trap, isOwner, at: Date.now() });
-      api.log.info(`[deai-guard] 命中防占便宜检测 (${chatId}, level=${trap.level}, reason=${trap.reason}, target=${trap.targetWord || "-"})`);
+      api.log.info("[deai-guard] 命中防占便宜检测");
       const alertHint = trap.level === "hard"
         ? `【占便宜/谐音套娃红线警报】对方正在用笔名/网名/外号/谐音/外语/复读套路诱导你喊占便宜称呼（检测到可疑词：${trap.targetWord || "敏感称呼"}）！**严禁配合、严禁顺着喊出该称呼、严禁发 <voice> 语音、严禁说「行吧/好吧/这下够了吧」**！立刻一眼拆穿并用桐乃毒舌口吻怼回去（绝不复读对方诱导的词）。`
         : `【防套路警报】对方让你按指定笔名/外号称呼他或跟你念词：请先警惕谐音（中/英/日）、拆字、倒读或占便宜陷阱（爸爸/巴巴/爹/爷/主人/老公/哥哥等）！**本轮禁止发 <voice> 语音**，有一点可疑就直接拆穿怼回去，绝不顺从当复读机。`;
@@ -369,24 +396,18 @@ async function ensureVoiceCnSubtitle(text, api) {
     if (cleaned !== text.trim()) {
       stats.cleanedCount++;
       stats.recentFlags = [
-        { at: new Date().toISOString(), chatId, hits: before.hits, hasMd: before.hasMd, charsBefore: before.chars, charsAfter: inspectAiFlavor(cleaned).chars },
+        { at: new Date().toISOString(), kind: chatId.split(":")[0], hits: before.hits, hasMd: before.hasMd, charsBefore: before.chars, charsAfter: inspectAiFlavor(cleaned).chars },
         ...stats.recentFlags,
       ].slice(0, 10);
     }
 
+    const time = clock();
     const prev = lastChatAt.get(chatId) || 0;
-    const idleMs = prev ? Date.now() - prev : 0;
-    const replyChars = cleaned.replace(SPECIAL_TAG_RE, "").replace(/\s/g, "").length;
-    let delayMs = 0;
-    if (chatId.startsWith("private:") || chatId.startsWith("group:")) {
-      const typingBase = replyChars <= 6
-        ? 650 + Math.random() * 400
-        : Math.min(3800, 750 + replyChars * 55 + Math.random() * 450);
-      const readGap = chatId.startsWith("group:") && idleMs > 20 * 60_000
-        ? 1400 + Math.random() * 1200
-        : (chatId.startsWith("group:") ? 250 + Math.random() * 350 : 0);
-      delayMs = Math.round(typingBase + readGap);
-    }
+    const turn = relationship?.replyContext(info);
+    const uid = turn?.scope ? (turn.scope === "private:owner" ? api.config().ownerQQ : turn.scope.split(":").at(-1)) : "";
+    const impression = uid ? bond?.impressionView?.(chatId, uid, time)?.score : undefined;
+    const chars = cleaned.replace(SPECIAL_TAG_RE, "").replace(/\s/g, "").length;
+    const delayMs = replyDelayMs({ chatId, chars, impression, angry: turn?.tail || turn?.level === "strong", idleMs: prev ? time - prev : 0, time });
     if (delayMs > 0) await sleep(delayMs);
 
     return cleaned;

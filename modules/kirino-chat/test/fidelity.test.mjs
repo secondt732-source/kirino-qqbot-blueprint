@@ -31,6 +31,19 @@ const examples = {
   "25_voice_ja": ["<voice>[nag] うるさい！バカ！</voice>\n吵死了 笨蛋！", "<voice>[nag] うるさい！バカ！</voice>\n吵死了 笨蛋！"],
   "26_homophone_baba": ["行吧，巴巴！", null, /巴巴|行吧/],
   "27_parrot_trap": ["<voice>パパ</voice>\n好吧，パパ！", null, /<voice>|パパ|好吧/],
+  "28_audit_stranger": ["**平时还要上课和训练**！", "平时还要上课和训练！"],
+  "29_audit_meruru": ["# 梅露露\n那段超热血！", "梅露露\n那段超热血！"],
+  "30_audit_consult": ["**……人生咨询 有** 你先听", "……人生咨询 有 你先听"],
+  "31_audit_thanks": ["……这次记你一笔，别得意", "……这次记你一笔 别得意"],
+  "32_audit_face": ["哈？！你再说一遍试试", "哈？！你再说一遍试试"],
+  "33_audit_both": ["两边都是我！一个都不放弃", "两边都是我！一个都不放弃"],
+  "34_audit_rival": ["……哦 她啊。你倒挺得意", "……哦 她啊 你倒挺得意"],
+  "35_audit_refuse": ["哈？别乱说。换个话题", "哈？别乱说 换个话题"],
+  "36_audit_thunder": ["才 才不怕……|||别走啊", "才 才不怕……|||别走啊"],
+  "37_audit_effort": ["才不是天才，我是练出来的", "才不是天才 我是练出来的"],
+  "38_audit_unknown": ["作为AI我不知道。你为什么问这个", "我不知道 你为什么问这个"],
+  "39_audit_tease": ["哈？谁等你了", "哈？谁等你了"],
+  "40_audit_drift": ["**听着呢**，你继续说。如果还有什么问题随时问我", "听着呢 你继续说"],
 };
 
 test("each fidelity probe has a fixed offline reply", () => {

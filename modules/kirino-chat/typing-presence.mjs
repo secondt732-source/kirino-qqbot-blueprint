@@ -9,20 +9,13 @@ export function registerTypingPresence(api) {
     if (!cfg.enabled || cfg.dryRun || !gatewayExtensionsEnabled(api)) return false;
     const uid = Number(msg.userId);
 
-    // Gentle single-shot mark_msg_as_read + set_input_status (zero aggressive polling!)
+    // 输入状态由宿主发送，这里仅保留私聊已读回执。
     api.onebot("mark_msg_as_read", { user_id: uid }, { timeoutMs: 3000 })
       .then(() => { stats.markedRead++; })
-      .catch(() => {});
-
-    api.later(400, () => {
-      if (!gatewayExtensionsEnabled(api)) return;
-      api.onebot("set_input_status", { user_id: uid, event_type: 1 }, { timeoutMs: 3000 })
-        .then(() => { stats.typingSent++; })
-        .catch(() => { stats.errors++; });
-    });
+      .catch(() => { stats.errors++; });
 
     return false;
   });
 
-  api.route("/typing/status", () => ({ ok: true, mode: gatewayExtensionsEnabled(api) ? "gentle-single-shot" : "standard-only", ...stats }));
+  api.route("/typing/status", () => ({ ok: true, mode: gatewayExtensionsEnabled(api) ? "host-single-shot" : "standard-only", ...stats }));
 }

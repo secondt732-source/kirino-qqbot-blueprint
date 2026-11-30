@@ -10,7 +10,7 @@ const files = [
   "reconnect-catchup", "health-cmd", "hippocampus", "essence-like", "typing-presence", "weather-chiba",
   "img-bridge", "cold-war", "social-radar", "emoji-react", "expression-learner", "memory-graph",
   "profile-learner", "memory-pack", "gif-grid", "kirino-expressions", "voice-stt", "bili-parser",
-  "active-poke", "gal-bgm", "media-guard", "forward-reader", "selfie",
+  "active-poke", "gal-bgm", "media-guard", "forward-reader", "selfie", "impression", "fidelity-review",
 ];
 const imports = await Promise.allSettled(files.map((file) => import("./" + file + ".mjs")));
 const modules = new Map(files.map((file, index) => [file, imports[index]]));
@@ -147,6 +147,7 @@ export default {
     add("weather-chiba", "weather-chiba", "registerChibaWeather");
     add("img-bridge", "img-bridge", "registerImgBridge");
     add("cold-war", "cold-war", "registerColdWar");
+    add("impression", "impression", "registerImpression", { bond, relationship: rel });
     add("social-radar", "social-radar", "registerSocialRadar");
     add("emoji-react", "emoji-react", "registerEmojiReact");
     add("gif-grid", "gif-grid", "registerGifGrid");
@@ -158,7 +159,8 @@ export default {
     add("media-guard", "media-guard", "registerMediaGuard");
     add("forward-reader", "forward-reader", "registerForwardReader");
     add("selfie", "selfie", "registerKirinoSelfie");
-    add("deai", "deai", "registerDeAi");
+    add("deai", "deai", "registerDeAi", { bond, relationship: rel });
+    add("fidelity-review", "fidelity-review", "registerFidelityReview");
 
     return {
       memoryScopes() {

@@ -153,8 +153,19 @@ const CORE_FEWSHOTS = [
   { id: "fs_confess", embedText: "我喜欢你 做我女朋友 告白 谈恋爱 结婚", example: "拒绝恋爱话头→「哈？别乱讲|||……去聊梅露露新一集啦」" },
 ];
 
+export function canonExample(entry) {
+  const { grade, source, vol, chapter, line } = entry;
+  if (grade === "A" && source?.startsWith("https://zh.wikiquote.org/") && Number.isInteger(vol) && Number.isInteger(chapter)) {
+    return `可引用 A（第${vol}卷第${chapter}章）「${line}」`;
+  }
+  if (grade === "B" && source?.startsWith("https://wiki3.jp/") && /[ぁ-ヿ]/u.test(line)) {
+    return `可引用 B（日文摘句 卷章不详）「${line}」`;
+  }
+  return `仅语气参考 勿照抄「${line}」`;
+}
+
 function loadFewShots(canonLinesPath) {
-  const list = [...CORE_FEWSHOTS];
+  const list = CORE_FEWSHOTS.map((item) => ({ ...item, example: "仅语气参考 勿照抄 " + item.example }));
   try {
     if (existsSync(canonLinesPath)) {
       const canon = JSON.parse(readFileSync(canonLinesPath, "utf8"));
@@ -162,13 +173,15 @@ function loadFewShots(canonLinesPath) {
         for (const c of canon) {
           const line = String(c?.line || "").trim();
           const embedText = String(c?.embedText || "").trim();
-          // Skip tiny fragment echoes; keep crisp complete spoken lines (7..42 chars)
-          if (!line || line.length < 7 || line.length > 42 || !embedText) continue;
-          if (!/[！？!?…~～吗呢吧啊啦呀哟嘛喽哦哼切哈别]/.test(line) && line.length < 10) continue;
+          // Unverified fragments cannot become style examples just because they are indexed.
+          if (!line || line.length > 42 || !embedText) continue;
+          if (c.grade === "C" && (line.length < 7 ||
+              (line.length < 10 && !/[！？!?…~～吗呢吧啊啦呀哟嘛喽哦哼切哈别]/.test(line)))) continue;
           list.push({
             id: String(c.id || `canon_${list.length}`),
             embedText,
-            example: `原著语感(V${c.vol || "?"})→「${line}」`,
+            example: canonExample({ ...c, line }),
+            ownerOnly: c.id === "verified_thanks",
           });
         }
       }
@@ -300,7 +313,7 @@ function createLorebook(api) {
     };
   }
 
-  async function matchLoreHybrid(text) {
+  async function matchLoreHybrid(text, { ownerPrivate = false } = {}) {
     const s = String(text || "").trim();
     if (!s) return { loreNotes: [], fewShots: [], mode: "empty" };
 
@@ -321,7 +334,7 @@ function createLorebook(api) {
     // 2. Score dynamic canon Style-RAG exemplars (top 2 -> ~80-120 chars max!)
     let fewShots = [];
     if (qVec && store?.fewshots) {
-      fewShots = FEWSHOTS.map((f) => ({
+      fewShots = FEWSHOTS.filter((f) => !f.ownerOnly || ownerPrivate).map((f) => ({
         id: f.id,
         example: f.example,
         sim: cosine(qVec, store.fewshots[f.id]),
@@ -358,6 +371,6 @@ export function getLorebookStats(api) {
   return lorebookFor(api).getLorebookStats();
 }
 
-export function matchLoreHybrid(text, api) {
-  return lorebookFor(api).matchLoreHybrid(text);
+export function matchLoreHybrid(text, api, options) {
+  return lorebookFor(api).matchLoreHybrid(text, options);
 }

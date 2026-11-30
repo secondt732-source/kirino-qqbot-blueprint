@@ -51,6 +51,8 @@ function readOverview(api, scopes) {
       piiBlocked: profiles.piiBlocked ?? null, pendingPriority: profiles.pendingPriority ?? null,
     },
     recall: scopes.metrics || null,
+    impression: status("/impression/status").distribution || null,
+    fidelity: status("/fidelity/status").report || null,
     bond: { ok: bond.ok === true, trackedUsers: bond.trackedUsers ?? null, python: python(bond.python) },
     deai: { ok: deai.ok === true, totalReplies: deai.totalReplies ?? null, leakRatePercent: deai.leakRatePercent ?? null },
     behavior: { ok: behavior.ok === true, groupScopes: behavior.groupScopes ?? null },
