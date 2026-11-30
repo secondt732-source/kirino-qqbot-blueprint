@@ -8,6 +8,7 @@ import { aurabotPath } from "./runtime.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { askLiteJson } from "./sf-lite.mjs";
+import { DAY, memberScope, normalizedText } from "./memory-scope.mjs";
 
 const PEEK_RE = /^[/／]?(?:偷看手[账帐]|看手[账帐]|偷看日记|看日记|桐乃手[账帐]|手[账帐]|生活长线|成长线|我的记忆)(?:\s+(\d+))?$/;
 
@@ -91,7 +92,8 @@ function saveJson(file, data) {
     const tmp = file + ".tmp";
     writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", { mode: 0o600 });
     renameSync(tmp, file);
-  } catch {}
+    return true;
+  } catch { return false; }
 }
 
 function mergeUniqueStrings(baseArr, incomingArr, maxLen = 8, maxItemChars = 28) {
@@ -175,6 +177,26 @@ export function registerLifeMemory(api) {
       return !Number.isFinite(exp) || exp >= nowMs;
     });
     return ownerMem.concerns;
+  }
+
+  function takeConcernFollowup(chat, time = Date.now()) {
+    if (chat?.kind !== "private" || !api.isOwner(chat.userId) ||
+        memberScope(chat.chatId, chat.userId, api.config().ownerQQ) !== "private:owner" || api.config().dryRun) return "";
+    const dateKey = new Date(time + 8 * 3600_000).toISOString().slice(0, 10);
+    const recent = (Array.isArray(ownerMem.concernFollowups) ? ownerMem.concernFollowups : [])
+      .filter((at) => Number.isFinite(at) && at > time - 7 * DAY && at <= time);
+    if (recent.length >= 2 || recent.some((at) => time - at < 3 * DAY)) return "";
+    const concerns = getActiveConcerns(dateKey);
+    const concern = concerns.find((item) => !item.mentioned && typeof item.topic === "string" && normalizedText(item.topic));
+    if (!concern) return "";
+    const topic = [...concern.topic.replace(/[<>【】「」\r\n]/g, " ").trim()].slice(0, 36).join("");
+    if (!topic) return "";
+    const key = normalizedText(concern.topic);
+    const updated = { ...ownerMem, concernFollowups: [...recent, time], concerns: concerns.map((item) =>
+      normalizedText(item.topic) === key ? { ...item, mentioned: true } : item) };
+    if (!saveJson(ownerFile, updated)) return "";
+    ownerMem = updated;
+    return topic;
   }
 
   async function reflectDate(dateKey, { force = false } = {}) {
@@ -331,11 +353,6 @@ export function registerLifeMemory(api) {
       if (a) parts.push(`近期心事[${a.title}]:${a.stage}`);
     }
 
-    const activeConcerns = getActiveConcerns(now.dateKey);
-    if (activeConcerns.length) {
-      parts.push(`悄悄记着哥哥的事:${activeConcerns[activeConcerns.length - 1].topic}`);
-    }
-
     const pBits = [
       ...ownerMem.profile.hobbies.slice(-3),
       ...ownerMem.profile.schedule.slice(-2),
@@ -430,5 +447,5 @@ export function registerLifeMemory(api) {
     return reflectDate(dateKey, { force: q.force === "1" || q.force === "true" });
   });
 
-  return { getCarryoverForPlanning, reflectDate, getLatestDiary };
+  return { getCarryoverForPlanning, reflectDate, getLatestDiary, takeConcernFollowup };
 }

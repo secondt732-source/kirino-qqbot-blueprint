@@ -609,7 +609,8 @@
       "syncHours": 12,
       "maxHints": 2,
       "hintChars": 300,
-      "toolChars": 1600
+      "toolChars": 1600,
+      "unfamiliarMemeChance": 0.2
     },
     "poke-pro": {
       "followProb": 0.1,

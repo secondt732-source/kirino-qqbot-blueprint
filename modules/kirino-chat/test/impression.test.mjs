@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { applyImpression, impressionPolicy, impressionSignal, recoverImpression } from "../impression.mjs";
+import { applyImpression, impressionPolicy, impressionSignal, recoverImpression, registerImpression } from "../impression.mjs";
 import { initialBondImpression } from "../bond.mjs";
 import { replyDelayMs } from "../deai.mjs";
 import { buildFidelityReview } from "../fidelity-review.mjs";
@@ -11,6 +11,23 @@ import { patchTyping } from "../../../scripts/patch-aurabot-typing.mjs";
 const DAY = 86_400_000;
 const T = Date.parse("2026-11-30T09:12:00+08:00");
 const init = (score, band) => ({ ...recoverImpression(null, T), first: T - 10 * DAY, score, band });
+
+test("time-sensitive replies keep the host decision and add no after-midnight typing delay", () => {
+  let keepReply = true;
+  const hooks = new Map();
+  registerImpression({ on: (name, fn) => hooks.set(name, fn), route() {}, isOwner: () => false }, {
+    bond: { applyImpression() {}, impressionView: () => ({ band: 0 }) }, replyMode: () => ({ keepReply }),
+  });
+  const decide = hooks.get("group/decide");
+  const info = { msg: { kind: "group", chatId: "group:101", userId: "222", text: "你好" } };
+  assert.equal(decide({ reply: true }, info).reply, true);
+  assert.equal(decide({ reply: false }, info).reply, false);
+  keepReply = false;
+  assert.equal(decide({ reply: true }, info).reply, false);
+  for (const hour of ["00", "02", "05"]) {
+    assert.equal(replyDelayMs({ chatId: "private:300", chars: 70, time: Date.parse(`2026-11-30T${hour}:30:00+08:00`) }), 0);
+  }
+});
 
 test("limits, recovery, and hysteresis are independent from familiarity", () => {
   const below = applyImpression(init(60, 3), "doublesDown", T);

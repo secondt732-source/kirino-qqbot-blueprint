@@ -116,6 +116,7 @@ function stabilizeKirinoMood(moodFile, logFn) {
 }
 
 const SPEAKUP_PROMPT_RE = /冷场|主动|搭话|好久没说话|发一条|闲聊开场|speakup|破冰|打个招呼/i;
+const OWNER_SPEAKUP_RE = /^【系统提醒[^】]*】[^\n]*想主动找[^\n]*说点什么。这次的由头/;
 const GREET_OR_SLEEP_RE = /早安|早上好|起床|晚安|睡了|熬夜|睡不着|困死了|加班|累死了|好累|想你|在干嘛|无聊|陪我|开心|难过|气死|笨蛋|讨厌|喜欢|谢谢|加油|辛苦/i;
 const HIGH_EMO_VOICE_RE = /梅露露|妹系|galgame|gal|妹空|黑猫|绫濑|沙织|手办|谷子|出货|十连|歪了|沉船|抽卡|新番|神回|脸圆|圆脸|小fete|打雷|停电|生日|厉害|天才|笨蛋|吵死了|烦死了|好可爱|炫耀|约会/i;
 const ALREADY_VOICE_RE = /发(?:条|个|段)?语音|语音(?:说|聊|骂|夸|哄)|用语音|开口说话|听听你声音|想听你声音|骂(?:我|他|她)|夸(?:我|他|她)|哄(?:我|他|她)|撒娇|说晚安|说早安/;
@@ -149,8 +150,8 @@ function getTodayMilestone(now, customFile) {
   return custom[mmdd] || BUILTIN_MILESTONES[mmdd] || null;
 }
 
-function getBeijingNow(offsetDays = 0) {
-  const d = new Date(Date.now() + 8 * 3600_000 + offsetDays * 86400_000);
+function getBeijingNow(time = Date.now()) {
+  const d = new Date(time + 8 * 3600_000);
   const hour = d.getUTCHours();
   const minute = d.getUTCMinutes();
   const dow = d.getUTCDay();
@@ -170,6 +171,27 @@ export function getSlotId(hour) {
   if (hour >= 18 && hour < 20) return "evening_home";
   if (hour >= 20 && hour < 23) return "otaku_prime";
   return "late_night";
+}
+
+export function replyScene(slot, { isWeekend, activity = "", ownerPrivate = false } = {}) {
+  const nowDoing = activity.split(/[，,。；（(]|或|之后|收工后|拍完后/)[0];
+  if (slot === "deep_sleep") return {
+    filming: false, keepReply: true,
+    hint: ownerPrivate ? "【此刻】迷糊带点起床气，短回一句顺口催睡" : "【此刻】困得有点迷糊，礼貌短回一句，顺口说早点休息",
+  };
+  if (slot === "late_night") return {
+    filming: false, hint: ownerPrivate ? "【此刻】在被窝里，嘴硬时可漏半句真心话" : "【此刻】已经躺下，困倦地回一句短话",
+  };
+  if (/拍摄|外拍|棚拍|拍杂志|拍封面/.test(nowDoing) && !/拍完|结束|明天|安排|商量|准备|聊/.test(nowDoing)) {
+    return { filming: true, hint: "【此刻】在拍摄，用公开礼貌语气短回，不接宅话题" };
+  }
+  if (/训练|冲刺|田径加练/.test(nowDoing) && !/练完|结束|明天|安排|准备/.test(nowDoing)) {
+    return { filming: false, keepReply: true, hint: "【此刻】在训练，回一句短话，可顺口说正在忙" };
+  }
+  if ((!isWeekend && slot === "morning_class") || /正在上课|认真听课/.test(nowDoing)) {
+    return { filming: false, keepReply: true, hint: "【此刻】在上课，回一句短话，可顺口说正在忙" };
+  }
+  return { filming: false, hint: "" };
 }
 
 function fallbackSlots(isWeekend, dateKey) {
@@ -226,7 +248,7 @@ export function normalizeSlotObj(raw, fb, isWeekend = false) {
   return fb;
 }
 
-export function registerCircadian(api, lifeMem = null) {
+export function registerCircadian(api, lifeMem = null, { clock = Date.now } = {}) {
   const planFile = api.dataDir("daily-life.json");
   const milestoneFile = api.dataDir("milestones.json");
   if (!existsSync(milestoneFile)) {
@@ -261,7 +283,7 @@ export function registerCircadian(api, lifeMem = null) {
   }
 
   async function ensureDailyPlan(force = false) {
-    const now = getBeijingNow();
+    const now = getBeijingNow(clock());
     if (!force && cachedPlan?.date === now.dateKey && cachedPlan?.schemaVersion === 3) return cachedPlan;
     if (generating) return cachedPlan;
     generating = true;
@@ -329,7 +351,7 @@ export function registerCircadian(api, lifeMem = null) {
   let groupAngleCursor = 0;
   api.later(4000, () => ensureDailyPlan(false));
   api.every(30 * 60_000, () => {
-    const now = getBeijingNow();
+    const now = getBeijingNow(clock());
     if (!cachedPlan || cachedPlan.date !== now.dateKey || cachedPlan.schemaVersion !== 3) ensureDailyPlan(false);
   }, "桐乃每日双面生活线刷新");
 
@@ -338,16 +360,26 @@ export function registerCircadian(api, lifeMem = null) {
     return { schemaVersion: 3, date: now.dateKey, dayLabel: now.dayLabel, isWeekend: now.isWeekend, generatedBy: "fallback", ...fallbackSlots(now.isWeekend, now.dateKey) };
   }
 
+  function replyMode(chat, senderId, now = getBeijingNow(clock())) {
+    const ownerPrivate = chat?.kind === "private" && api.isOwner(chat.userId) &&
+      (!senderId || api.isOwner(senderId));
+    const slot = getSlotId(now.hour);
+    const plan = ownerPrivate ? getLivePlan(now) : fallbackSlots(now.isWeekend, now.dateKey);
+    return replyScene(slot, { isWeekend: now.isWeekend, activity: plan.slots?.[slot]?.activity, ownerPrivate });
+  }
+
   // 1. Live flowing circadian context injection (刚才 -> 此刻 -> 晚点 + 工作日哥哥互动钩子)
   api.context(({ chat }) => {
     if (!chat || chat.kind === "system") return "";
-    const now = getBeijingNow();
+    const now = getBeijingNow(clock());
     const slotId = getSlotId(now.hour);
     const idx = SLOT_ORDER.indexOf(slotId);
     const prevId = SLOT_ORDER[(idx - 1 + SLOT_ORDER.length) % SLOT_ORDER.length];
     const nextId = SLOT_ORDER[(idx + 1) % SLOT_ORDER.length];
     const isPrivateOwner = chat.kind === "private" && api.isOwner(chat.userId);
     const plan = isPrivateOwner ? getLivePlan(now) : fallbackSlots(now.isWeekend, now.dateKey);
+
+    if (replyMode(chat, undefined, now).filming) return "【今天】有杂志拍摄";
 
     if (!isPrivateOwner) {
       const activity = {
@@ -385,15 +417,23 @@ export function registerCircadian(api, lifeMem = null) {
   api.on("prompt", (content, info) => {
     if (!Array.isArray(content) || !info?.chat || info.chat.kind === "system") return content;
     const joined = content.filter((c) => c?.type === "text").map((c) => c.text || "").join(" ");
-    const now = getBeijingNow();
+    const now = getBeijingNow(clock());
     const slotId = getSlotId(now.hour);
     const isPrivateOwner = info.chat.kind === "private" && api.isOwner(info.chat.userId) &&
       (!info.senderId || api.isOwner(info.senderId));
     const plan = isPrivateOwner ? getLivePlan(now) : fallbackSlots(now.isWeekend, now.dateKey);
     const curSlot = plan.slots?.[slotId] || {};
     const hints = [];
+    const scene = replyMode(info.chat, info.senderId, now);
+    if (scene.hint) hints.push(scene.hint);
 
-    if (info.source === "speakup" || (!info.senderId && SPEAKUP_PROMPT_RE.test(joined))) {
+    const ownerSpeakup = isPrivateOwner && !info.senderId && (info.source === "speakup" ||
+      content.some((part) => part?.type === "text" && OWNER_SPEAKUP_RE.test(part.text)));
+    const followup = ownerSpeakup && slotId !== "deep_sleep" && !scene.filming ?
+      lifeMem?.takeConcernFollowup?.(info.chat, clock()) : "";
+    if (followup) {
+      hints.push("【续话题】顺口问后来怎样了，用自己的话。「" + followup + "」");
+    } else if (!scene.filming && (info.source === "speakup" || (!info.senderId && SPEAKUP_PROMPT_RE.test(joined)))) {
       if (isPrivateOwner) {
         if (Math.random() < 0.45) {
           const allArcs = getMergedConsultArcs(api);
@@ -435,7 +475,8 @@ export function registerCircadian(api, lifeMem = null) {
       groupVoiceCount.clear();
     }
 
-    const canSpontaneousVoice = Boolean(userOnly) && !ALREADY_VOICE_RE.test(userOnly) && !VOICE_SKIP_RE.test(userOnly);
+    const canSpontaneousVoice = slotId !== "deep_sleep" && !scene.filming && !followup &&
+      Boolean(userOnly) && !ALREADY_VOICE_RE.test(userOnly) && !VOICE_SKIP_RE.test(userOnly);
 
     if (isPrivateOwner && canSpontaneousVoice) {
       const cooled = Date.now() - lastPrivateVoiceAt >= PRIVATE_VOICE_COOLDOWN_MS;
@@ -471,7 +512,7 @@ export function registerCircadian(api, lifeMem = null) {
   });
 
   api.route("/circadian/status", () => {
-    const now = getBeijingNow();
+    const now = getBeijingNow(clock());
     const slotId = getSlotId(now.hour);
     const plan = getLivePlan(now);
     return {
@@ -490,5 +531,5 @@ export function registerCircadian(api, lifeMem = null) {
     return { ok: true, dailyPlan: plan };
   });
 
-  return { ensureDailyPlan, getLivePlan };
+  return { ensureDailyPlan, getLivePlan, replyMode };
 }

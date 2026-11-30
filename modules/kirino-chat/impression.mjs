@@ -88,7 +88,7 @@ export function impressionPolicy(band, text, owner, random = Math.random) {
   return substantive && random() < (band === 1 ? 0.25 : 0.5);
 }
 
-export function registerImpression(api, { bond, relationship, random = Math.random, now = Date.now } = {}) {
+export function registerImpression(api, { bond, relationship, replyMode, random = Math.random, now = Date.now } = {}) {
   const recent = new Map();
   const permission = new WeakMap();
   if (!bond?.applyImpression) throw new Error("缺少好感数据接口");
@@ -121,7 +121,7 @@ export function registerImpression(api, { bond, relationship, random = Math.rand
     const time = now();
     const direct = directRecord(msg, info.explicit);
     const state = direct ? update(msg, text, time) : bond.impressionView(msg.chatId, msg.userId, time);
-    if (!base.reply || !state) return base;
+    if (!base.reply || !state || replyMode?.({ kind: "group", chatId: msg.chatId }, msg.userId)?.keepReply) return base;
     const owner = api.isOwner(msg.userId);
     if (impressionPolicy(state.band, text, owner, random)) return base;
     return { reply: false, mode: "none", reason: "个人印象档暂不接话" };
@@ -137,7 +137,7 @@ export function registerImpression(api, { bond, relationship, random = Math.rand
     const intent = MESSAGES[NAMES[state.band]];
     if (!intent) return content;
     const tier = relationship?.resolveTier(uid, chatId, "", false, true) || "L0";
-    const soft = ["L0", "L1"].includes(tier);
+    const soft = ["L0", "L1"].includes(tier) || replyMode?.(info.chat, uid)?.filming;
     const replyTurn = relationship?.replyContext({ chatId, userText: info.queryText });
     const allowJab = state.band === 1 && !soft && replyTurn?.scope === scope && bond.takeImpressionJab(chatId, uid, time);
     if (allowJab) permission.set(replyTurn, true);

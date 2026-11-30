@@ -1,4 +1,4 @@
-import { beijingHour, isDeepNight } from "./impression.mjs";
+import { beijingHour } from "./impression.mjs";
 import { matchLoreHybrid } from "./lorebook.mjs";
 import { askLite } from "./sf-lite.mjs";
 // 去 AI 味 + 高坂桐乃保真双守卫 + 8 场景保真自动化验收探针
@@ -167,8 +167,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function replyDelayMs({ chatId, chars, impression = 55, angry = false, idleMs = 0, time = Date.now() }, random = Math.random) {
   const group = chatId.startsWith("group:");
-  if ((!group && !chatId.startsWith("private:")) || isDeepNight(time)) return 0;
   const hour = beijingHour(time);
+  if ((!group && !chatId.startsWith("private:")) || hour < 6) return 0;
   const weekday = new Date(time + 8 * 3600_000).getUTCDay();
   const busy = weekday > 0 && weekday < 6 && (hour >= 8 && hour < 12 || hour >= 14 && hour < 18);
   const reading = group ? (idleMs > 20 * 60_000 ? 650 : 300) : 0;

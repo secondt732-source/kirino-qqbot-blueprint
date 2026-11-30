@@ -169,6 +169,7 @@ test("the memory pack keeps all admitted P0 text, applies the cap and suppresses
   assert.ok([...first.block].length <= PACK_LIMIT);
   for (const entry of [...taboos, ...promises.map((p) => p.text)]) assert(first.block.includes(entry));
   assert.match(first.block, /未完话题：棋谱约定/);
+  assert.match(first.block, /用自己的话.*别复述原话、日期/);
   for (const onActivity of f.hooks.get("activity")) onActivity({ kind: "out", chatId: A, confirmed: 1 });
   const restarted = register(t, f);
   const second = await restarted.prompt(A, "棋谱约定");

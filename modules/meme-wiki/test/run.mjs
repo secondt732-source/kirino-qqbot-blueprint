@@ -73,7 +73,7 @@ function fakeReq(body, headers = {}) {
 }
 
 // ---------- 准备：模块 + 几条假词条 ----------
-const { api, events, routes, tools, commands, getRules, dataDir } = makeApi({ settings: { autoSync: false } })
+const { api, events, routes, tools, commands, getRules, dataDir } = makeApi({ settings: { autoSync: false, unfamiliarMemeChance: 0 } })
 const mod = (await import(pathToFileURL(join(MOD, 'index.mjs')).href)).default
 await mod.setup(api)
 

@@ -33,7 +33,7 @@ flowchart TB
   end
 
   subgraph Core["10 个精简模块 · 13 个清晰 LLM 工具"]
-    KC["kirino-chat v5.2.1 (核心拟人/多模态/生活线/好感/防护/重连补漏/体检)"]
+    KC["kirino-chat v5.3.0 (核心拟人/多模态/生活线/好感/防护/重连补漏/体检)"]
     GD["group-daily v2.1.0 (SXP-Simon 4分析器 + Typst 杂志日报)"]
     RM["kirino-remind v1.0.0 (自然语言傲娇闹钟 + 哥哥语音提醒)"]
     ACG["acg-master / kirino-play / tieba-reader / meme-wiki"]
@@ -72,7 +72,7 @@ kirino-qqbot-blueprint/
 ├── tools/
 │   └── kirino-panel-launcher.example.sh   # macOS 一键拉起 SSH 隧道 + 真假掉线探测 + 重启脚本模板
 └── modules/                               # 全部 10 个生产运行模块完整源码
-    ├── kirino-chat/                       # 核心大脑 v5.2.1（25 个子模块 + Typst 印象卡 + 315 颜文字库）
+    ├── kirino-chat/                       # 核心大脑 v5.3.0（子系统 + Typst 印象卡 + 315 颜文字库）
     ├── group-daily/                       # 杂志级群聊深度日报 v2.1.0（Typst 0.15 + 4 并行 AI 分析器）
     ├── kirino-remind/                     # 傲娇自然语言闹钟 v1.0.0（哥哥私聊附带 MiniMax 日语语音）
     ├── acg-master/                        # BD2/二游 Wiki、萌娘百科、搜图识番、联网搜索
@@ -114,14 +114,14 @@ community/
 
 四层作用域记忆的配置、迁移和验收见[四层作用域记忆](docs/memory-scopes.md)。
 
-### 3.1 `kirino-chat v5.2.1` 核心子系统
+### 3.1 `kirino-chat v5.3.0` 核心子系统
 
 | 类别 | 文件 | 核心能力 |
 | :--- | :--- | :--- |
 | **海马体情景记忆** | `hippocampus.mjs`, `kirino-episodes.json` | 仿 **HippoRAG（2-Hop PPR 实体联想扩散）+ Stanford Generative Agents（重要度/2h 防复读冷却）**：将正作 1–12 卷蒸馏为 **131 段高坂桐乃第一人称自传回忆 + 189 个实体联想图谱**，毫秒级双路联想召回 Top 1–2 段亲身往事；L0/L2/L3 严格隐私隔离 |
 | **人格保真与去 AI 味** | `deai.mjs`, `lorebook.mjs`, `kirino-canon-lines.json`, `kirino-expressions.mjs`, `kaomoji-bank.json` | 正作 12 卷原著蒸馏 **21 条精准世界书 + 按来源标注的 A/B/C 语感样本 `bge-m3` 动态 Style RAG**（每轮按需召回 ≤2 条、仅占 ~100 字）；黑名单/Markdown/客服腔/原始标签过滤；真人打字节奏；315 条二次元颜文字 + LRU 防复读；语音自动补发同步情绪中文 |
-| **关系与隐性好感** | `relationship.mjs`, `bond.mjs`, `bond_card.typ`, `render_bond_card.py` | L0/L1/L2/L2+/L3(唯一哥哥) 关系分层 + 三轴情绪（Tsun/Dere/Rival）；群友隐性好感（0–100，日上限 ±8 防刷分，区分发图斗图与潜水）+ `我的印象` Typst 170 PPI 杂志风印象卡 |
-| **动态生活线与天气** | `circadian.mjs`, `weather-chiba.mjs` | 每日自动用 `Qwen3-30B-A3B` 结合**日本千叶市 Open-Meteo 实时天气**与节日/纪念日生成独一无二的穿搭与 7 时段剧情；千叶真雷暴自动触发怕打雷彩蛋；支持 `北京天气`/`千叶天气` 直查；哥哥私聊 11–22% 低概率语音彩蛋 |
+| **关系与隐性好感** | `relationship.mjs`, `bond.mjs`, `bond_card.typ`, `render_bond_card.py` | L0/L1/L2/L2+/L3 关系分层，三轴情绪分人记录，主人私聊额外保留随时间衰减的兄妹拌嘴情绪；群友熟络度日变化上限 ±8，独立印象分调节回复策略；`我的印象` Typst 印象卡 |
+| **动态生活线与天气** | `circadian.mjs`, `weather-chiba.mjs`, `life-memory.mjs` | 每日结合千叶天气与节日生成穿搭及八时段日程。被窝、深睡、上课、训练和拍摄分别调整回复语气。主人私聊的现有主动搭话偶尔续接还没聊完的事。支持 `北京天气` / `千叶天气` 直查 |
 | **群聊高拟人互动** | `behavior.mjs`, `group-eq.mjs`, `emoji-react.mjs`, `social-radar.mjs`, `herd-echo.mjs`, `cold-war.mjs`, `typo-humanizer.mjs`, `typing-presence.mjs`, `essence-like.mjs`, `reconnect-catchup.mjs`, `active-poke.mjs` | 5 分钟多轮追问轻量裁判；2 次无人理冷场自动退避 +4h；严肃静默 + 晒卡围观；私聊单次温和「对方正在输入…」+ 自动已读；重连后 12 秒自动检索离线期间漏回的私聊与群内 `@桐乃` 消息并合并补回（支持 `补漏` 手动触发）；QQ 原生贴表情回应；撤回抓包/新人 L0 欢迎/改名察觉；复读机打断施法与 +1；连续低俗骚扰触发 5 分钟单人冷战；3.8% 手滑打错字补改；群精华消息记忆 + `赞我` 资料卡 10 连赞 |
 | **多模态与记忆闭环** | `img-bridge.mjs`, `link-reader.mjs`, `forward-reader.mjs`, `gif-grid.mjs`, `voice-stt.mjs`, `bili-parser.mjs`, `media-guard.mjs`, `memory-graph.mjs`, `group-lore.mjs`, `expression-learner.mjs`, `gal-bgm.mjs` | 25 秒“先发图后补文字”视觉桥接；通用网页/GitHub/音乐卡片静默读懂；合并转发完整展开；GIF 四格连环画；QQ 语音转写；B 站卡片匿名解析；全局 PNG base64 防错网关；Mem0+Graphiti 双时间线记忆去重；群聊日报 23:30 自动沉淀 7 天老梗纪事闭环；MaiBot 分群黑话自学习 |
 
@@ -137,7 +137,7 @@ community/
 | `meme-maker` | `1.0.0` | `敲打/摸头/垃圾桶/逮捕 @某人` (`make_avatar_meme`) | 12 款 Pillow QQ 头像表情包模板 |
 | `quote-wall` | `1.0.0` | 回复消息发 `入典` / `语录` | Make-it-a-Quote 风格语录海报，严格按群隔离 |
 | `poke-pro` | `1.0.0` | 被戳自动反击 | 40% 反戳 / 45% 傲娇短句 / 15% QQ表情（已关禁言与刷屏） |
-| `meme-wiki` | `0.2.7` | `search_meme_wiki` + 自动静默上下文注入 | 本地 SQLite 梗百科，静默理解群聊生僻梗 |
+| `meme-wiki` | `0.2.8` | `search_meme_wiki` + 自动静默上下文注入 | 明确问梗时照常解释。闲聊中以 `unfamiliarMemeChance`（默认 20%）的概率略过陌生梗，遇到 BL 类梗简单带过 |
 
 ---
 

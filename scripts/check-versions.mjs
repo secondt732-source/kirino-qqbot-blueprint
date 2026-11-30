@@ -5,6 +5,7 @@ const readme = await readFile(new URL("README.md", root), "utf8");
 const modules = [
   ["kirino-chat", /\bkirino-chat v([\d.]+)|核心大脑 v([\d.]+)/g],
   ["group-daily", /\bgroup-daily v([\d.]+)|杂志级群聊深度日报 v([\d.]+)/g],
+  ["meme-wiki", /\| `meme-wiki` \| `([\d.]+)`/g],
   ["memory", null],
 ];
 

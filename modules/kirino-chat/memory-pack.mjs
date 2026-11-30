@@ -5,6 +5,7 @@ import { beijingDay, PRIORITY_COUNT, PRIORITY_VALUE_LIMIT, safeDisplayName, safe
 export const PACK_LIMIT = 320;
 const COOLDOWN = 2 * 3600_000;
 const HEAD = "【记忆资料，仅供参考】";
+const RECALL_STYLE = "记结论，用自己的话，可说记不准；别复述原话、日期或主动汇报。";
 const KIND_LABEL = { taboo: "避让，勿提及或调侃", promise: "今天的约定", thread: "未完话题", preference: "喜好", role: "分工", milestone: "过往事件", fact: "有关事实", joke: "本群梗" };
 
 function chars(value) { return [...value].length; }
@@ -91,7 +92,7 @@ export function buildMemoryBlock(priority, optional) {
   return parts.length > 1 ? parts.join("\n") : "";
 }
 
-export function registerMemoryPack(api, { store, relationship, bond, lore, slang, now = Date.now, embed }) {
+export function registerMemoryPack(api, { store, relationship, bond, lore, slang, replyMode, now = Date.now, embed }) {
   const shownAt = new Map(store.hits());
   const embeddings = new Map();
   const pendingReminders = new Map();
@@ -189,9 +190,10 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     const profile = scope ? store.entries(scope) : null;
     const frozen = scope && store.control(scope).frozenAt;
     const query = String(info.queryText || "").trim().slice(0, 320);
-    const prepared = relationship.prepare(info, frozen ? "" : query, Boolean(scope && query && !frozen));
-    sessionTiers.set(info, prepared);
-    const persona = await relationship.characterHints(query, prepared);
+    const filming = Boolean(replyMode?.(chat, info.senderId)?.filming);
+    const prepared = relationship.prepare(info, frozen ? "" : query, Boolean(scope && query && !frozen), { filming });
+    sessionTiers.set(info, filming ? { ...prepared, tier: "L0" } : prepared);
+    const persona = await relationship.characterHints(query, prepared, filming);
     const memory = api.use("memory");
     if (!memory?.scopedPack || cfg.memory?.enabled === false) return [...persona.map((text) => ({ type: "text", text })), ...content];
     const scopes = new Set([group, frozen ? "" : scope].filter(Boolean));
@@ -275,6 +277,7 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     const groupProfile = group ? store.entries(group) || state.chats?.[group] : null;
 
     const candidates = [
+      ...(ranked.length ? [RECALL_STYLE] : []),
       ...threads.map(display),
       "关系 " + prepared.tier + (groupBond ? "｜熟络度 " + groupBond.label : ""),
       ...regular.map(display),

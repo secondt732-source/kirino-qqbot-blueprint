@@ -17,11 +17,25 @@ const TOOL_MIN = 40
 const TOOL_MAX = 4000   // 工具返回也留个上限，免得极端情况把上下文塞满
 const HINT_MIN = 20
 const HINT_MAX = 4000 // 只防手滑，不当硬顶：最长词条 1409
+const BL_RE = /\bBL\b|耽美|男同人|男男配对|腐向|腐圈|男男CP/i
+const FAMILIAR_RE = /\bACG\b|galgame|动漫|动画|番剧|二次元|游戏|声优|手办|梅露露|轻小说|服装|穿搭|杂志|田径/i
+const { version } = JSON.parse(readFileSync(new URL('./module.json', import.meta.url), 'utf8'))
+
+function memeSubject(hit) { return hit.title + ' ' + hit.tags }
+
+export function casualMemeHint(hits, chance = 0.20, random = Math.random) {
+  if (!hits.length) return ''
+  const subject = memeSubject(hits[0])
+  if (BL_RE.test(subject)) return '【这梗不熟】短回没看懂，别查词或解释。'
+  const probability = Number.isFinite(chance) ? Math.max(0, Math.min(1, chance)) : 0.20
+  if (!FAMILIAR_RE.test(subject) && random() < probability) return '【这梗没听懂】可回「？」或接别的话，别查词或科普。'
+  return ''
+}
 
 export default {
   id: 'meme-wiki',
   name: '梗百科',
-  version: '0.2.7',
+  version,
   api: 1,
   description: '本地梗库：命中就把词条塞进上下文；词条从梗站按需导入，不随模块分发',
   tab: 'group',
@@ -33,6 +47,7 @@ export default {
     maxHints: 2,
     hintChars: 300,
     toolChars: 1600,
+    unfamiliarMemeChance: 0.20,
   },
 
   async setup(api) {
@@ -353,7 +368,10 @@ export default {
       const isAsk = EXPLAIN_ASK_RE.test(text)
       const baseChars = num('hintChars', HINT_MIN, HINT_MAX, 300)
       const chars = isAsk ? Math.max(baseChars, 600) : baseChars
-      const hint = hintLine(match(text, limit), chars, isAsk)
+      const hits = match(text, limit)
+      const dodge = isAsk ? '' : casualMemeHint(hits, c.unfamiliarMemeChance)
+      if (dodge) return [...content, { type: 'text', text: dodge }]
+      const hint = hintLine(isAsk ? hits : hits.filter((hit) => !BL_RE.test(memeSubject(hit))), chars, isAsk)
       if (!hint) return content
       api.log.debug('梗提示：' + clipText(hint, 240))
       return [...content, { type: 'text', text: hint }]

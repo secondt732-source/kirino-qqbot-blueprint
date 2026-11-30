@@ -3,10 +3,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { BASE_AXES, decayEmotion, nextEmotion } from "../emotion.mjs";
+import { BASE_AXES, decayEmotion, nextEmotion, nextJealousy } from "../emotion.mjs";
 import { registerRelationship } from "../relationship.mjs";
 import { expressionChance, registerKirinoExpressions } from "../kirino-expressions.mjs";
-import { normalizeSlotObj, registerCircadian } from "../circadian.mjs";
+import { normalizeSlotObj, registerCircadian, replyScene } from "../circadian.mjs";
+import { registerLifeMemory } from "../life-memory.mjs";
 
 const A = "group:101", B = "group:102", ALICE = "201", BOB = "202";
 const HOUR = 60 * 60_000;
@@ -115,4 +116,88 @@ test("calendar keeps approximate windows and owner-derived daily scenes out of g
   });
   assert.match(context({ chat: { kind: "private", userId: "300" } }), /隔离私聊夹具/);
   assert.doesNotMatch(context({ chat: { kind: "group", userId: "300" } }), /隔离私聊夹具/);
+});
+
+test("reply scenes distinguish late night, school, training and filming", (t) => {
+  const dataDir = directory(t);
+  const chat = { kind: "private", chatId: "private:300", userId: "300" };
+  let now = Date.parse("2026-11-30T03:00:00+08:00");
+  let hook;
+  const api = {
+    dataDir, log: { info() {} }, every() {}, later() {}, route() {}, use() {}, context() {},
+    isOwner: (id) => id === "300", on: (_name, callback) => { hook = callback; },
+  };
+  registerCircadian(api, null, { clock: () => now });
+  const prompt = () => hook([{ type: "text", text: "还醒着吗" }], { chat, senderId: "300", queryText: "还醒着吗" })[0].text;
+  assert.match(prompt(), /起床气.*短回.*催睡/);
+  assert.doesNotMatch(prompt(), /直接用语音/);
+  now = Date.parse("2026-11-30T00:30:00+08:00");
+  assert.match(prompt(), /被窝.*真心话/);
+  assert.match(replyScene("morning_class", { isWeekend: false }).hint, /上课.*短/);
+  assert.equal(replyScene("morning_class", { isWeekend: true }).hint, "");
+  assert.match(replyScene("afternoon", { activity: "在操场冲刺训练（或去拍摄）" }).hint, /在训练/);
+  assert.equal(replyScene("afternoon", { activity: "拍完外景，准备回家" }).filming, false);
+  const filming = replyScene("afternoon", { activity: "杂志外拍，收工后才逛店" });
+  assert.equal(filming.filming, true);
+  assert.match(filming.hint, /公开礼貌.*不接宅话题/);
+  assert.ok([...filming.hint].length <= 60);
+});
+
+test("jealousy decays independently and only a verified owner private turn updates it", async (t) => {
+  const dataDir = directory(t);
+  const cfg = { ownerQQ: "300" };
+  const api = { dataDir, config: () => cfg, use() {}, route() {}, on() {} };
+  const p = nextJealousy(null, "刚才和那个女生一起跑步", T0);
+  assert.equal(p.jealous, 2);
+  assert.equal(nextJealousy(p, "真奈美", T0).jealous, 5);
+  assert.equal(nextJealousy(p, "天气不错", T0 + 2 * HOUR).jealous, 1);
+  assert.equal(nextJealousy(p, "你今天在做什么", T0).jealous, 1);
+  const rel = registerRelationship(api, { now: () => T0 });
+  const owner = { kind: "private", chatId: "private:300", userId: "300" };
+  const groupTurn = rel.prepare(prompt(A, "300"), "真奈美");
+  assert.equal(groupTurn.jealousy, "");
+  assert.equal(rel.prepare({ chat: owner }, "真奈美").jealousy, "");
+  const ownerTurn = rel.prepare({ chat: owner, senderId: "300" }, "真奈美");
+  assert.match(ownerTurn.jealousy, /兄妹拌嘴/);
+  assert.equal(rel.getAxes(owner.chatId, "300").jealous, 3);
+  assert.equal(rel.getAxes(A, "300").jealous, undefined);
+  assert.deepEqual(await rel.characterHints("真奈美", ownerTurn, true), []);
+});
+
+test("existing proactive hook only follows up with the owner, capped across restarts", (t) => {
+  const dataDir = directory(t);
+  const DAY = 24 * HOUR;
+  const owner = { kind: "private", chatId: "private:300", userId: "300" };
+  const group = { kind: "group", chatId: A, userId: "300" };
+  const friend = { kind: "private", chatId: "private:400", userId: "400" };
+  let now = Date.parse("2026-11-30T18:00:00+08:00");
+  writeFileSync(dataDir("owner-memory.json"), JSON.stringify({ concerns: [
+    { topic: "过期夹具", expiresAt: "2026-11-29" },
+    ...["棋谱进度", "拼图进度", "手作进度"].map((topic) => ({ topic, expiresAt: "2026-12-15" })),
+  ] }));
+  let hook;
+  const api = {
+    dataDir, dir: dataDir(), log: { info() {} }, every() {}, later() {}, route() {}, use() {}, context() {},
+    config: () => ({ ownerQQ: "300" }), isOwner: (id) => id === "300",
+    on: (name, callback) => { if (name === "prompt") hook = callback; },
+  };
+  const start = () => registerCircadian(api, registerLifeMemory(api), { clock: () => now });
+  const proactive = "【系统提醒，不是主人说的话】你已经很久没和主人私聊了，想主动找主人说点什么。这次的由头可以是：分享小事。";
+  const check = (chat, senderId = "", input = proactive) => hook([{ type: "text", text: input }], { chat, senderId })
+    .map((part) => part.text).join("\n");
+  start();
+  assert.doesNotMatch(check(group), /棋谱进度/);
+  assert.doesNotMatch(check(friend), /棋谱进度/);
+  assert.doesNotMatch(check(owner, "300"), /棋谱进度/);
+  assert.doesNotMatch(check(owner, "", "【系统提醒】可以轻轻追一句"), /棋谱进度/);
+  assert.match(check(owner), /续话题.*棋谱进度/);
+  assert.doesNotMatch(check(owner), /续话题/);
+  now += 3 * DAY;
+  start();
+  assert.match(check(owner), /续话题.*拼图进度/);
+  now += 3 * DAY;
+  assert.doesNotMatch(check(owner), /续话题/);
+  now += DAY;
+  start();
+  assert.match(check(owner), /续话题.*手作进度/);
 });

@@ -1,6 +1,6 @@
 // 桐乃动态关系分层 (L0 表世界 -> L1 表世界朋友 -> L2 里世界宅友 -> L2+ 老搭档 / L3 哥哥) + 三轴情绪 (Tsun/Dere/Rival) + 踩雷降级 + 按需世界书
 import { createHash } from "node:crypto";
-import { BASE_AXES, LANDMINE_RE, decayEmotion, emotionHint, nextEmotion } from "./emotion.mjs";
+import { BASE_AXES, LANDMINE_RE, decayEmotion, emotionHint, nextEmotion, nextJealousy } from "./emotion.mjs";
 import { matchLoreHybrid } from "./lorebook.mjs";
 import { groupScope, memberScope, promptSpeaker, qqId, readObject, saveObject } from "./memory-scope.mjs";
 
@@ -126,18 +126,27 @@ export function registerRelationship(api, { now = Date.now } = {}) {
     return { tier: "L0", state: BASE_AXES };
   }
 
-  function prepare(info, text, advance = true) {
+  function prepare(info, text, advance = true, { filming = false } = {}) {
     const chatId = String(info.chat.chatId);
     const group = groupScope(chatId);
     const uid = promptSpeaker(info);
-    const scope = memberScope(chatId, uid, api.config().ownerQQ);
+    const cfg = api.config();
+    const scope = memberScope(chatId, uid, cfg.ownerQQ);
     const time = now();
     const tier = resolveTier(uid, chatId, text, advance, Boolean(group));
     const axisKey = group ? scope : chatId;
     const turns = (chatTurns.get(scope || chatId) || 0) + Number(advance);
     let result;
+    let jealousy = "";
     if (advance && scope) {
       result = nextEmotion(store.axes[axisKey], text, time);
+      if (scope === "private:owner" && qqId(info.senderId) === qqId(cfg.ownerQQ)) {
+        const axis = nextJealousy(result.state, text, time);
+        Object.assign(result.state, axis);
+        if (axis.jealous >= 2 && !result.tail && !["strong", "repair"].includes(result.level)) {
+          jealousy = "【兄妹拌嘴】可阴阳怪气两句，再把话头拉回自己";
+        }
+      }
       store.axes[axisKey] = result.state;
       rememberBoundary(chatId, uid, scope, result.boundary, time);
       chatTurns.set(scope, turns);
@@ -145,12 +154,12 @@ export function registerRelationship(api, { now = Date.now } = {}) {
       const key = turnKey(chatId, text);
       const previous = replyTurns.get(key);
       replyTurns.set(key, {
-        tier, scope, state: result.state, tail: result.tail, level: result.level,
+        tier: filming ? "L0" : tier, scope, state: result.state, tail: result.tail, level: result.level,
         expiresAt: time + 300_000, ambiguous: Boolean(previous && (previous.scope !== scope || previous.ambiguous)),
       });
       saveObject(file, store);
     }
-    return { tier, style: TIER_PROMPTS[tier], axes: emotionHint(result, tier, atmosphereAt(group, time)), anchor: advance && turns % 10 === 0 };
+    return { tier, style: TIER_PROMPTS[tier], axes: emotionHint(result, tier, atmosphereAt(group, time)), jealousy, anchor: advance && turns % 10 === 0 };
   }
 
   api.on?.("activity", (event) => {
@@ -165,10 +174,12 @@ export function registerRelationship(api, { now = Date.now } = {}) {
     saveObject(file, store);
   });
 
-  async function characterHints(text, prepared) {
-    const { tier, style, axes, anchor } = prepared;
+  async function characterHints(text, prepared, filming = false) {
+    if (filming) return [];
+    const { tier, style, axes, jealousy, anchor } = prepared;
     const notes = [style];
     if (axes) notes.push(axes);
+    if (jealousy) notes.push(jealousy);
     if (tier !== "L0" && tier !== "L1" && text) {
       const { loreNotes, fewShots } = await matchLoreHybrid(text, api, { ownerPrivate: tier === "L3" });
       notes.push(...loreNotes);
@@ -197,7 +208,10 @@ export function registerRelationship(api, { now = Date.now } = {}) {
     resolveTier, prepare, characterHints, forget, replyContext,
     getAxes(chatId, uid) {
       const scope = groupScope(chatId) ? memberScope(chatId, uid, api.config().ownerQQ) : chatId;
-      return decayEmotion(store.axes[scope], now());
+      const time = now();
+      const axes = decayEmotion(store.axes[scope], time);
+      if (memberScope(chatId, uid, api.config().ownerQQ) === "private:owner") Object.assign(axes, nextJealousy(axes, "", time));
+      return axes;
     },
   };
 }

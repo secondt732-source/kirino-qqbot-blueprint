@@ -120,11 +120,13 @@ export default {
       return store?.control(key).forgottenAt || store?.control(key).frozenAt ? false : store?.entries(key)?.nick || bond?.view(group, uid)?.name;
     } });
     const slang = add("expression-learner", "expression-learner", "registerExpressionLearner");
+    let circadian;
     const pack = registry.start("memory-pack", (child) => {
       if (!store || !rel) throw new Error("需要群档案和关系模块");
       const module = modules.get("memory-pack");
       if (module.status === "rejected") throw module.reason;
-      return module.value.registerMemoryPack(child, { store, relationship: rel, bond, lore, slang });
+      return module.value.registerMemoryPack(child, { store, relationship: rel, bond, lore, slang,
+        replyMode: (chat, sender) => circadian?.replyMode(chat, sender) });
     });
     controls = registry.start("memory-ctl", (child) => {
       if (!store || !rel || !bond) throw new Error("需要群档案、关系和好感模块");
@@ -135,7 +137,7 @@ export default {
     const graph = add("memory-graph", "memory-graph", "registerMemoryGraph");
     add("group-eq", "group-eq", "registerGroupEq");
     const lifeMem = add("life-memory", "life-memory", "registerLifeMemory");
-    add("circadian", "circadian", "registerCircadian", lifeMem);
+    circadian = add("circadian", "circadian", "registerCircadian", lifeMem);
     add("herd-echo", "herd-echo", "registerHerdEcho");
     add("typo-humanizer", "typo-humanizer", "registerTypoHumanizer");
     add("link-reader", "link-reader", "registerLinkReader");
@@ -147,7 +149,7 @@ export default {
     add("weather-chiba", "weather-chiba", "registerChibaWeather");
     add("img-bridge", "img-bridge", "registerImgBridge");
     add("cold-war", "cold-war", "registerColdWar");
-    add("impression", "impression", "registerImpression", { bond, relationship: rel });
+    add("impression", "impression", "registerImpression", { bond, relationship: rel, replyMode: circadian?.replyMode });
     add("social-radar", "social-radar", "registerSocialRadar");
     add("emoji-react", "emoji-react", "registerEmojiReact");
     add("gif-grid", "gif-grid", "registerGifGrid");

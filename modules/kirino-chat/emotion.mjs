@@ -4,6 +4,7 @@ const DAY = 24 * 60 * MINUTE;
 const LIGHT = 30 * MINUTE;
 const STRONG = 6 * 60 * MINUTE;
 const TAIL_LIFE = STRONG;
+const JEALOUS_HALF_LIFE = 2 * 60 * MINUTE;
 const clamp = (value) => Math.max(0, Math.min(10, value));
 const localDay = (time) => Math.floor((time + 8 * 60 * MINUTE) / DAY);
 
@@ -11,6 +12,17 @@ export const LANDMINE_RE = /脸(?:还|这么|真|好|挺|太)?圆|圆脸|胖了|
 export const APOLOGY_RE = /对不起|我错了|抱歉|给你道歉|刚才.{0,10}不该/;
 export const REAL_HELP_RE = /不用谢|替你.{0,8}(?:做好|找到了|修好|拿到)|帮你.{0,10}(?:弄好|找到了|做好|改完|解决了)|我.{0,8}(?:帮了你|替你保守秘密|保守了秘密)/;
 export const EFFORT_PRAISE_RE = /(?:真|很|挺|好|这么|特别|超).{0,5}(?:努力|用功|刻苦)|(?:训练|成绩|进步|练习).{0,12}(?:厉害|扎实|真棒|明显|很强)|(?:梅露露|妹[☆星]?空).{0,12}(?:好看|超燃|写得好|真棒)/i;
+
+const CHILDHOOD_FRIEND_RE = /青梅竹马|真奈美|田村(?:同学|学姐)/;
+const OTHER_GIRL_RE = /(?:其他|别的|那个|一个|有个|这位|跟|和)(?:女孩子?|女生|女同学)|女同学|绫濑|綾瀬|加奈子|黑猫|五更琉璃|沙织/;
+const KIRINO_RE = /(?:高坂)?桐乃|小桐桐|(?:只|就)(?:聊|说|看|问)你|你(?:今天|最近|现在|昨晚|明天)/;
+
+export function nextJealousy(record, text, time) {
+  const previous = Number.isFinite(record?.jealousAt) ? Math.min(record.jealousAt, time) : time;
+  const current = (Number(record?.jealous) || 0) * 2 ** (-(time - previous) / JEALOUS_HALF_LIFE);
+  const delta = CHILDHOOD_FRIEND_RE.test(text) ? 3 : OTHER_GIRL_RE.test(text) ? 2 : KIRINO_RE.test(text) ? -1 : 0;
+  return { jealous: clamp(current + delta), jealousAt: time };
+}
 
 export function lastingBoundary(text) {
   if (/(?:朋友|兴趣|爱好|梅露露|黑猫).{0,28}(?:二选一|只能选一个)|(?:二选一|只能选一个).{0,20}(?:朋友|兴趣|爱好|梅露露|黑猫)/.test(text)) {
