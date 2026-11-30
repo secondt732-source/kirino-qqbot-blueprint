@@ -2,47 +2,40 @@
 // 读取 group-daily v2 自动写入的本群近 7 天纪事 (chronicle.json)，在群聊中轻量注入最近 3 天核心事件与老梗。
 
 import { existsSync, readFileSync } from "node:fs";
+import { groupScope } from "./memory-scope.mjs";
+import { safeDisplayName } from "./profile-learner.mjs";
 
 const CHRONICLE_FILE = "/home/ubuntu/.dsh/plugins-data/aurabot/modules-data/group-daily/chronicle.json";
 
-function loadChronicle() {
+function loadChronicle(file) {
   try {
-    if (!existsSync(CHRONICLE_FILE)) return {};
-    const d = JSON.parse(readFileSync(CHRONICLE_FILE, "utf8"));
+    if (!existsSync(file)) return {};
+    const d = JSON.parse(readFileSync(file, "utf8"));
     return d && typeof d === "object" ? d : {};
   } catch {
     return {};
   }
 }
 
-export function registerGroupLore(api) {
+export function registerGroupLore(api, { file = CHRONICLE_FILE, nameFor } = {}) {
   let cache = {};
   let cacheAt = 0;
 
   function getGroupEntries(gid) {
     const now = Date.now();
     if (now - cacheAt > 30_000) {
-      cache = loadChronicle();
+      cache = loadChronicle(file);
       cacheAt = now;
     }
-    const arr = cache[String(gid)];
+    const arr = cache[String(gid)] || cache[String(gid).replace(/^group:/, "")];
     return Array.isArray(arr) ? arr : [];
   }
 
   const LORE_TIME_RE = /昨天|前天|前几天|最近|那天|上次|日报|纪事|还记得/;
-  api.on("prompt", (content, info) => {
-    if (!Array.isArray(content) || !info?.chat || info.chat.kind !== "group") return content;
-    const gid = String(info.chat.groupId || String(info.chat.chatId || "").replace(/^group:/, ""));
-    if (!gid) return content;
-    const recent = getGroupEntries(gid).slice(-3);
-    if (!recent.length) return content;
-
-    const uText = content
-      .filter((c) => c?.type === "text" && typeof c.text === "string")
-      .flatMap((c) => c.text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("【")))
-      .slice(-3)
-      .join(" ");
-    if (uText.length < 2) return content;
+  function query(group, uText) {
+    if (!groupScope(group)) return [];
+    const recent = getGroupEntries(group).slice(-3);
+    if (uText.length < 2) return [];
 
     let matched = [];
     if (LORE_TIME_RE.test(uText)) {
@@ -60,21 +53,25 @@ export function registerGroupLore(api) {
         }).slice(-2);
       }
     }
-    if (!matched.length) return content;
+    if (!matched.length) return [];
 
-    const parts = matched.map((e) => {
-      const topics = (e.topTopics || []).slice(0, 2).join("；");
-      return `[${e.date}] ${e.headline || ""}${topics ? `(${topics})` : ""}`;
+    return matched.map((entry) => {
+      const topics = (entry.topTopics || []).slice(0, 2).join("、");
+      const actors = (entry.actors || []).map((uid) => {
+        const known = nameFor?.(group, String(uid));
+        return known === false ? "" : safeDisplayName(known || entry.actorNames?.[uid]);
+      }).filter(Boolean).slice(0, 3);
+      return [entry.headline, topics, actors.length ? "相关群友 " + actors.join("、") : ""].filter(Boolean).join("｜");
     });
-    return [{ type: "text", text: `【本群近日纪事】${parts.join(" / ").slice(0, 150)}` }, ...content];
-  });
+  }
 
   api.route("/group-lore/status", () => {
-    const all = loadChronicle();
+    const all = loadChronicle(file);
     const summary = {};
     for (const [gid, arr] of Object.entries(all)) {
       summary[gid] = Array.isArray(arr) ? arr.map((e) => ({ date: e.date, headline: e.headline, topics: e.topTopics })) : [];
     }
     return { ok: true, groupsTracked: Object.keys(summary).length, chronicles: summary };
   });
+  return { query, getGroupEntries };
 }

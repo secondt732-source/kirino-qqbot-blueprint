@@ -60,7 +60,7 @@ function cosine(a, b) {
   return na && nb ? dot / (Math.sqrt(na) * Math.sqrt(nb)) : 0;
 }
 
-export function registerHippocampus(api) {
+export function registerHippocampus(api, { allowTier } = {}) {
   let episodes = [];
   let epById = new Map();
   let entityToEps = {};
@@ -243,7 +243,7 @@ export function registerHippocampus(api) {
     const isWhitelistedGroup = info.chat.kind === "group" && (api.config().allow?.groups || []).includes(String(info.chat.groupId || ""));
 
     // Privacy guard: NEVER recall secret otaku/brother autobiography for L0 strangers!
-    if (!isOwner && !isWhitelistedGroup) return content;
+    if ((!isOwner && !isWhitelistedGroup) || (info.chat.kind === "group" && allowTier && !allowTier(info))) return content;
 
     const rawUserLines = content
       .filter((c) => c?.type === "text" && typeof c.text === "string")

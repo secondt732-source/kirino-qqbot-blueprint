@@ -27,7 +27,25 @@ mkdirSync(TMP_DIR, { recursive: true });
 
 const CHRONICLE_FILE = "/home/ubuntu/.dsh/plugins-data/aurabot/modules-data/group-daily/chronicle.json";
 
-function saveGroupChronicle(groupId, dateStr, quality, topics, quotes, titles) {
+export function chronicleActors(rows, topics, quotes) {
+  const names = new Map();
+  const actorNames = {};
+  for (const row of rows) {
+    const uid = String(row.uid || row.userId || "");
+    const name = String(row.who || "").trim();
+    if (!/^\d+$/.test(uid) || !name || name === "bot" || name === "user") continue;
+    for (const label of new Set([name, name.slice(0, 12), name.slice(0, 16), name.slice(0, 18)])) {
+      if (!names.has(label)) names.set(label, new Set());
+      names.get(label).add(uid);
+    }
+    actorNames[uid] = name.slice(0, 18);
+  }
+  const refs = [...topics.flatMap((topic) => topic.contributors || []), ...quotes.map((quote) => quote.sender)];
+  const actors = [...new Set(refs.flatMap((name) => names.get(name)?.size === 1 ? [...names.get(name)] : []))].slice(0, 6);
+  return { actors, actorNames: Object.fromEntries(actors.map((uid) => [uid, actorNames[uid]])) };
+}
+
+function saveGroupChronicle(groupId, dateStr, quality, topics, quotes, titles, rows) {
   try {
     mkdirSync(dirname(CHRONICLE_FILE), { recursive: true });
     let store = {};
@@ -35,18 +53,21 @@ function saveGroupChronicle(groupId, dateStr, quality, topics, quotes, titles) {
       try { store = JSON.parse(readFileSync(CHRONICLE_FILE, "utf8")) || {}; } catch { store = {}; }
     }
     const gid = String(groupId);
-    const list = Array.isArray(store[gid]) ? store[gid].filter((x) => x && x.date !== dateStr) : [];
+    const key = "group:" + gid;
+    const list = (store[key] || store[gid] || []).filter((x) => x && x.date !== dateStr);
     const entry = {
       date: dateStr,
       headline: String(quality?.title || "").slice(0, 18),
       topTopics: (topics || []).slice(0, 2).map((t) => String(t.title || "").slice(0, 20)).filter(Boolean),
       topQuote: quotes?.[0] ? `${String(quotes[0].sender || "").slice(0, 10)}: ${String(quotes[0].content || "").slice(0, 32)}` : "",
       mvps: (titles || []).slice(0, 2).map((u) => `${String(u.name || "").slice(0, 10)}(${String(u.title || "").slice(0, 10)})`),
+      ...chronicleActors(rows, topics || [], quotes || []),
       savedAt: Date.now(),
     };
     list.push(entry);
     list.sort((a, b) => String(a.date).localeCompare(String(b.date)));
-    store[gid] = list.slice(-7);
+    store[key] = list.slice(-7);
+    delete store[gid];
     writeFileSync(CHRONICLE_FILE, JSON.stringify(store, null, 2), "utf8");
   } catch {}
 }
@@ -113,7 +134,7 @@ function readGroupDayChatlog(groupId, dateStr) {
     if (!line.includes(target)) continue;
     try {
       const r = JSON.parse(line);
-      if (r.chatId !== target || r.who === 'bot') continue;
+      if (r.chatId !== target || r.who === 'bot' || r.forgottenAt) continue;
       rows.push(r);
     } catch {}
   }
@@ -335,7 +356,7 @@ async function buildDailyPosterV2(api, groupId, dateStr, mode = 'full') {
   const verdict = String(qualityRaw?.verdict || '切 一群人水了一天群也没见谁请我喝奶茶 明天记得早点睡啊笨蛋！').slice(0, 95);
 
   // Persist strictly per-group daily highlights to chronicle.json for long-term group lore recall
-  saveGroupChronicle(groupId, dateStr, quality, topics, quotes, titles);
+  saveGroupChronicle(groupId, dateStr, quality, topics, quotes, titles, rows);
 
   const payload = {
     mode: 'full',

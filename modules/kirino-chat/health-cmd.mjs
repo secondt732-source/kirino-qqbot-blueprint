@@ -63,7 +63,7 @@ export function registerHealthCmd(api) {
       }
     }
 
-    const [deai, react, catchup, weather, circ, ess, bond, cold, remind, wallet, disk] = await Promise.all([
+    const [deai, react, catchup, weather, circ, ess, bond, cold, remind, wallet, scopes, disk] = await Promise.all([
       fetchLocalJson("kirino-chat/deai/status"),
       fetchLocalJson("kirino-chat/emoji-react/status"),
       fetchLocalJson("kirino-chat/catchup/status"),
@@ -74,6 +74,7 @@ export function registerHealthCmd(api) {
       fetchLocalJson("kirino-chat/cold-war/status"),
       fetchLocalJson("kirino-remind/remind/status"),
       fetchLocalJson("api-wallet/summary"),
+      fetchLocalJson("../memory/scopes"),
       getDiskUsage(),
     ]);
 
@@ -102,7 +103,7 @@ export function registerHealthCmd(api) {
       `• 网关探活：${ntqqLine}｜哨兵：${wdStatus}`,
       `• 今日互动：共 ${todayLog.total} 条（桐乃回 ${todayLog.bot} 条）｜AI味泄露：${leakPct}`,
       `• 拟人状态：贴表情 ${react?.sent ?? 0}｜补漏 ${recovered}｜冷战中 ${cold?.active?.length ?? 0}｜私聊语音彩蛋 ${privVoice}`,
-      `• 记忆档案：群友印象 ${bond?.trackedUsers ?? 0} 人｜群精华 ${ess?.totalEssences ?? 0} 条｜待办闹钟 ${remind?.activeCount ?? 0} 个`,
+      `• 记忆档案：群友印象 ${bond?.trackedUsers ?? 0} 人｜群×人档案 ${scopes?.profiles?.counts?.member ?? 0} 份｜群精华 ${ess?.totalEssences ?? 0} 条｜待办闹钟 ${remind?.activeCount ?? 0} 个`,
       `• 生活锚点：千叶 ${chiba}｜此刻：${scene}`,
       `• API 余额：DeepSeek ${wallet?.deepseekBalance != null ? `¥${Number(wallet.deepseekBalance).toFixed(2)}` : "—"}｜硅基今日估耗 ¥${Number(wallet?.sfTodayCny || 0).toFixed(2)}｜语音今日估耗 ¥${Number(wallet?.mmTodayCny || 0).toFixed(2)}`,
       `• 云端资源：RAM ${usedMemGb}/${totalMemGb}G｜磁盘 ${disk}｜进程运行 ${upHours}h`,

@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { askLiteJson } from "./sf-lite.mjs";
+import { memberScope } from "./memory-scope.mjs";
 
 const execFileAsync = promisify(execFile);
 const PY_BIN = "/home/ubuntu/Aurabot/pyenv/bin/python";
@@ -90,10 +91,24 @@ export function registerBond(api) {
     }, 3000);
   }
 
+  for (const [key, rec] of Object.entries(store.records)) {
+    const uid = String(rec?.uid || "");
+    const owner = String(api.config().ownerQQ || "");
+    const oldPrivate = uid && uid === owner && key === "owner:" + uid;
+    const next = oldPrivate ? "private:owner" : memberScope(rec?.chatId, uid, owner);
+    if (!next || key === next) continue;
+    if (oldPrivate) {
+      store.legacyOwnerBond ||= rec;
+      store.records[next] ??= { ...rec, chatId: "private:" + uid, tags: ["笨蛋哥哥"], samples: [], grudges: [], favors: [] };
+    } else store.records[next] ??= rec;
+    delete store.records[key];
+    scheduleSave();
+  }
+
   function getOrCreate(chatId, uid, nick = "") {
     const ownerQQ = String(api.config().ownerQQ || "<YOUR_OWNER_QQ>");
-    const isOwner = String(uid) === ownerQQ;
-    const key = isOwner ? `owner:${uid}` : `${chatId}:${uid}`;
+    const key = memberScope(chatId, uid, ownerQQ);
+    const isOwner = key === "private:owner";
     let rec = store.records[key];
     if (!rec) {
       rec = {
@@ -173,7 +188,7 @@ export function registerBond(api) {
 
   // 1. Passive tracking + command handler for impression card
   api.on("message", async (msg) => {
-    if (!msg || !msg.userId || !msg.chatId) return false;
+    if (!msg || !memberScope(msg.chatId, msg.userId, api.config().ownerQQ)) return false;
     const rawText = String(msg.text || msg.wakeText || "").trim();
     const cleanCmd = rawText.replace(/^@\S+\s*/, "").trim();
     const { rec, isOwner } = getOrCreate(msg.chatId, msg.userId, msg.nickname);
@@ -187,7 +202,7 @@ export function registerBond(api) {
       const botQQ = String(api.config().botQQ || "");
       const segs = Array.isArray(msg.raw?.message) ? msg.raw.message : [];
       const atOther = segs.find((s) => s?.type === "at" && String(s.data?.qq || "") !== botQQ && String(s.data?.qq || "") !== "all");
-      if (atOther) {
+      if (atOther && memberScope(msg.chatId, atOther.data.qq, api.config().ownerQQ)) {
         targetUid = String(atOther.data.qq);
         targetNick = "";
       }
@@ -264,25 +279,24 @@ export function registerBond(api) {
     return false;
   });
 
-  // 2. Ultra-compact 1-line bond context injection
-  api.on("prompt", (content, info) => {
-    if (!Array.isArray(content) || !info?.chat || info.chat.kind === "system" || !info.senderId) return content;
-    const ownerQQ = String(api.config().ownerQQ || "<YOUR_OWNER_QQ>");
-    const isOwner = String(info.senderId) === ownerQQ;
-    const key = isOwner ? `owner:${info.senderId}` : `${info.chat.chatId}:${info.senderId}`;
-    const rec = store.records[key];
-    if (!rec || (!isOwner && rec.msgs < 3)) return content;
-    const t = tierInfo(rec.score, isOwner);
-    const tagStr = (rec.tags || []).slice(0, 3).join("、");
-    const nowP = Date.now();
-    const gList = (rec.grudges || []).filter((x) => nowP - (x.at || 0) < GRUDGE_TTL_MS).map((x) => x.note);
-    const fList = (rec.favors || []).filter((x) => nowP - (x.at || 0) < FAVOR_TTL_MS).map((x) => x.note);
-    const extraNotes = [];
-    if (gList.length && Math.random() < 0.45) extraNotes.push(`记仇小本本：${gList[0]}（偶尔可顺嘴翻旧账怼一句，别每轮都提）`);
-    if (fList.length && Math.random() < 0.45) extraNotes.push(`记恩小本本：${fList[0]}（心里暗暗记住，嘴上别太直白）`);
-    const line = `【对方印象（绝不报数字）】熟络度：${t.label}（${rec.score}/100）｜标签：${tagStr || "眼熟"}${extraNotes.length ? "｜" + extraNotes.join("｜") : ""}`;
-    return [{ type: "text", text: line }, ...content];
-  });
+  function view(chatId, uid) {
+    const scope = memberScope(chatId, uid, api.config().ownerQQ);
+    const rec = store.records[scope];
+    if (!rec || (scope !== "private:owner" && rec.msgs < 3)) return null;
+    const owner = scope === "private:owner";
+    const mood = tierInfo(rec.score, owner);
+    const now = Date.now();
+    return {
+      label: mood.label, name: rec.name, samples: rec.samples || [],
+      grudge: (rec.grudges || []).find((x) => now - x.at < GRUDGE_TTL_MS)?.note || "",
+      favor: (rec.favors || []).find((x) => now - x.at < FAVOR_TTL_MS)?.note || "",
+    };
+  }
+
+  function forget(scope) {
+    delete store.records[scope];
+    scheduleSave();
+  }
 
   api.route("/bond/status", () => ({
     ok: true,
@@ -300,4 +314,5 @@ export function registerBond(api) {
     writeFileSync(join(TMP_DIR, "last_bond_smoke.png"), buf);
     return { ok: true, bytes: buf.length, score: rec.score, tags: rec.tags, verdict: rec.verdict };
   });
+  return { view, forget };
 }

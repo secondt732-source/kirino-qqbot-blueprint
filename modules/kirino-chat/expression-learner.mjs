@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { askLiteJson } from './sf-lite.mjs';
+import { groupScope } from './memory-scope.mjs';
 
 const CHATLOG_DIR = '/home/ubuntu/.dsh/plugins-data/aurabot/chatlog';
 const LEARN_INTERVAL_MS = 12 * 3600_000;
@@ -37,7 +38,7 @@ function readRecentGroupLines(groupId, maxLines = 120) {
       for (const l of lines) {
         if (!l.includes(target)) continue;
         const row = JSON.parse(l);
-        if (row.chatId !== target || row.who === 'bot') continue;
+        if (row.chatId !== target || row.who === 'bot' || row.forgottenAt) continue;
         const txt = String(row.text || '').trim();
         if (!txt || /^\[.*\]$/.test(txt) || txt.length < 2) continue;
         out.push(`${row.who}: ${txt.slice(0, 80)}`);
@@ -51,6 +52,12 @@ export function registerExpressionLearner(api) {
   const file = api.dataDir('group-slang.json');
   let store = loadStore(file);
   let learning = false;
+  store.groups ||= {};
+  for (const [key, value] of Object.entries(store.groups)) {
+    if (!/^\d+$/.test(key)) continue;
+    store.groups['group:' + key] ??= value;
+    delete store.groups[key];
+  }
 
   async function learnAllGroups() {
     if (learning) return { ok: false, message: 'learning already in progress' };
@@ -83,12 +90,12 @@ export function registerExpressionLearner(api) {
               at: Date.now(),
             }));
           if (clean.length) {
-            const prev = store.groups[gid]?.items || [];
+            const prev = store.groups['group:' + gid]?.items || [];
             const merged = [...clean, ...prev.filter((p) => !clean.some((c) => c.term === p.term))].slice(0, 12);
-            store.groups[gid] = { updatedAt: Date.now(), items: merged };
+            store.groups['group:' + gid] = { updatedAt: Date.now(), items: merged };
             summary[gid] = { learned: clean.length, total: merged.length };
           } else {
-            summary[gid] = { learned: 0, total: (store.groups[gid]?.items || []).length };
+            summary[gid] = { learned: 0, total: (store.groups['group:' + gid]?.items || []).length };
           }
         }
       }
@@ -100,21 +107,12 @@ export function registerExpressionLearner(api) {
     }
   }
 
-  // Inject strictly group-isolated learned slang into prompt when relevant
-  api.on('prompt', (content, info) => {
-    if (!Array.isArray(content) || !info?.chat || info.chat.kind !== 'group') return content;
-    const gid = String(info.chat.groupId || info.chat.chatId?.slice(6) || '');
-    const items = store.groups[gid]?.items || [];
-    if (!items.length) return content;
-
-    const joined = content.filter((c) => c?.type === 'text' && typeof c.text === 'string').flatMap((c) => c.text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('【'))).slice(-3).join(' ').toLowerCase();
-    const matched = items.filter((it) => joined.includes(it.term.toLowerCase())).slice(0, 3);
-    if (!matched.length) return content;
-
-    const line = '【本群近期黑话记忆（自然听懂即可，绝不生硬复读）】' +
-      matched.map((m) => `「${m.term}」=${m.meaning}`).join('；');
-    return [{ type: 'text', text: line }, ...content];
-  });
+  function query(group, text) {
+    if (!groupScope(group)) return [];
+    const lower = text.toLowerCase();
+    return (store.groups[group]?.items || []).filter((item) => item.term && lower.includes(item.term.toLowerCase()))
+      .slice(0, 3).map((item) => item.term + "＝" + item.meaning);
+  }
 
   api.later(25_000, () => { learnAllGroups().catch(() => {}); });
   api.every(LEARN_INTERVAL_MS, () => { learnAllGroups().catch(() => {}); }, '群聊表达自学习');
@@ -122,5 +120,5 @@ export function registerExpressionLearner(api) {
   api.route('/expr/status', () => ({ ok: true, groups: store.groups }));
   api.route('/expr/learn', async () => learnAllGroups());
 
-  return { learnAllGroups };
+  return { learnAllGroups, query };
 }

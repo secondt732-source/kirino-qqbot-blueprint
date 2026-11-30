@@ -23,6 +23,9 @@ import { registerSocialRadar } from "./social-radar.mjs";
 import { registerEmojiReact } from "./emoji-react.mjs";
 import { registerExpressionLearner } from "./expression-learner.mjs";
 import { registerMemoryGraph } from "./memory-graph.mjs";
+import { registerProfileLearner } from "./profile-learner.mjs";
+import { registerMemoryPack } from "./memory-pack.mjs";
+import { memberScope } from "./memory-scope.mjs";
 import { registerGifGrid } from "./gif-grid.mjs";
 import { registerKirinoExpressions } from "./kirino-expressions.mjs";
 import { registerVoiceStt } from "./voice-stt.mjs";
@@ -118,18 +121,27 @@ export default {
     registerRhythm(api);
     registerPresence(api);
     const rel = registerRelationship(api);
-    registerMemoryControls(api);
+    const bond = registerBond(api);
+    let controls;
+    const learner = registerProfileLearner(api, { bond: bond.view, purge: (scope) => controls?.purge(scope) ?? false });
+    const { store } = learner;
+    const lore = registerGroupLore(api, { nameFor: (group, uid) => {
+      const key = memberScope(group, uid, api.config().ownerQQ);
+      return store.control(key).forgottenAt || store.control(key).frozenAt ? false : store.entries(key)?.nick || bond.view(group, uid)?.name;
+    } });
+    const slang = registerExpressionLearner(api);
+    const pack = registerMemoryPack(api, { store, relationship: rel, bond, lore, slang });
+    controls = registerMemoryControls(api, { store, relationship: rel, bond, pack });
+    const graph = registerMemoryGraph(api);
     registerGroupEq(api);
     const lifeMem = registerLifeMemory(api);
     registerCircadian(api, lifeMem);
-    registerBond(api);
     registerHerdEcho(api);
-    registerGroupLore(api);
     registerTypoHumanizer(api);
     registerLinkReader(api);
     registerReconnectCatchup(api);
     registerHealthCmd(api);
-    registerHippocampus(api);
+    registerHippocampus(api, { allowTier: (info) => !["L0", "L1"].includes(pack.getTier(info)) });
     registerEssenceAndLike(api);
     registerTypingPresence(api);
     registerChibaWeather(api);
@@ -137,8 +149,6 @@ export default {
     registerColdWar(api);
     registerSocialRadar(api);
     registerEmojiReact(api);
-    registerExpressionLearner(api);
-    registerMemoryGraph(api);
     registerGifGrid(api);
     registerKirinoExpressions(api, rel.getAxes);
     registerVoiceStt(api);
@@ -149,5 +159,6 @@ export default {
     registerForwardReader(api);
     registerKirinoSelfie(api);
     registerDeAi(api);
+    return { memoryScopes: () => ({ ...pack.status(), lastDedupe: graph.health().lastRun || null }) };
   },
 };
