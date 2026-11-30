@@ -1,6 +1,6 @@
 # Kirino QQ Bot — 高保真二次元拟人陪伴型 QQ 机器人重构蓝图
 
-> **版本基线**：`kirino-chat v3.3.0 (12卷原著语感DNA + 海马体情景记忆)` · `acg-master v1.2.0` · `group-daily v2.1.0` · `tts v5.1` · `Aurabot + NapCat + DeepSeek + Kimi-K2.6 + MiniMax Speech-2.8-HD + Typst 0.15`
+> **部署技术栈** · SnowLuma + Linux QQNT · DSH + Aurabot · DeepSeek · SiliconFlow · MiniMax Speech-2.8-HD · Typst 0.15
 >
 > 本仓库为**可直接从零一键重构**的完整脱敏工程蓝图：保留全部生产级模块源码、Typst 杂志排版模板、人设 Prompt、混合模型路由配置与安装脚本；所有服务器 IP、QQ 号、群号、API Key、Cookie、Token 均已脱敏为显式 `<PLACEHOLDER>`。
 
@@ -10,8 +10,8 @@
 
 ```mermaid
 flowchart TB
-  QQ["QQ 客户端（群聊 / 私聊）"] <--> NapCat["NapCat Docker (OneBot v11 · 127.0.0.1:16301)"]
-  NapCat <--> Aurabot["DSH + Aurabot 核心中枢 (127.0.0.1:16190)"]
+  QQ["QQ 客户端（群聊 / 私聊）"] <--> SnowLuma["SnowLuma + Linux QQNT (OneBot v11 · 127.0.0.1:16301)"]
+  Aurabot["DSH + Aurabot 核心中枢 (127.0.0.1:16190)"] -->|"正向 WebSocket 客户端"| SnowLuma
 
   subgraph Models["混合模型路由（按场景精细降本增效）"]
     Kimi["SiliconFlow · Kimi-K2.6 (私聊多模态主力)"]
@@ -61,7 +61,8 @@ kirino-qqbot-blueprint/
 │   ├── cordis.patch.example.yml           # DSH SiliconFlow 提供商与多模态模型注册补丁
 │   ├── env.example                        # API Key 环境变量模板
 │   ├── dsh-aurabot.service.example        # systemd 守护进程配置
-│   └── docker-compose.napcat.example.yml  # NapCat Docker 容器配置（仅绑定 127.0.0.1）
+│   ├── docker-compose.snowluma.example.yml # SnowLuma + Linux QQNT（宿主机仅绑定 127.0.0.1）
+│   └── docker-compose.napcat.example.yml  # NapCat 历史示例
 ├── local/
 │   ├── tts.mjs                            # TTS v5.1（MiniMax 2.8 HD + mood.json 联动 + CosyVoice2 兜底）
 │   ├── minimax-tts.example.json           # MiniMax 密钥与音色模板
@@ -141,7 +142,7 @@ community/
 ## 4. 从零到一重构部署指南（Ubuntu 24.04 / 26.04）
 
 ### 第一步：准备基础运行环境
-1. 安装 **Node.js 22+**、**Docker** 与 **DeepSeek Harness (`dsh`) + Aurabot 插件**。
+1. 在 **x86_64 Linux** 主机上安装 **Node.js 22+**、**Docker 和 Compose v2**，以及 **DeepSeek Harness (`dsh`) + Aurabot 插件**。
 2. 克隆本仓库并执行一键安装脚本（自动装 `ffmpeg`、`fonts-wqy-microhei`、Python 虚拟环境 + `typst 0.15.2` / `wordcloud` / `jieba` / `Pillow` 并部署全部 10 个模块）：
    ```bash
    git clone <YOUR_GITHUB_REPO_URL> kirino-qqbot-blueprint
@@ -159,18 +160,60 @@ community/
    - `<YOUR_OWNER_QQ>` → 主人 / 哥哥 QQ 号（唯一 L3 权限）
    - `<GROUP_ID_GAMING>` / `<GROUP_ID_CORE_ACG>` / `<GROUP_ID_MERCH>` / `<GROUP_ID_CASUAL>` / `<GROUP_ID_FRIENDS>` → 你的白名单群号（同样按需更新 `modules/kirino-chat/group-eq.mjs` 与 `relationship.mjs` 中的群号映射）。
 
-### 第三步：启动 NapCat 与 Aurabot 服务
-```bash
-# 1. 启动 NapCat（仅监听 127.0.0.1，防止公网裸奔！）
-docker compose -f config/docker-compose.napcat.example.yml up -d
+### 第三步：启动 SnowLuma 与 Aurabot
 
-# 2. 注册 systemd 守护进程并启动 Aurabot
-sudo cp config/dsh-aurabot.service.example /etc/systemd/system/dsh-aurabot.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now dsh-aurabot
-```
+1. 在服务器上把 Compose 模板复制到私有目录，并在该目录的 `.env` 中填写 `SNOWLUMA_VNC_PASSWORD`。
 
-### 第四步：上线健康检查（所有接口均仅监听本地回环 `127.0.0.1:16190`）
+   ```bash
+   mkdir -p "$HOME/snowluma"
+   cp config/docker-compose.snowluma.example.yml "$HOME/snowluma/docker-compose.yml"
+   (umask 077; touch "$HOME/snowluma/.env")
+   chmod 600 "$HOME/snowluma/.env"
+   ```
+
+   填好后启动容器。
+
+   ```bash
+   docker compose --env-file "$HOME/snowluma/.env" \
+     -f "$HOME/snowluma/docker-compose.yml" up -d
+   ```
+
+   Compose 命名卷保存 QQNT 登录态和 SnowLuma 配置。迁移已有实例时需复用对应数据卷。
+
+2. 在本地电脑配置 SSH 主机别名后，运行下面的命令建立管理隧道。将 `your-bot-cloud` 改成自己的别名。
+
+   ```bash
+   SSH_CONF="$HOME/.ssh/your_bot_cloud.conf" SSH_HOST=your-bot-cloud \
+     ./tools/kirino-panel-launcher.example.sh ensure
+   ```
+
+   | 宿主机回环端口 | 容器端口 | 用途 |
+   | --- | --- | --- |
+   | `15099` | `5099` | SnowLuma WebUI，通过 SSH 隧道访问 |
+   | `16081` | `6081` | QQNT noVNC，通过 SSH 隧道扫码登录 |
+   | `16301` | `3001` | OneBot v11 正向 WebSocket，Aurabot 在服务器上连接 |
+   | `16300` | `3000` | OneBot v11 HTTP API，在服务器上访问 |
+   | `16190` | — | Aurabot 面板，通过 SSH 隧道访问 |
+
+3. 在本地打开 `http://127.0.0.1:15099`，首次访问按提示同意 EULA。在 `http://127.0.0.1:16081` 打开 QQNT 桌面，用机器人 QQ 扫码登录。在 SnowLuma 的 OneBot 配置中创建 WebSocket 服务端（容器内 `0.0.0.0:3001`，同时提供 API 和事件）及 HTTP 服务端（容器内 `0.0.0.0:3000`），设置访问令牌并关闭 `#sl` 状态指令。
+
+4. 在服务器的 Aurabot `config.json` 里保留 `gateway: "onebot"`。让 `snowluma.wsUrl` 指向 `ws://127.0.0.1:16301`，让 `snowluma.httpUrl` 指向 `http://127.0.0.1:16300`，并填入各自的 `wsToken` 和 `httpToken`。由 Docker 管理 QQNT，Aurabot 的 `autoStart` 和 `autoAttach` 均设为 `false`。将 `config.json` 的权限设为 `0600`。
+
+5. 在服务器上注册并启动 Aurabot。服务模板使用 `ubuntu` 账号，部署时按需调整用户、工作目录与 `dsh` 路径。
+
+   ```bash
+   mkdir -p "$HOME/aurabot-work"
+   sudo cp config/dsh-aurabot.service.example /etc/systemd/system/dsh-aurabot.service
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now dsh-aurabot
+   ```
+
+### 第四步：上线健康检查
+
+在本地用相同的 SSH 配置执行面板启动器的 `status`，查看隧道、Aurabot 和 QQ 上游状态。服务器可以用部署账号执行 `node scripts/kirino-watchdog.mjs`，查看真实 NTQQ 探针结果，状态写入 `/tmp/kirino-watchdog-state.json`。该账号需要具备 Docker 权限。
+
+通过回环地址检查 Aurabot 模块。
+
 ```bash
 curl -s http://127.0.0.1:16190/aurabot/api/ext/kirino-chat/circadian/status
 curl -s http://127.0.0.1:16190/aurabot/api/ext/kirino-chat/weather/status
@@ -183,6 +226,7 @@ curl -s http://127.0.0.1:16190/aurabot/api/ext/group-daily/smoke
 
 ## 5. 防风控与运维最佳实践
 - **全关闭高风险写接口**：QQ 空间发说说/评论/点赞（`diary.enabled = false`、`qzoneSocial.enabled = false`）、B 站写操作（评论/弹幕/点赞全关）、贴吧严格只读。
-- **严控公网暴露面**：NapCat WebUI (`6099`)、OneBot WS (`16301`)、Aurabot WebUI (`16190`) 均仅绑定 `127.0.0.1`，本地管理统一走 SSH 隧道（见 `tools/kirino-panel-launcher.example.sh`）。
-- **假掉线真实探活**：NTQQ 偶发“进程存活、WS 不断但实际收不到群消息”的假在线现象，需通过 `get_stranger_info(no_cache: true)` + `get_friend_list` 做真实协议探活，异常时重启 NapCat 容器并重扫二维码。
+- `imageGen.ownerOnly` 默认开启，生图和自拍仅限主人。
+- SnowLuma WebUI、noVNC、OneBot 和 Aurabot 的宿主机端口均绑定 `127.0.0.1`，管理面板通过 SSH 隧道访问。
+- 启动器用 `get_stranger_info(no_cache: true)` 和 `get_friend_list` 探测 QQ。看门狗会启动已停止的 SnowLuma 容器，遇到疑似待扫码或假在线时记录状态。需要恢复登录时，从 noVNC 检查 QQNT，再按需扫码。启动器的 `restart-snowluma` 用于手动重启容器。
 - **严格按群隔离**：群聊日报、群老梗纪事、群黑话学习、群语录墙、群友印象卡均按 `group:<groupId>` 物理隔离，杜绝跨群串话。

@@ -1,4 +1,5 @@
 # NapCat QQ OneBot v11 Gateway (Docker Compose Example)
+# Legacy example. Current deployments use docker-compose.snowluma.example.yml.
 # Security: Bind WebUI (6099) and OneBot WS/HTTP (16301) ONLY to 127.0.0.1!
 # Access WebUI remotely via SSH local port forwarding (see tools/kirino-panel-launcher.example.sh).
 services:

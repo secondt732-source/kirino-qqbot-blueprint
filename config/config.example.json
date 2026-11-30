@@ -71,15 +71,15 @@
     "unstable": null
   },
   "snowluma": {
-    "dir": "C:\\Aurabot\\snowluma",
+    "dir": "",
     "autoStart": false,
     "webuiPort": 5099,
     "webuiPassword": "",
     "passwordAuto": "",
     "autoAttach": false,
-    "httpUrl": "",
+    "httpUrl": "http://127.0.0.1:16300",
     "wsUrl": "ws://127.0.0.1:16301",
-    "httpToken": "",
+    "httpToken": "<YOUR_HTTPTOKEN>",
     "wsToken": "<YOUR_WSTOKEN>"
   },
   "model": {
@@ -118,7 +118,7 @@
     "size": "1024x1024",
     "shape": "her",
     "stylePrompt": "",
-    "ownerOnly": false,
+    "ownerOnly": true,
     "seeOwn": true,
     "img2img": false,
     "galleryShown": 20,

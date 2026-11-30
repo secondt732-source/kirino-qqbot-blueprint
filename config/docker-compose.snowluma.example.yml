@@ -1,0 +1,37 @@
+# Store SNOWLUMA_VNC_PASSWORD in a private env file and pass it with --env-file.
+services:
+  snowluma:
+    image: motricseven7/snowluma:latest
+    container_name: kirino-snowluma
+    restart: unless-stopped
+    shm_size: 1g
+    # NTQQ hook inside the container.
+    cap_add:
+      - SYS_PTRACE
+    security_opt:
+      - seccomp=unconfined
+    environment:
+      TZ: Asia/Shanghai
+      SNOWLUMA_UID: "1000"
+      SNOWLUMA_GID: "1000"
+      SNOWLUMA_WEBUI_HOST: "0.0.0.0"
+      SNOWLUMA_WEBUI_PORT: "5099"
+      SNOWLUMA_ONEBOT_HOST: "0.0.0.0"
+      SNOWLUMA_HOOK_AUTOLOAD: "1"
+      SNOWLUMA_SCREEN: "1280x800x24"
+      SNOWLUMA_QQ_FLAGS: "--disable-gpu --disable-software-rasterizer --disable-gpu-compositing"
+      VNC_PASSWD: "${SNOWLUMA_VNC_PASSWORD:?Set SNOWLUMA_VNC_PASSWORD in the private env file}"
+    ports:
+      - "127.0.0.1:15099:5099"  # SnowLuma WebUI
+      - "127.0.0.1:16081:6081"  # QQNT noVNC
+      - "127.0.0.1:16301:3001"  # OneBot v11 WebSocket server
+      - "127.0.0.1:16300:3000"  # OneBot v11 HTTP server
+    volumes:
+      - snowluma-data:/app/data
+      - snowluma-config:/app/.config
+      - snowluma-local:/app/.local/share
+
+volumes:
+  snowluma-data:
+  snowluma-config:
+  snowluma-local:

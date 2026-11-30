@@ -1,93 +1,109 @@
 #!/usr/bin/env bash
 # 桐乃面板 SSH 隧道一键启动、自动保活 & 真假在线探针脚本
-# 转发端口：127.0.0.1:16099 -> NapCat WebUI (6099) | 127.0.0.1:16190 -> Aurabot (16190)
+# 本地回环端口：SnowLuma WebUI 15099、QQNT noVNC 16081、Aurabot 16190
 
 set -euo pipefail
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
-SSH_CONF="$HOME/.ssh/your_bot_cloud.conf"
-PID_FILE="/tmp/kirino-tunnel-daemon.pid"
-SSH_PID_FILE="/tmp/kirino-tunnel-ssh.pid"
-LOG_FILE="/tmp/kirino-tunnel.log"
+SSH_CONF="${SSH_CONF:-$HOME/.ssh/your_bot_cloud.conf}"
+SSH_HOST="${SSH_HOST:-your-bot-cloud}"
+STATE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/kirino-blueprint"
+PID_FILE="$STATE_DIR/tunnel.pid"
+LOG_FILE="$STATE_DIR/tunnel.log"
 
 port_open() {
   nc -z 127.0.0.1 "$1" >/dev/null 2>&1
 }
 
+ports_open() {
+  port_open 15099 && port_open 16081 && port_open 16190
+}
+
 daemon_alive() {
-  [[ -f "$PID_FILE" ]] || return 1
+  [[ -r "$PID_FILE" ]] || return 1
   local pid
-  pid="$(cat "$PID_FILE" 2>/dev/null || true)"
-  [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
+  pid="$(cat "$PID_FILE")"
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] &&
+    ps -ww -p "$pid" -o command= | grep -q 'kirino-blueprint-tunnel'
 }
 
 stop_tunnel() {
-  if [[ -f "$PID_FILE" ]]; then
-    local dpid
-    dpid="$(cat "$PID_FILE" 2>/dev/null || true)"
-    [[ -n "$dpid" ]] && kill "$dpid" 2>/dev/null || true
-    rm -f "$PID_FILE"
+  if daemon_alive; then
+    kill "$(cat "$PID_FILE")" 2>/dev/null || true
   fi
-  if [[ -f "$SSH_PID_FILE" ]]; then
-    local spid
-    spid="$(cat "$SSH_PID_FILE" 2>/dev/null || true)"
-    [[ -n "$spid" ]] && kill "$spid" 2>/dev/null || true
-    rm -f "$SSH_PID_FILE"
-  fi
-  pkill -f "127\.0\.0\.1:16099:127\.0\.0\.1:6099" 2>/dev/null || true
+  rm -f "$PID_FILE"
 }
 
 start_daemon() {
-  stop_tunnel
+  if [[ ! -r "$SSH_CONF" ]]; then
+    echo "无法读取 SSH 配置 $SSH_CONF，请设置 SSH_CONF 和 SSH_HOST。" >&2
+    return 1
+  fi
+  (umask 077; mkdir -p "$STATE_DIR")
   nohup bash -c '
-    trap "if [[ -f \"'"$SSH_PID_FILE"'\" ]]; then kill \$(cat \"'"$SSH_PID_FILE"'\") 2>/dev/null || true; fi; rm -f \"'"$PID_FILE"'\" \"'"$SSH_PID_FILE"'\"; exit 0" TERM INT
+    spid=""
+    cleanup() {
+      if [[ -n "$spid" ]]; then
+        kill "$spid" 2>/dev/null || true
+        wait "$spid" 2>/dev/null || true
+      fi
+      exit 0
+    }
+    trap cleanup TERM INT
     while true; do
-      echo "[$(date "+%H:%M:%S")] 启动 SSH 隧道..." >> "'"$LOG_FILE"'"
-      ssh -F "'"$SSH_CONF"'" \
+      echo "[$(date "+%H:%M:%S")] 启动 SSH 隧道..."
+      ssh -F "$1" \
         -o ControlMaster=no \
+        -o BatchMode=yes \
         -o ExitOnForwardFailure=yes \
         -o ServerAliveInterval=20 \
         -o ServerAliveCountMax=3 \
         -o ConnectTimeout=8 \
         -N \
-        -L 127.0.0.1:16099:127.0.0.1:6099 \
+        -L 127.0.0.1:15099:127.0.0.1:15099 \
+        -L 127.0.0.1:16081:127.0.0.1:16081 \
         -L 127.0.0.1:16190:127.0.0.1:16190 \
-        <YOUR_SSH_HOST_ALIAS> >> "'"$LOG_FILE"'" 2>&1 &
+        -- "$2" &
       spid=$!
-      echo "$spid" > "'"$SSH_PID_FILE"'"
       wait "$spid" || true
-      echo "[$(date "+%H:%M:%S")] 隧道断开，5秒后自动重连..." >> "'"$LOG_FILE"'"
+      spid=""
+      echo "[$(date "+%H:%M:%S")] 隧道断开，5 秒后自动重连..."
       sleep 5
     done
-  ' >/dev/null 2>&1 &
+  ' kirino-blueprint-tunnel "$SSH_CONF" "$SSH_HOST" < /dev/null >> "$LOG_FILE" 2>&1 &
   echo $! > "$PID_FILE"
 }
 
 ensure_tunnel() {
-  if ! (port_open 16099 && port_open 16190 && daemon_alive); then
+  if ! daemon_alive; then
     start_daemon
   fi
   for _ in $(seq 1 20); do
-    if port_open 16099 && port_open 16190; then
+    if ports_open && daemon_alive; then
       echo "TUNNEL_OK"
       return 0
     fi
     sleep 0.5
   done
   echo "TUNNEL_FAIL"
+  echo "SSH 隧道日志：$LOG_FILE" >&2
   return 1
 }
 
 # 真假在线检测：绕过网页缓存，直连云端 OneBot 实测 get_stranger_info(no_cache:true) + get_friend_list
 true_online_probe() {
-  ssh -F "$SSH_CONF" -o ControlMaster=no -o ConnectTimeout=8 <YOUR_SSH_HOST_ALIAS> '
+  ssh -F "$SSH_CONF" -o ControlMaster=no -o BatchMode=yes -o ConnectTimeout=8 -- "$SSH_HOST" '
 node --input-type=module - <<'\''JS'\''
 import { readFileSync } from "node:fs";
-const cfg = JSON.parse(readFileSync("/home/ubuntu/.dsh/plugins-data/aurabot/config.json", "utf8"));
-const wsUrl = (cfg.snowluma && cfg.snowluma.wsUrl) || "ws://127.0.0.1:16301";
-const token = (cfg.snowluma && cfg.snowluma.wsToken) || "";
-const ownerQQ = Number(cfg.ownerQQ || <YOUR_OWNER_QQ>);
-const url = token ? `${wsUrl}?access_token=${encodeURIComponent(token)}` : wsUrl;
+import { homedir } from "node:os";
+import { join } from "node:path";
+const base = join(process.env.DSH_HOME || join(homedir(), ".dsh"), "plugins-data/aurabot");
+const cfg = JSON.parse(readFileSync(join(base, "config.json"), "utf8"));
+const url = new URL(cfg.snowluma?.wsUrl || "ws://127.0.0.1:16301");
+const token = cfg.snowluma?.wsToken;
+const ownerQQ = Number(cfg.ownerQQ);
+if (!Number.isSafeInteger(ownerQQ) || ownerQQ <= 0) throw new Error("Set ownerQQ in Aurabot config.json");
+if (token) url.searchParams.set("access_token", token);
 
 const t0 = Date.now();
 const res = { wsOk: false, online: false, friends: -1, upstreamOk: false, latencyMs: 0, lastMsgAgeMin: -1, err: "" };
@@ -95,7 +111,7 @@ const res = { wsOk: false, online: false, friends: -1, upstreamOk: false, latenc
 // Also check latest chatlog timestamp age
 try {
   const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
-  const f = `/home/ubuntu/.dsh/plugins-data/aurabot/chatlog/${today}.jsonl`;
+  const f = join(base, "chatlog", today + ".jsonl");
   const lines = readFileSync(f, "utf8").trim().split("\n").filter(Boolean);
   if (lines.length) {
     const last = JSON.parse(lines[lines.length - 1]);
@@ -104,7 +120,7 @@ try {
 } catch {}
 
 let ws;
-try { ws = new WebSocket(url); } catch (e) { res.err = e.message; console.log(JSON.stringify(res)); process.exit(0); }
+try { ws = new WebSocket(url); } catch (e) { res.err = "ws_config_invalid"; console.log(JSON.stringify(res)); process.exit(0); }
 
 let got = 0;
 const finish = () => {
@@ -128,7 +144,7 @@ ws.onmessage = (ev) => {
       res.online = Boolean(d.data && d.data.online);
       got++;
     } else if (d.echo === "fl") {
-      res.friends = Array.isArray(d.data) ? d.data.length : 0;
+      res.friends = d.status === "ok" && Array.isArray(d.data) ? d.data.length : -1;
       got++;
     } else if (d.echo === "up") {
       res.upstreamOk = d.status === "ok" && Boolean(d.data && (d.data.nickname || d.data.user_id));
@@ -144,7 +160,7 @@ JS
 
 check_status() {
   local tunnel_st="未连接"
-  if port_open 16099 && port_open 16190; then
+  if ports_open && daemon_alive; then
     tunnel_st="已连通（自动保活中）"
   fi
   local aura_st="未响应"
@@ -173,11 +189,11 @@ err = p.get("err", "")
 if not ws_ok:
     verdict = "🔴 QQ 离线 / 待扫码（OneBot 未连上）"
     code = "OFFLINE"
-elif upstream_ok and friends > 0:
+elif upstream_ok and friends >= 0:
     verdict = f"🟢 QQ 真在线（腾讯上游实测连通 {lat}ms，好友 {friends}）"
     code = "TRUE_ONLINE"
-elif online and (not upstream_ok or friends == 0):
-    verdict = f"🟠 检测到假掉线！（网页显示在线，但腾讯上游超时/好友={friends}）"
+elif online:
+    verdict = f"🟠 检测到假掉线！（网页显示在线，但腾讯上游超时/好友列表探测失败）"
     code = "FAKE_ONLINE"
 else:
     verdict = f"🔴 QQ 已掉线（{err or '待重新扫码'}）"
@@ -192,18 +208,18 @@ print(f"最近消息：{age_str}")
 PY
 }
 
-restart_napcat() {
-  ssh -F "$SSH_CONF" -o ControlMaster=no -o ConnectTimeout=10 <YOUR_SSH_HOST_ALIAS> "docker restart kirino-napcat" >/dev/null 2>&1
+restart_snowluma() {
+  ssh -F "$SSH_CONF" -o ControlMaster=no -o BatchMode=yes -o ConnectTimeout=10 -- "$SSH_HOST" "docker restart kirino-snowluma" >/dev/null
   sleep 8
   ensure_tunnel >/dev/null
-  echo "NAPCAT_RESTARTED"
+  echo "SNOWLUMA_RESTARTED"
 }
 
 case "${1:-ensure}" in
   ensure) ensure_tunnel ;;
   status) check_status ;;
-  status-clean) check_status | grep -v '^STATUS_CODE=' || true ;;
-  restart-napcat) restart_napcat ;;
+  status-clean) check_status | sed '/^STATUS_CODE=/d' ;;
+  restart-snowluma) restart_snowluma ;;
   stop) stop_tunnel; echo "TUNNEL_STOPPED" ;;
-  *) echo "Usage: $0 {ensure|status|status-clean|restart-napcat|stop}" >&2; exit 2 ;;
+  *) echo "Usage: $0 {ensure|status|status-clean|restart-snowluma|stop}" >&2; exit 2 ;;
 esac

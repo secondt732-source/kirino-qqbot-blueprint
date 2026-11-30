@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 // Kirino Cloud 24/7 Fake-Online Watchdog (Safe Monitor Edition - runs every 15m via systemd timer)
-// - If NapCat container crashed/stopped: automatically starts it.
-// - If NapCat is waiting for QR login: NEVER restarts (preserves QR code) and records NEEDS_QR_LOGIN.
+// - Starts a stopped SnowLuma container.
+// - Preserves the QR code if OneBot is unavailable and records NEEDS_QR_LOGIN.
 // - If WS is up: runs real NTQQ probe (get_stranger_info no_cache:true) to detect zombie fake-online sessions
 //   and records status cleanly in /tmp/kirino-watchdog-state.json + journalctl without recklessly wiping login sessions!
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
-const CFG_PATH = "/home/ubuntu/.dsh/plugins-data/aurabot/config.json";
+const CONTAINER = "kirino-snowluma";
+const CFG_PATH = join(process.env.DSH_HOME || join(homedir(), ".dsh"), "plugins-data/aurabot/config.json");
 const STATE_PATH = "/tmp/kirino-watchdog-state.json";
 
 function log(msg) {
@@ -21,22 +24,26 @@ function saveState(st) {
 
 async function probeWs() {
   const cfg = JSON.parse(readFileSync(CFG_PATH, "utf8"));
-  const wsUrl = cfg?.snowluma?.wsUrl || "ws://127.0.0.1:16301";
+  const wsUrl = new URL(cfg?.snowluma?.wsUrl || "ws://127.0.0.1:16301");
   const token = cfg?.snowluma?.wsToken || "";
   const ownerQQ = Number(cfg?.ownerQQ || 0);
-  const fullUrl = token ? `${wsUrl}?access_token=${encodeURIComponent(token)}` : wsUrl;
+  if (!Number.isSafeInteger(ownerQQ) || ownerQQ <= 0) throw new Error("Set ownerQQ in Aurabot config.json");
+  if (token) wsUrl.searchParams.set("access_token", token);
 
   return await new Promise((resolve) => {
+    const ws = new WebSocket(wsUrl);
     let settled = false;
+    let wsOk = false;
     const finish = (r) => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       try { ws.close(); } catch {}
       resolve(r);
     };
-    const timer = setTimeout(() => finish({ wsOk: false, upstreamOk: false, reason: "ws timeout (8s)" }), 8000);
-    const ws = new WebSocket(fullUrl);
+    const timer = setTimeout(() => finish({ wsOk, upstreamOk: false, reason: "OneBot probe timeout (8s)" }), 8000);
     ws.addEventListener("open", () => {
+      wsOk = true;
       ws.send(JSON.stringify({
         action: "get_stranger_info",
         params: { user_id: ownerQQ, no_cache: true },
@@ -47,27 +54,25 @@ async function probeWs() {
       try {
         const d = JSON.parse(String(ev.data || ""));
         if (d.echo === "wd_probe_1") {
-          clearTimeout(timer);
           if (d.status === "ok" && d.retcode === 0 && d.data?.user_id) {
             finish({ wsOk: true, upstreamOk: true, reason: "ok" });
           } else {
-            finish({ wsOk: true, upstreamOk: false, reason: `retcode=${d.retcode} ${d.msg || d.wording || ""}` });
+            finish({ wsOk: true, upstreamOk: false, reason: `retcode=${d.retcode}` });
           }
         }
       } catch {}
     });
     ws.addEventListener("error", () => {
-      clearTimeout(timer);
-      finish({ wsOk: false, upstreamOk: false, reason: "ws not listening (likely waiting for QR login)" });
+      finish({ wsOk, upstreamOk: false, reason: "OneBot WebSocket error" });
     });
   });
 }
 
 async function main() {
-  const running = execFileSync("docker", ["inspect", "-f", "{{.State.Running}}", "kirino-napcat"], { encoding: "utf8" }).trim();
+  const running = execFileSync("docker", ["inspect", "-f", "{{.State.Running}}", CONTAINER], { encoding: "utf8" }).trim();
   if (running !== "true") {
-    log("NapCat container stopped -> starting kirino-napcat");
-    execFileSync("docker", ["start", "kirino-napcat"], { stdio: "inherit" });
+    log(`SnowLuma container stopped -> starting ${CONTAINER}`);
+    execFileSync("docker", ["start", CONTAINER], { stdio: "inherit" });
     saveState({ status: "CONTAINER_STARTED", at: Date.now() });
     return;
   }

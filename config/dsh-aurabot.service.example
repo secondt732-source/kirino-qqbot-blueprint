@@ -12,7 +12,7 @@ WorkingDirectory=/home/ubuntu/aurabot-work
 Environment=DSH_HOME=/home/ubuntu/.dsh
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 Environment=NODE_ENV=production
-ExecStart=/usr/local/bin/dsh web --port 16190 --no-open
+ExecStart=/usr/local/bin/dsh web --host 127.0.0.1 --port 16190 --no-open
 Restart=always
 RestartSec=5
 StandardOutput=append:/var/log/dsh-aurabot.log

@@ -24,8 +24,8 @@
 
 ```mermaid
 flowchart TD
-    QQ["QQ 群聊 / 私聊用户"] <-->|"NTQQ 协议"| NapCat["协议端: NapCat (Docker)<br/>OneBot v11 WS (127.0.0.1)"]
-    NapCat <-->|"WebSocket 事件流"| Core["调度内核: Aurabot (Node.js)<br/>Hooks: message / group:decide / prompt / reply:items / tool"]
+    QQ["QQ 群聊 / 私聊用户"] <-->|"NTQQ 协议"| SnowLuma["协议端 SnowLuma + Linux QQNT（Docker）<br/>OneBot v11 WS (127.0.0.1:16301)"]
+    Core["调度内核 Aurabot (Node.js)<br/>Hooks: message / group:decide / prompt / reply:items / tool"] -->|"正向 WebSocket 客户端"| SnowLuma
 
     subgraph LLM["模型分级路由层 (云端 API)"]
         MainLLM["主对话大脑<br/>强推理 + 视觉多模态模型"]
@@ -204,14 +204,14 @@ aurabot-data/
 5. **插件热加载快照路径隔离**
    - 若宿主框架以临时快照路径加载扩展模块，模块间避免写相对跨目录导入（如 `../other-mod/helper.mjs`），静态脚本与索引文件优先通过宿主注入的 `api.dir` 定位，保持各独立模块自包含。
 6. **零公网裸奔的安全基线**
-   - NapCat WebUI、OneBot WebSocket、Bot 管理面板**全部仅绑定 `127.0.0.1`**，管理员运维统一走本地 `SSH -L` 端口转发；配置文件密钥与凭据设置 `0600` 权限，严禁放进 Git 仓库。
+   - SnowLuma WebUI、QQNT noVNC、OneBot WebSocket/HTTP 和 Aurabot 面板的宿主机端口均绑定 `127.0.0.1`。管理面板通过 `SSH -L` 访问。含凭据的配置文件保存在私有目录，权限设为 `0600`。
 
 ---
 
 ## 6. 开源灵感与参考致谢
 
 本架构的多个子模块设计借鉴了以下优秀开源社区项目的核心理念（均已按轻量化单机架构独立重构）：
-- **框架与协议**：`NapCatQQ`、`Aurabot`
+- **框架与协议**：`SnowLuma`、`Aurabot`、`NapCatQQ`（早期部署）
 - **拟人化与群聊自学习**：`Mai-with-u/MaiBot`、`SillyTavern`、`Vegra85/astrbot_plugin_fatfish_alive`
 - **记忆与多模态**：`mem0ai/mem0`、`getzep/graphiti`、`FunAudioLLM/SenseVoice`、`FunAudioLLM/CosyVoice`、`DTXingFeng/tingfeng`
 - **社群解析与互动**：`MeetWq/meme-generator`、`nonebot-plugin-emojimix`、`nonebot-plugin-bilichat`、`nonebot-plugin-resolver`、`SXP-Simon/astrbot_plugin_qq_group_daily_analysis`、`he0119/nonebot-plugin-wordcloud`、`OpenMiQ/makeitaquote`、`nonebot_plugin_quote`
