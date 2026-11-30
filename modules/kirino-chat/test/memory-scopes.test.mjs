@@ -299,3 +299,14 @@ test("future appointments have independent quotas and frozen scopes are purged a
   assert.deepEqual(f.memory.scopedState().items.map((row) => row.id), ["b"]);
   assert.equal(store.entries(AS), null);
 });
+
+test("the loopback scope status endpoint counts populated SQLite scopes", (t) => {
+  const f = fixture(t, [fact("one", A, "甲群事实"), fact("two", A, "甲群第二条事实"), fact("three", B, "乙群事实")]);
+  const { pack } = register(t, f);
+  const use = f.api.use;
+  f.api.use = (id) => id === "kirino-chat" ? { memoryScopes: pack.status } : use(id);
+  const state = f.routes.get("/memory/scopes")({ socket: { remoteAddress: "127.0.0.1" } });
+  assert.equal(state.ok, true);
+  assert.deepEqual(state.counts, { member: 3 });
+  assert.deepEqual(state.perScope, { [AS]: 2, [BS]: 1 });
+});

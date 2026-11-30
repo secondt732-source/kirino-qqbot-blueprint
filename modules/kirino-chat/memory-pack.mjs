@@ -276,6 +276,7 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     const { ownerQQ } = api.config();
     const rows = memory?.scopedState?.().items || [];
     const counts = {};
+    const perScope = {};
     for (const row of rows) {
       const meta = memoryMetadata(row, ownerQQ);
       if (activeFact(row, meta, now())) {
