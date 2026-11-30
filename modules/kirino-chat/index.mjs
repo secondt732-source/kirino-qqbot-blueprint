@@ -150,7 +150,7 @@ export default {
     add("social-radar", "social-radar", "registerSocialRadar");
     add("emoji-react", "emoji-react", "registerEmojiReact");
     add("gif-grid", "gif-grid", "registerGifGrid");
-    add("kirino-expressions", "kirino-expressions", "registerKirinoExpressions", rel?.getAxes);
+    add("kirino-expressions", "kirino-expressions", "registerKirinoExpressions", rel?.replyContext);
     add("voice-stt", "voice-stt", "registerVoiceStt");
     add("bili-parser", "bili-parser", "registerBiliParser");
     add("active-poke", "active-poke", "registerActivePoke");

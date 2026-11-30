@@ -70,7 +70,8 @@ function discoverFacts(rows, scopes, ownerQQ, now, store) {
     if (!scopes.has(meta.scope) || !activeFact(row, meta, now) || store.control(meta.scope).frozenAt ||
         Number(row.saidAt || row.at) <= (store.control(meta.scope).forgottenAt || 0) || store.blockedText(meta.scope, row.text)) continue;
     if (scopeType(meta.scope) === "global") continue;
-    if (["taboo", "promise"].includes(meta.kind) && meta.source !== "self-stated") continue;
+    const characterBoundary = meta.kind === "taboo" && row.source === "kirino" && meta.origin === "kirino-boundary";
+    if (["taboo", "promise"].includes(meta.kind) && meta.source !== "self-stated" && !characterBoundary) continue;
     if (scopeType(meta.scope) === "owner" && row.about && String(row.about) !== String(ownerQQ)) continue;
     const text = safeMemoryText(row.text, ["taboo", "promise"].includes(meta.kind) ? PRIORITY_VALUE_LIMIT : 64);
     if (!text) continue;

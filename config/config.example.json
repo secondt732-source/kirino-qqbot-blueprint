@@ -597,7 +597,8 @@
     "kirino-chat": {
       "pythonBin": "",
       "gatewayContainer": "kirino-snowluma",
-      "onebotStandardOnly": false
+      "onebotStandardOnly": false,
+      "textKaomojiChance": 0.14
     },
     "group-daily": {
       "pythonBin": ""

@@ -49,7 +49,7 @@ async function getDiskUsage() {
 }
 
 export function registerHealthCmd(api) {
-  async function buildDashboardText() {
+  async function buildDashboardText(showPrivate = true) {
     const ownerQQ = Number(api.config().ownerQQ || 0);
     const t0 = Date.now();
     let ntqqLine = `WS=${api.core?.onebot?.state || "?"}`;
@@ -93,7 +93,7 @@ export function registerHealthCmd(api) {
     } catch {}
 
     const chiba = weather?.chiba ? `${weather.chiba.temp}°C ${weather.chiba.desc}` : "未拉取";
-    const cs = circ?.currentScene;
+    const cs = showPrivate ? circ?.currentScene : null;
     const scene = cs ? (typeof cs === "string" ? cs : `${cs.place || ""}·${cs.activity || ""}`).slice(0, 26) : "—";
     const leakPct = deai ? `${deai.leakRatePercent}%` : "—";
     const privVoice = circ?.privateVoiceEasterEgg ? `${circ.privateVoiceEasterEgg.usedToday}/${circ.privateVoiceEasterEgg.maxPerDay}` : "—";
@@ -119,7 +119,7 @@ export function registerHealthCmd(api) {
     const hitGroup = msg.kind === "group" && /^[/／](?:状态|体检)$/.test(text);
     if (!hitPrivate && !hitGroup) return false;
 
-    const report = await buildDashboardText();
+    const report = await buildDashboardText(hitPrivate);
     await api.reply(msg, report);
     api.log.info(`[health-cmd] 已向哥哥发送实时运行体检`);
     return true;

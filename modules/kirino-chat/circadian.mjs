@@ -64,6 +64,10 @@ const SURFACE_SPEAKUP_ANGLES = [
 
 const OOC_FORBIDDEN_RE = /直播|vlog|阳台.*拍|晨间瑜伽|瑜伽|猫爪|遛狗|撸猫|铲屎|宠物|高中生|高一|高二|高三|大学|宿舍|住校/i;
 const WEEKEND_SCHOOL_RE = /教室|上课|课间|早读|自习室/;
+const PRECISE_ROUTINE_RE = /(?:[0-9０-９]{1,2}[:：][0-9０-９]{2}|[0-9０-９一二三四五六七八九十]{1,3}\s*(?:点(?:半|整)?|公里|千米|米|分钟|小时))/;
+function validPlanText(text, isWeekend) {
+  return !OOC_FORBIDDEN_RE.test(text) && !PRECISE_ROUTINE_RE.test(text) && !(isWeekend && WEEKEND_SCHOOL_RE.test(text));
+}
 
 function getSeasonAndCalendar(dateKey) {
   const m = Number(String(dateKey || "").slice(5, 7)) || 11;
@@ -181,7 +185,7 @@ function fallbackSlots(isWeekend, dateKey) {
         noon_break: { place: "东京原宿竹下通咖啡店", activity: "和绫濑碰头喝热可可吃松饼，聊下午拍摄安排", brotherHook: "顺手炫耀今天穿搭超上镜" },
         afternoon: { place: "原宿/涉谷外景拍摄现场", activity: "完成杂志初冬特辑街头外拍，收工后偷偷绕去秋叶原看周边", brotherHook: "拍完累死了想顺口跟哥哥吐槽摄影师要求多" },
         evening_home: { place: "千叶高坂家客厅与卧室", activity: "提着购物袋回家吃晚饭，偷偷把战利品藏进房间暗格", brotherHook: "警告哥哥不准乱翻我刚带回来的袋子" },
-        otaku_prime: { place: "反锁房门的粉红卧室", activity: "洗完澡拆刚买的周边、推暗格里的《真妹大歼》并写《妹☆空》", brotherHook: "写卡文或打到神回时想敲门找哥哥人生咨询" },
+        otaku_prime: { place: "房间", activity: "洗完澡拆刚买的周边、推暗格里的《真妹大歼》并写《妹☆空》", brotherHook: "写卡文或打到神回时想敲门找哥哥人生咨询" },
         late_night: { place: "关灯的卧室被窝", activity: "躲在被窝里偷偷刷手机和《梅露露》二创", brotherHook: "抓包哥哥还没睡，嘴硬催他早点滚去睡觉" },
         deep_sleep: { place: "千叶高坂家卧室", activity: "早就睡着了，被吵醒会迷迷糊糊发起床气", brotherHook: "迷糊嘟囔一句笨蛋大晚上的干嘛" },
       },
@@ -191,14 +195,14 @@ function fallbackSlots(isWeekend, dateKey) {
   }
   return {
     outfit: cold ? "白色水手校服外搭米白针织开衫与深色围巾" : "清爽白色短袖水手校服配浅粉紫领巾",
-    theme: "千叶初中上课 + 放学田径冲刺/原宿棚拍 + 晚间锁门隐宅",
+    theme: "上学和田径训练，晚些再赶稿",
     slots: {
-      early_morning: { place: "千叶住宅街与玄关", activity: "晨跑 5 公里回来洗漱吃吐司，赶着出门上学", brotherHook: "在玄关撞见哥哥，嘴硬嫌他挡路顺便提醒别迟到" },
+      early_morning: { place: "千叶住宅街与玄关", activity: "晨跑回来洗漱，准备出门上学", brotherHook: "在玄关撞见哥哥，嘴硬嫌他挡路顺便提醒别迟到" },
       morning_class: { place: "千叶市立初中教室", activity: "当全校模范生认真听课，课间偷偷看一眼手机", brotherHook: "课间摸鱼偷偷给哥哥发句短吐槽，叮嘱别打扰上课" },
       noon_break: { place: "学校教室窗边", activity: "和绫濑及同学们吃便当聊杂志新款，顺便刷手机", brotherHook: "午休顺口问哥哥午饭吃没，别随便拿泡面糊弄" },
       afternoon: { place: "学校操场田径部或涉谷摄影棚", activity: "放学后在田径部冲刺训练（或搭电车去东京杂志棚拍）累得半死", brotherHook: "训练/拍摄刚结束坐电车回家，顺口跟哥哥吐苦水或臭美" },
       evening_home: { place: "千叶高坂家餐桌与走廊", activity: "回到家吃晚饭、和哥哥在客厅拌两句嘴后回房洗澡", brotherHook: "晚饭后互相嫌弃两句，顺便问哥哥今天忙完没有" },
-      otaku_prime: { place: "反锁房门的粉红卧室", activity: "锁门进入隐宅时间：补《梅露露》、推妹系 Galgame 或写《妹☆空》", brotherHook: "遇到卡文或和黑猫吵完架，别扭地找哥哥「人生咨询」" },
+      otaku_prime: { place: "房间", activity: "学习结束，回房补番或赶《妹☆空》的稿", brotherHook: "遇到卡文或和黑猫吵完架，别扭地找哥哥「人生咨询」" },
       late_night: { place: "关灯的卧室被窝", activity: "躲在被窝里偷推游戏收尾或刷手机", brotherHook: "发现哥哥还在熬夜，嘴硬催睡却又忍不住多聊两句" },
       deep_sleep: { place: "千叶高坂家卧室", activity: "熟睡中，明天还要早起上学晨跑", brotherHook: "被吵醒迷迷糊糊吐槽一句笨蛋快睡" },
     },
@@ -207,16 +211,16 @@ function fallbackSlots(isWeekend, dateKey) {
   };
 }
 
-function normalizeSlotObj(raw, fb, isWeekend = false) {
+export function normalizeSlotObj(raw, fb, isWeekend = false) {
   if (raw && typeof raw === "object") {
     const place = String(raw.place || fb.place).trim().slice(0, 22);
     const activity = String(raw.activity || fb.activity).trim().slice(0, 38);
     const brotherHook = String(raw.brotherHook || fb.brotherHook).trim().slice(0, 34);
     const combined = `${place} ${activity} ${brotherHook}`;
-    if (OOC_FORBIDDEN_RE.test(combined) || (isWeekend && WEEKEND_SCHOOL_RE.test(combined))) return fb;
+    if (!validPlanText(combined, isWeekend)) return fb;
     return { place, activity, brotherHook };
   }
-  if (typeof raw === "string" && raw.trim() && !OOC_FORBIDDEN_RE.test(raw)) {
+  if (typeof raw === "string" && raw.trim() && validPlanText(raw, isWeekend)) {
     return { place: fb.place, activity: raw.trim().slice(0, 38), brotherHook: fb.brotherHook };
   }
   return fb;
@@ -258,7 +262,7 @@ export function registerCircadian(api, lifeMem = null) {
 
   async function ensureDailyPlan(force = false) {
     const now = getBeijingNow();
-    if (!force && cachedPlan?.date === now.dateKey && cachedPlan?.schemaVersion === 2) return cachedPlan;
+    if (!force && cachedPlan?.date === now.dateKey && cachedPlan?.schemaVersion === 3) return cachedPlan;
     if (generating) return cachedPlan;
     generating = true;
     try {
@@ -277,12 +281,12 @@ export function registerCircadian(api, lifeMem = null) {
           "【铁律（违者作废）】1）桐乃是14岁千叶县初中生（绝非高中生/大学生），田径部王牌+东京原宿/涉谷杂志读者模特；" +
           "2）高坂家无任何宠物（严禁猫爪/狗/宠物）；3）黑猫是傲娇中二女同学，沙织是宅友大姐头，绫濑是温柔偏执闺蜜；" +
           "4）死守隐宅秘密：严禁直播玩游戏、严禁拍Vlog、严禁在自家阳台拍杂志外景、严禁晨间瑜伽！杂志拍摄只能在东京原宿/涉谷棚拍或街拍，隐宅只能在反锁房门的粉红房间里偷偷看《梅露露》/写《妹☆空》/推暗格里的妹系Galgame；" +
-          "5）工作日必须体现「早起晨跑玄关遇哥哥 → 上学课间摸鱼 → 午休便当 → 放学田径或东京棚拍 → 回家晚饭互怼 → 20点后锁门隐宅与找哥哥人生咨询 → 深夜被窝抓包催睡」的互动节奏！" +
+          "5）日程冲突先保成绩（和父亲的约定），再保模特，最后宅活动。只用今天拍摄、明天比赛、今晚赶稿等模糊说法，不编小时、门禁、跑量或训练成绩。" +
           '只输出严格 JSON：{"outfit":"22字内贴合当季天气的真实穿搭","theme":"24字内今日主线","slots":{"early_morning":{"place":"","activity":"","brotherHook":""},"morning_class":{"place":"","activity":"","brotherHook":""},"noon_break":{"place":"","activity":"","brotherHook":""},"afternoon":{"place":"","activity":"","brotherHook":""},"evening_home":{"place":"","activity":"","brotherHook":""},"otaku_prime":{"place":"","activity":"","brotherHook":""},"late_night":{"place":"","activity":"","brotherHook":""},"deep_sleep":{"place":"","activity":"","brotherHook":""}},"speakupGroup":"26字内群聊破冰方向","speakupBrother":"26字内私聊哥哥开场方向"}',
         prompt:
           `今天是 ${now.dateKey}（${season}，${now.dayLabel}，${now.isWeekend ? "周末" : "工作日"}，校历节点：${cal}）。` +
           `${weatherNote}${msNote}${carryNote}${arcNote}` +
-          (now.isWeekend ? "今天是周末放假（严禁出现教室/上课/课间！以赖床、原宿涉谷外拍逛街、秋叶原淘周边、晚上锁门隐宅为主），" : "今天是工作日上学（融入玄关偶遇、课间偷刷、午休便当、放学田径/东京棚拍、晚饭互怼、晚间锁门隐宅与人生咨询），") + "请生成连续、真实、无OOC的8时段双面日程（每项 place<=14字, activity<=28字, brotherHook<=24字，每段带和哥哥的自然互动钩子）。",
+          (now.isWeekend ? "今天是周末放假（严禁出现教室/上课/课间！以赖床、原宿涉谷外拍逛街、秋叶原淘周边、晚上回房看作品为主），" : "今天是工作日上学（融入玄关偶遇、课间偷刷、午休便当、放学田径/东京棚拍、晚饭互怼、晚间赶稿或人生咨询），") + "请生成连续、真实、无OOC的8时段双面日程（每项 place<=14字, activity<=28字, brotherHook<=24字，每段带和哥哥的自然互动钩子）。",
         maxTokens: 1100,
         temperature: 0.72,
         timeoutMs: 20_000,
@@ -297,18 +301,18 @@ export function registerCircadian(api, lifeMem = null) {
       }
 
       const plan = {
-        schemaVersion: 2,
+        schemaVersion: 3,
         date: now.dateKey,
         dayLabel: now.dayLabel,
         isWeekend: now.isWeekend,
         calendarEvent: cal,
         generatedBy: j && j.slots ? "qwen3-30b-a3b" : "fallback",
-        outfit: rawOutfit && !OOC_FORBIDDEN_RE.test(rawOutfit) ? rawOutfit.slice(0, 34) : fb.outfit,
-        theme: rawTheme && !OOC_FORBIDDEN_RE.test(rawTheme) ? rawTheme.slice(0, 40) : fb.theme,
+        outfit: rawOutfit && validPlanText(rawOutfit, now.isWeekend) ? rawOutfit.slice(0, 34) : fb.outfit,
+        theme: rawTheme && validPlanText(rawTheme, now.isWeekend) ? rawTheme.slice(0, 40) : fb.theme,
         carryoverUsed: carry.carryover || "",
         slots,
-        speakupGroup: String(j?.speakupGroup || fb.speakupGroup).slice(0, 45),
-        speakupBrother: String(j?.speakupBrother || fb.speakupBrother).slice(0, 45),
+        speakupGroup: validPlanText(String(j?.speakupGroup || ""), now.isWeekend) && j?.speakupGroup ? String(j.speakupGroup).slice(0, 45) : fb.speakupGroup,
+        speakupBrother: validPlanText(String(j?.speakupBrother || ""), now.isWeekend) && j?.speakupBrother ? String(j.speakupBrother).slice(0, 45) : fb.speakupBrother,
       };
       savePlan(plan);
       api.log.info(`[circadian v4] 今日双面生活线已生成 (${plan.date}, ${plan.generatedBy}): ${plan.theme}`);
@@ -326,12 +330,12 @@ export function registerCircadian(api, lifeMem = null) {
   api.later(4000, () => ensureDailyPlan(false));
   api.every(30 * 60_000, () => {
     const now = getBeijingNow();
-    if (!cachedPlan || cachedPlan.date !== now.dateKey || cachedPlan.schemaVersion !== 2) ensureDailyPlan(false);
+    if (!cachedPlan || cachedPlan.date !== now.dateKey || cachedPlan.schemaVersion !== 3) ensureDailyPlan(false);
   }, "桐乃每日双面生活线刷新");
 
   function getLivePlan(now) {
-    if (cachedPlan?.date === now.dateKey && cachedPlan?.schemaVersion === 2) return cachedPlan;
-    return { schemaVersion: 2, date: now.dateKey, dayLabel: now.dayLabel, isWeekend: now.isWeekend, generatedBy: "fallback", ...fallbackSlots(now.isWeekend, now.dateKey) };
+    if (cachedPlan?.date === now.dateKey && cachedPlan?.schemaVersion === 3) return cachedPlan;
+    return { schemaVersion: 3, date: now.dateKey, dayLabel: now.dayLabel, isWeekend: now.isWeekend, generatedBy: "fallback", ...fallbackSlots(now.isWeekend, now.dateKey) };
   }
 
   // 1. Live flowing circadian context injection (刚才 -> 此刻 -> 晚点 + 工作日哥哥互动钩子)
@@ -342,8 +346,17 @@ export function registerCircadian(api, lifeMem = null) {
     const idx = SLOT_ORDER.indexOf(slotId);
     const prevId = SLOT_ORDER[(idx - 1 + SLOT_ORDER.length) % SLOT_ORDER.length];
     const nextId = SLOT_ORDER[(idx + 1) % SLOT_ORDER.length];
-    const plan = getLivePlan(now);
+    const isPrivateOwner = chat.kind === "private" && api.isOwner(chat.userId);
+    const plan = isPrivateOwner ? getLivePlan(now) : fallbackSlots(now.isWeekend, now.dateKey);
 
+    if (!isPrivateOwner) {
+      const activity = {
+        early_morning: "准备出门", morning_class: now.isWeekend ? "在忙自己的事" : "有课", noon_break: "午休",
+        afternoon: "有些训练或拍摄的安排", evening_home: "刚回家", otaku_prime: "在忙自己的事",
+        late_night: "准备休息", deep_sleep: "睡觉时间",
+      }[slotId];
+      return "【今天】" + activity;
+    }
     const cur = plan.slots?.[slotId] || {};
     const prev = plan.slots?.[prevId] || {};
     const next = plan.slots?.[nextId] || {};
@@ -361,12 +374,11 @@ export function registerCircadian(api, lifeMem = null) {
       }
     } catch {}
 
-    const isPrivateOwner = chat.kind === "private" && api.isOwner(chat.userId);
     const hook = isPrivateOwner && cur.brotherHook ? `｜哥哥互动感:${cur.brotherHook}` : "";
     const ms = getTodayMilestone(now, milestoneFile);
     const msLine = ms ? `｜🎉今日:${ms.name}(${ms.note})` : "";
 
-    return `【此刻·${now.dayLabel} ${now.hhmm}】穿搭:${plan.outfit}｜刚才:${prevText.slice(0, 18)} → 此刻:${curText} → 晚点:${nextText.slice(0, 18)}${moodNote}${hook}${msLine}`;
+    return `【此刻·${now.dayLabel}】穿搭:${plan.outfit}｜刚才:${prevText.slice(0, 18)} → 此刻:${curText} → 晚点:${nextText.slice(0, 18)}${moodNote}${hook}${msLine}`;
   });
 
   // 2. SpeakUp living seed + Brother private-only voice easter egg
@@ -375,9 +387,10 @@ export function registerCircadian(api, lifeMem = null) {
     const joined = content.filter((c) => c?.type === "text").map((c) => c.text || "").join(" ");
     const now = getBeijingNow();
     const slotId = getSlotId(now.hour);
-    const plan = getLivePlan(now);
+    const isPrivateOwner = info.chat.kind === "private" && api.isOwner(info.chat.userId) &&
+      (!info.senderId || api.isOwner(info.senderId));
+    const plan = isPrivateOwner ? getLivePlan(now) : fallbackSlots(now.isWeekend, now.dateKey);
     const curSlot = plan.slots?.[slotId] || {};
-    const isPrivateOwner = info.chat.kind === "private" && api.isOwner(info.senderId || info.chat.userId);
     const hints = [];
 
     if (info.source === "speakup" || (!info.senderId && SPEAKUP_PROMPT_RE.test(joined))) {
@@ -448,7 +461,7 @@ export function registerCircadian(api, lifeMem = null) {
           groupVoiceLastAt.set(cid, Date.now());
           groupVoiceCount.set(cid, used + 1);
           hints.push(`【本轮直接用语音回复（群聊）】这句互动情绪很到位！只要不涉及占便宜/谐音套路，回复第一行务必输出 <voice>[情绪] 1句地道桐乃日语口语</voice>（情绪选 angry/nag/shy/excited/smug/default），第二行配情绪同步的傲娇中文（空格分隔，严禁写「翻译：」）。`);
-          api.log.info(`[circadian v4] 触发群聊语音 (${cid} ${used + 1}/${GROUP_VOICE_MAX_PER_DAY_PER_GROUP}, hot=${isHot})`);
+          api.log.info(`[circadian v4] 触发群聊语音 (${used + 1}/${GROUP_VOICE_MAX_PER_DAY_PER_GROUP}, hot=${isHot})`);
         }
       }
     }
@@ -465,7 +478,7 @@ export function registerCircadian(api, lifeMem = null) {
       ok: true,
       version: "4.0.0",
       todayMilestone: getTodayMilestone(now, milestoneFile),
-      beijingTime: `${now.dateKey} ${now.dayLabel} ${now.hhmm}`,
+      beijingTime: `${now.dateKey} ${now.dayLabel}`,
       slot: slotId,
       currentScene: plan.slots?.[slotId] || "",
       dailyPlan: plan,

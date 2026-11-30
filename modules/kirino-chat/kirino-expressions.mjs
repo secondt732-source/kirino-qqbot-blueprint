@@ -1,6 +1,6 @@
 // 高坂桐乃二次元颜文字情绪同步引擎（基于 GitHub kaomojikan/kaomoji-data 精选 315 条）
 // 1. 语音回复（<voice>[emo]</voice>）后的中文情绪意译，100% 同步配上对应情绪的日式二次元颜文字（自动替换系统 Emoji 💢😳 等）
-// 2. 高情绪纯文字回复按自然节奏（~38% + 25s 冷却）自动点缀匹配颜文字，不刷屏、不连续重复
+// 2. 纯文字的颜文字和网聊符号共用低概率、冷却及最少轮次间隔
 // 3. 停用自动附发图片表情包；保留 `/颜文字 [情绪]` 查看词库指令
 
 import { aurabotPath, gatewayExtensionsEnabled } from "./runtime.mjs";
@@ -65,7 +65,13 @@ function inferTextEmotion(text, axes = {}) {
   return '';
 }
 
-export function registerKirinoExpressions(api, getAxes) {
+const NET_SYMBOL_RE = /ｗ{3,}|\/{4,}|～{2,}/g;
+
+export function expressionChance(value) {
+  return typeof value === "number" && Number.isFinite(value) ? Math.min(0.15, Math.max(0, value)) : 0.14;
+}
+
+export function registerKirinoExpressions(api, replyContext) {
   api.rule?.(() => "【挑表情审美】只有画质清晰、好玩、贴合二次元/动漫/萌系/傲娇吐槽风格的表情包才用 qq_add_sticker 收进库；若图中是《俺妹》角色（桐乃/黑猫/绫濑/沙织/麻奈实/加奈子/京介/梅露露），命名必须标出角色名（如「桐乃炸毛」「黑猫冷笑」）并把角色名放进 tags；糊图、土味图、低俗图、广告截图、陌生真人照一律无视不收（哥哥明确让你收的除外）。");
   const bank = loadBank(api.dir || HERE);
   const recentByChat = new Map(); // chatId -> string[] (last 8 used)
@@ -358,6 +364,15 @@ export function registerKirinoExpressions(api, getAxes) {
 
   const repliesSinceKm = new Map(); // chatId -> plain replies since last kaomoji
   const KAOMOJI_STRIP_RE = new RegExp(`\\s*(?:${HAS_KAOMOJI_RE.source})\\s*`, "g");
+  const plain = (text) => String(text || '').replace(KAOMOJI_STRIP_RE, ' ').replace(NET_SYMBOL_RE, '').replace(/ +/g, ' ').trim();
+  function withoutDecorations(items) {
+    const plainItems = items.map((item) => {
+      if (item?.kind !== 'text' || /https?:\/\/|```/.test(String(item.value))) return item;
+      return { ...item, value: plain(item.value) };
+    }).filter((item) => item?.kind !== 'text' || item.value);
+    return plainItems.length ? plainItems : [{ ...items[0], value: "嗯" }];
+  }
+
 
   api.on('reply/items', (items, info) => {
     if (!Array.isArray(items) || !items.length) return items;
@@ -378,11 +393,10 @@ export function registerKirinoExpressions(api, getAxes) {
         .map((it) => {
           if (!handled && it?.kind === 'text' && String(it.value || '').trim()) {
             handled = true;
-            const rawV = String(it.value || '').replace(TRAILING_EMOJI_RE, '').trim();
+            const rawV = plain(it.value).replace(TRAILING_EMOJI_RE, '').trim() || '嗯';
             if (allowKm) return { ...it, value: appendKaomoji(rawV, km) };
             // Strip excess LLM kaomoji on voice subtitles during cooldown
-            const strippedV = rawV.replace(KAOMOJI_STRIP_RE, ' ').replace(/\s{2,}/g, ' ').trim();
-            return { ...it, value: strippedV || rawV };
+            return { ...it, value: rawV };
           }
           return it;
         });
@@ -403,21 +417,15 @@ export function registerKirinoExpressions(api, getAxes) {
       let stickerKept = false;
       const gapS = repliesSinceKm.get(chatId) ?? 99;
       repliesSinceKm.set(chatId, gapS + 1);
-      return items
-        .filter((it) => {
-          if (it?.kind !== 'sticker') return true;
-          if (stickerKept) return false;
-          stickerKept = true;
-          return true;
-        })
-        .map((it) => {
-          if (it?.kind !== 'text') return it;
-          const rawS = String(it.value || '');
-          const cleanedS = rawS.replace(KAOMOJI_STRIP_RE, ' ').replace(/\s{2,}/g, ' ').trim();
-          return { ...it, value: cleanedS || rawS };
-        });
+      return withoutDecorations(items.filter((it) => {
+        if (it?.kind !== 'sticker') return true;
+        if (stickerKept) return false;
+        stickerKept = true;
+        return true;
+      }));
     }
 
+    items = withoutDecorations(items);
     const textIdx = items.findLastIndex((i) => i?.kind === 'text' && String(i.value || '').trim().length >= 2);
     if (textIdx < 0) return items;
     const val = String(items[textIdx].value || '');
@@ -426,11 +434,12 @@ export function registerKirinoExpressions(api, getAxes) {
     const now = Date.now();
     const elapsed = now - (lastTextKaomojiAt.get(chatId) || 0);
     const gapTurns = repliesSinceKm.get(chatId) ?? 99;
-    const existingM = val.match(new RegExp(HAS_KAOMOJI_RE.source));
+    const turn = replyContext?.(info);
+    const inner = ["L2", "L2_PARTNER", "L3"].includes(turn?.tier);
+    const surfaceGroup = chatId.startsWith('group:') && !inner;
 
     // Case 2-Sticker: Pure text reply without sticker -> contextually attach an emotion-matched sticker (~36% on expressive short replies, 45s cooldown) and strip kaomoji (strict 二选一!)
-    const axesNow = typeof getAxes === 'function' ? getAxes(chatId) : {};
-    const inferredEmo = inferTextEmotion(val, axesNow);
+    const inferredEmo = inferTextEmotion(val, turn?.state || {});
     const stickerElapsed = now - (lastStickerAt.get(chatId) || 0);
     const stickerChance = inferredEmo ? 0.38 : 0.22;
     if (
@@ -443,55 +452,21 @@ export function registerKirinoExpressions(api, getAxes) {
       if (pickedSticker) {
         lastStickerAt.set(chatId, now);
         repliesSinceKm.set(chatId, gapTurns + 1);
-        api.log?.info?.(`[expressions] 智能配表情包 (${chatId}, emo=${inferredEmo || 'default'}): 「${pickedSticker.name || pickedSticker.md5?.slice(0, 8)}」`);
-        const cleanedItems = items.map((it) => {
-          if (it?.kind !== 'text') return it;
-          const rawS = String(it.value || '');
-          const cleanedS = rawS.replace(KAOMOJI_STRIP_RE, ' ').replace(/\s{2,}/g, ' ').trim();
-          return { ...it, value: cleanedS || rawS };
-        });
-        return [...cleanedItems, { kind: 'sticker', value: pickedSticker }];
+        return [...items, { kind: 'sticker', value: pickedSticker }];
       }
     }
 
-    // Case 2A: LLM itself typed a kaomoji -> strip it if within 120s OR fewer than 3 plain replies since last kaomoji!
-    if (existingM) {
-      if (elapsed < 120_000 || gapTurns < 3) {
-        const stripped = val.replace(KAOMOJI_STRIP_RE, ' ').replace(/\s{2,}/g, ' ').trim();
-        repliesSinceKm.set(chatId, gapTurns + 1);
-        return stripped ? items.map((it, idx) => (idx === textIdx ? { ...it, value: stripped } : it)) : items;
-      }
-      // Allowed this time -> deduplicate if exact same kaomoji was used recently
-      const kmFound = existingM[0];
-      const recent = recentByChat.get(chatId) || [];
-      lastTextKaomojiAt.set(chatId, now);
-      repliesSinceKm.set(chatId, 0);
-      if (recent.slice(0, 6).includes(kmFound)) {
-        const axes2 = typeof getAxes === 'function' ? getAxes(chatId) : {};
-        const emo2 = inferTextEmotion(val, axes2) || 'default';
-        const freshKm = pickKaomoji(chatId, emo2);
-        return items.map((it, idx) => (idx === textIdx ? { ...it, value: val.replace(kmFound, freshKm) } : it));
-      }
-      recentByChat.set(chatId, [kmFound, ...recent].slice(0, 10));
-      return items;
-    }
-
-    // Case 2B: Pure text without kaomoji -> rare tasteful sprinkle (12% chance, >=180s cooldown, >=4 plain replies!)
-    if (elapsed < 180_000 || gapTurns < 4 || val.length > 50) {
+    const chance = expressionChance(api.settings?.()?.textKaomojiChance);
+    if (surfaceGroup || elapsed < 180_000 || gapTurns < 4 || val.length > 50 ||
+        !inferredEmo || Math.random() >= chance) {
       repliesSinceKm.set(chatId, gapTurns + 1);
       return items;
     }
-    const axes = typeof getAxes === 'function' ? getAxes(chatId) : {};
-    const emo = inferTextEmotion(val, axes);
-    if (!emo || Math.random() > 0.12) {
-      repliesSinceKm.set(chatId, gapTurns + 1);
-      return items;
-    }
-
-    const km = pickKaomoji(chatId, emo);
+    const net = (chatId.startsWith('private:') || inner) && Math.random() < 0.25;
+    const suffix = net ? ({ shy: '////', excited: '～～' }[inferredEmo] || 'ｗｗｗ') : pickKaomoji(chatId, inferredEmo);
     lastTextKaomojiAt.set(chatId, now);
     repliesSinceKm.set(chatId, 0);
-    return items.map((it, idx) => (idx === textIdx ? { ...it, value: appendKaomoji(it.value, km) } : it));
+    return items.map((item, index) => index === textIdx ? { ...item, value: appendKaomoji(item.value, suffix) } : item);
   });
 
   api.route('/expressions/status', () => ({

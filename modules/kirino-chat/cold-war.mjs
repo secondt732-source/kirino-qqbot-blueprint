@@ -9,14 +9,14 @@ const STRIKE_WINDOW_MS = 10 * 60_000;
 const COLD_WAR_MS = 5 * 60_000;
 
 const BRUSH_OFF_LINES = [
-  "烦死了 恶心人的话少说 五分钟内别跟我说话 (╬◣д◢)",
-  "切 嘴这么欠 懒得理你了 自己凉快去吧 (¬_¬ )",
-  "恶心死了 离我远点 没道歉前别想我搭理你 (￣へ￣)",
+  "烦死了 恶心人的话少说 五分钟内别跟我说话",
+  "切 嘴这么欠 懒得理你了 自己凉快去吧",
+  "恶心死了 离我远点 没道歉前别想我搭理你",
 ];
 
 const FORGIVE_LINES = [
-  "切 知道错就好 这次就勉强放过你 下不为例 哼 (￣へ￣)",
-  "哼 算你识相 以后再乱说话我可真不理你了 (¬_¬)",
+  "切 知道错就好 这次就勉强放过你 下不为例 哼",
+  "哼 算你识相 以后再乱说话我可真不理你了",
 ];
 
 export function registerColdWar(api) {
@@ -56,7 +56,7 @@ export function registerColdWar(api) {
         strikes.delete(k);
         stats.forgivenEarly++;
         await api.reply(msg, FORGIVE_LINES[Math.floor(Math.random() * FORGIVE_LINES.length)]);
-        api.log.info(`[cold-war] 提前原谅 ${k}`);
+        api.log.info("[cold-war] 道歉后解除冷战");
         return true;
       }
       // Otherwise let group/decide silently ignore them (and if explicitly mentioned, intercept silently!)
@@ -80,7 +80,7 @@ export function registerColdWar(api) {
       strikes.delete(k);
       stats.coldWarsTriggered++;
       await api.reply(msg, BRUSH_OFF_LINES[Math.floor(Math.random() * BRUSH_OFF_LINES.length)]);
-      api.log.info(`[cold-war] 触发冷战 ${k} (${Math.round(dur / 60_000)}分钟)`);
+      api.log.info(`[cold-war] 触发冷战 (${Math.round(dur / 60_000)}分钟)`);
       return true;
     }
     return false;
