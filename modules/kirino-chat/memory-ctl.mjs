@@ -1,13 +1,14 @@
+import { aurabotPath } from "./runtime.mjs";
 import { readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { activeFact, DAY, groupScope, memberScope, memoryMetadata, normalizedText, qqId } from "./memory-scope.mjs";
 import { safeMemoryText } from "./profile-learner.mjs";
 
 function logDir(api) {
-  return join(dirname(dirname(api.dataDir())), "chatlog");
+  return aurabotPath(api, "chatlog");
 }
 
-export function cleanupOldChatlogs(log, directory = "/home/ubuntu/.dsh/plugins-data/aurabot/chatlog") {
+export function cleanupOldChatlogs(log, directory = aurabotPath(null, "chatlog")) {
   let removed = 0;
   try {
     const cutoff = Date.now() - 60 * DAY;
@@ -101,7 +102,7 @@ export function registerMemoryControls(api, { store, relationship, bond, pack, n
     const [, group, uid] = match;
     relationship.forget(scope);
     bond.forget(scope);
-    pack.dropCooldown(scope);
+    pack?.dropCooldown(scope);
     markEvidence(directory, group, uid, () => true, now());
     memory.editScopedState((state) => forgetGroupState(state, group, uid, api.config().ownerQQ));
     return true;
@@ -153,7 +154,7 @@ export function registerMemoryControls(api, { store, relationship, bond, pack, n
         }
         const time = now();
         store.block(scope, quoted);
-        pack.dropCooldown(scope);
+        pack?.dropCooldown(scope);
         const matches = (text) => normalizedText(text) === needle || store.blockedText(scope, text);
         markEvidence(directory, group, uid, matches, time);
         memory.editScopedState((state) => {
@@ -219,7 +220,7 @@ export function registerMemoryControls(api, { store, relationship, bond, pack, n
           state.items = (state.items || []).filter((row) => !targets.has(row.id));
           return { changed: targets.size > 0 };
         });
-        pack.dropCooldown(scope);
+        pack?.dropCooldown(scope);
         await api.reply(msg, "已删除 " + targets.size + " 条记忆");
         return true;
       }

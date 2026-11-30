@@ -1,0 +1,73 @@
+# 部署与恢复
+
+## 测试和启动
+
+使用 Node.js 22.13 或更新版本。安装贴吧解析与构建依赖后，在仓库根目录运行全仓测试和版本校验。需要校验宿主面板时，将 `AURABOT_PLUGIN_DIR` 指向 Aurabot 1.2.1 插件目录，其中应包含 `client/client.js`。
+
+```bash
+npm ci --prefix modules/tieba-reader
+AURABOT_PLUGIN_DIR=/path/to/aurabot node --test
+node scripts/check-versions.mjs
+```
+
+由模块的 `module.json` 提供版本。更新版本时同步更新 README 的版本标注。
+
+Python 解释器可在 `ext.kirino-chat.pythonBin` 和 `ext.group-daily.pythonBin` 分别配置，也可通过服务环境的 `AURABOT_PYTHON` 设置共同默认值。留空时依次探测当前用户的 `~/Aurabot/pyenv/bin/python`、`python3` 和 `python`。用自定义 `PYENV_DIR` 安装时，在配置或服务环境中填虚拟环境的解释器路径。配置了明确路径时，启动探测以该解释器为准。
+
+安装依赖见 `requirements.txt`。日报、印象卡和媒体防护各自检测所需依赖。启动失败会记到日志和健康总览。印象卡保留文字回退，媒体防护仍可处理无需 Python 的本地图像编码。部分子系统注册失败时，可从总览的 `systems` 看到出错的模块与信息。
+
+新装示例的群聊推理强度为 `off`，用于缩短日常群聊响应时间并节约开销。私聊为 `high`。模型供应方按支持的档位处理，已有部署可在面板或私有配置中按群覆盖。
+
+## 一致性备份
+
+在维护窗口用有权操作 systemd 服务的部署账号运行。先准备一个数据目录之外、仅运维人员可访问的目标目录。脚本短暂停止写入服务，复制同一时点的数据库与模块数据，在复制完成后恢复原先运行的服务，再验证 SQLite 和生成压缩包。
+
+```bash
+mkdir -p -m 700 "$HOME/aurabot-backups"
+node scripts/snapshot-data.mjs --service dsh-aurabot \
+  --output "$HOME/aurabot-backups/aurabot-$(date +%Y%m%d-%H%M%S).tar.gz"
+```
+
+脚本默认读取 `AURABOT_DATA_DIR` 或 `${DSH_HOME:-$HOME/.dsh}/plugins-data/aurabot`，也可用 `--data-dir` 指定。已暂停所有写入进程的副本用 `--offline`。同一数据目录若还有其他写入进程，备份窗口内一并停写。快照覆盖整个 `modules-data/`、`memory.sqlite`、存在的 WAL/SHM 与宿主的 JSON 回退文件。正常退出可能已经完成 WAL 检查点。快照存有私密数据，文件权限为 `0600`。
+
+先在临时目录解包并核对 `SHA256SUMS`。在解包目录运行 `sha256sum -c SHA256SUMS`，macOS 也可用 `shasum -a 256 -c SHA256SUMS`。有 SQLite 文件时再跑 `sqlite3 memory.sqlite 'PRAGMA integrity_check;'`，期望得到 `ok`。正式恢复前停写并备份目标目录，移走原有的 `memory.sqlite`、`memory.sqlite-wal`、`memory.sqlite-shm`、`memories.json`、`memory-json-fallback.json` 与 `modules-data/`，再从快照恢复同名文件和目录。按部署账号恢复所有权，启动后检查健康总览。
+
+## NapCat 回退
+
+1. 在独立目录放置 `config/docker-compose.napcat.example.yml`。准备 `napcat/config` 和 `napcat/qq`，使部署账号与镜像的 `NAPCAT_UID`、`NAPCAT_GID` 对应。生产部署可通过 `NAPCAT_IMAGE` 指定已验证的镜像标签或摘要。
+2. 先执行 `docker compose -f docker-compose.napcat.example.yml config --quiet`。维护窗口内用同一 Compose 文件执行 `up -d`，并通过 SSH 隧道打开回环 `6099` 上的 `/webui`。正式用同一 QQ 登录前，先暂停 Aurabot 的出站和看门狗定时器，并停止原 SnowLuma 容器。保留其会话卷和配置副本。
+3. 扫码登录测试账号或待切换的 QQ。在 WebUI 创建 OneBot v11 正向 WebSocket 服务端 `0.0.0.0:3001`（API 和事件），以及 HTTP 服务端 `0.0.0.0:3000`，为两者设置访问令牌。Compose 将它们发布到宿主回环的 `26301` 和 `26300`。
+4. 在私有 Aurabot 配置中保留 `gateway: "onebot"` 与 `snowluma.autoStart: false`、`snowluma.autoAttach: false`。Aurabot 1.2.1 沿用 `snowluma` 配置对象作为通用 OneBot 连接参数，将其中的 `wsUrl`、`httpUrl` 和各自令牌更新为 NapCat 的值。把 `ext.kirino-chat.gatewayContainer` 设为 `kirino-napcat`（或 Compose 配置的容器名），并设 `onebotStandardOnly: true`。
+5. 先运行 `node scripts/kirino-watchdog.mjs --probe-only`，确认 `upstreamOk: true`，然后启动或重启 Aurabot，在测试私聊和白名单测试群各验证一来一回，核对 320 字记忆打包和群隔离。标准模式暂停贴表情、输入状态、历史补漏、历史表情包导入、精华和主动戳一戳等扩展动作。基础收发、引用和已有群记忆继续走 OneBot 标准动作。确认后恢复看门狗定时器。
+6. 回切时暂停 Aurabot 和看门狗定时器，关闭 NapCat 容器，恢复 SnowLuma 配置副本及容器，核对 `gatewayContainer: "kirino-snowluma"` 和原先的扩展开关，再重复探活和测试收发。
+
+## 回环健康总览
+
+```bash
+curl -fsS http://127.0.0.1:16190/aurabot/api/memory/overview
+curl -fsS http://127.0.0.1:16190/aurabot/api/memory/scopes
+```
+
+端点接受本机直连或 SSH 隧道，要求回环主机名，拒绝转发头。总览只返回聚合值和注册诊断。原作用域路由继续返回单个作用域计数。
+
+下面是隔离宿主注入天气模块导入错误后的实际字段节选。
+
+```json
+{
+  "ok": false,
+  "systems": {
+    "weather-chiba": { "status": "failed", "error": "fixture optional import failure" },
+    "memory-pack": { "status": "ok" },
+    "deai": { "status": "ok" }
+  },
+  "facts": {},
+  "legacy": { "inMain": 0, "ok": true, "archived": 0, "lastArchivedAt": null },
+  "nightly": { "successfulGroups": null, "failedGroups": null, "pendingPriority": 0 },
+  "recall": { "vectorHitRate": 0, "lexicalFallbackRate": 0, "averageInjectedCharacters": 0 }
+}
+```
+
+- 向量命中率按存在可用向量检索路径的轮次计算，命中要求至少一条相似度达 0.60 的事实实际入包。超时和失败后采用词面匹配，计入降级率。忙碌与跳过单独计数。平均字数仅统计实际注入的记忆块，含标题和换行。召回统计随模块重载重置。
+- 夜间提炼按北京时间统计有合格成员的群。任一成员提炼失败，则该群该次为失败，重试会更新结果。旁路日志 `profile-pii-audit.jsonl` 计数并保留规则类别、所在字段和长度档位。候选正文、引用、群号和账号均不写入旁路。
+- `legacy.inMain` 统计主库的 legacy 事实，包含已失效和拒记的记录。保留足够年龄证据的旧记录在满 90 天后归档至 `modules-data/memory/legacy-memory-archive.json`。日记、事件及已明确归属的群和私聊记录保持原有生命周期。归档写入成功后才从主库移除，归档同一记录 ID 可重试。
+- 日报将分析得到的群氛围放在原群档案的 `vibeDraft`，同时记录来源日期。原有的 `vibe`、`rules` 和群成员档案仍按现有方式读写。

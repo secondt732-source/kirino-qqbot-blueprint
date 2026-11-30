@@ -66,8 +66,12 @@ export function memoryMetadata(item, ownerQQ) {
   };
 }
 
+export function isMemoryFact(item) {
+  return !["event", "diary"].includes(item.source) && !["seen", "gist"].includes(item.kind);
+}
+
 export function activeFact(item, meta, now) {
-  return !["event", "diary"].includes(item.source) && !["seen", "gist"].includes(item.kind) &&
+  return isMemoryFact(item) &&
     !item.invalidAt && (!item.validFrom || item.validFrom <= now) && (!item.validUntil || item.validUntil > now) &&
     (meta.expiresAt === null || meta.expiresAt > now) && meta.confidence >= 0.3 &&
     (meta.source !== "inferred" || meta.kind === "thread");

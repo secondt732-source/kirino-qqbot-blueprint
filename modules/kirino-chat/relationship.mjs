@@ -142,7 +142,7 @@ export function registerRelationship(api) {
     const notes = [style];
     if (axes) notes.push(axes);
     if (tier !== "L0" && tier !== "L1" && text) {
-      const { loreNotes, fewShots } = await matchLoreHybrid(text);
+      const { loreNotes, fewShots } = await matchLoreHybrid(text, api);
       notes.push(...loreNotes);
       if (fewShots.length) notes.push("【动态语感示范（学节奏绝不照抄）】" + fewShots.join("；"));
     }

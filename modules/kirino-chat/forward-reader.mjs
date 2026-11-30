@@ -24,6 +24,7 @@ function extractTextAndImgs(content, imgsOut) {
   return parts.join('').replace(/\s+/g, ' ').trim();
 }
 
+import { gatewayExtensionsEnabled } from "./runtime.mjs";
 export function flattenForwardNodes(nodes, out = [], imgsOut = [], depth = 0) {
   if (!Array.isArray(nodes) || depth > 2 || out.length >= 25) return { lines: out, images: imgsOut };
   for (const n of nodes) {
@@ -42,7 +43,7 @@ export function flattenForwardNodes(nodes, out = [], imgsOut = [], depth = 0) {
 
 async function fetchForwardNodes(api, resId, inlineContent) {
   if (Array.isArray(inlineContent) && inlineContent.length) return inlineContent;
-  if (!resId) return null;
+  if (!resId || !gatewayExtensionsEnabled(api)) return null;
   for (const params of [{ id: resId }, { message_id: resId }]) {
     try {
       const r = await api.onebot('get_forward_msg', params, { timeoutMs: 7000 });

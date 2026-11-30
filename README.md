@@ -33,8 +33,8 @@ flowchart TB
   end
 
   subgraph Core["10 个精简模块 · 13 个清晰 LLM 工具"]
-    KC["kirino-chat v2.9.0 (核心拟人/多模态/生活线/好感/防护/重连补漏/体检)"]
-    GD["group-daily v2.0.0 (SXP-Simon 4分析器 + Typst 杂志日报)"]
+    KC["kirino-chat v5.0.0 (核心拟人/多模态/生活线/好感/防护/重连补漏/体检)"]
+    GD["group-daily v2.1.0 (SXP-Simon 4分析器 + Typst 杂志日报)"]
     RM["kirino-remind v1.0.0 (自然语言傲娇闹钟 + 哥哥语音提醒)"]
     ACG["acg-master / kirino-play / tieba-reader / meme-wiki"]
     FUN["poke-pro / meme-maker / quote-wall"]
@@ -62,7 +62,7 @@ kirino-qqbot-blueprint/
 │   ├── env.example                        # API Key 环境变量模板
 │   ├── dsh-aurabot.service.example        # systemd 守护进程配置
 │   ├── docker-compose.snowluma.example.yml # SnowLuma + Linux QQNT（宿主机仅绑定 127.0.0.1）
-│   └── docker-compose.napcat.example.yml  # NapCat 历史示例
+│   └── docker-compose.napcat.example.yml  # NapCat 网关回退示例
 ├── local/
 │   ├── tts.mjs                            # TTS v5.1（MiniMax 2.8 HD + mood.json 联动 + CosyVoice2 兜底）
 │   ├── minimax-tts.example.json           # MiniMax 密钥与音色模板
@@ -72,8 +72,8 @@ kirino-qqbot-blueprint/
 ├── tools/
 │   └── kirino-panel-launcher.example.sh   # macOS 一键拉起 SSH 隧道 + 真假掉线探测 + 重启脚本模板
 └── modules/                               # 全部 10 个生产运行模块完整源码
-    ├── kirino-chat/                       # 核心大脑 v2.6.0（25 个子模块 + Typst 印象卡 + 315 颜文字库）
-    ├── group-daily/                       # 杂志级群聊深度日报 v2.0.0（Typst 0.15 + 4 并行 AI 分析器）
+    ├── kirino-chat/                       # 核心大脑 v5.0.0（25 个子模块 + Typst 印象卡 + 315 颜文字库）
+    ├── group-daily/                       # 杂志级群聊深度日报 v2.1.0（Typst 0.15 + 4 并行 AI 分析器）
     ├── kirino-remind/                     # 傲娇自然语言闹钟 v1.0.0（哥哥私聊附带 MiniMax 日语语音）
     ├── acg-master/                        # BD2/二游 Wiki、萌娘百科、搜图识番、联网搜索
     ├── kirino-play/                       # AniList 追番放送日历与追番清单
@@ -114,7 +114,7 @@ community/
 
 四层作用域记忆的配置、迁移和验收见[四层作用域记忆](docs/memory-scopes.md)。
 
-### 3.1 `kirino-chat v2.6.0` 核心子系统
+### 3.1 `kirino-chat v5.0.0` 核心子系统
 
 | 类别 | 文件 | 核心能力 |
 | :--- | :--- | :--- |
@@ -211,6 +211,8 @@ community/
    ```
 
 ### 第四步：上线健康检查
+
+全仓测试、Python 配置、一致性数据快照、NapCat 回退与统一体检参见 [部署与恢复](docs/deployment-operations.md)。
 
 在本地用相同的 SSH 配置执行面板启动器的 `status`，查看隧道、Aurabot 和 QQ 上游状态。服务器可以用部署账号执行 `node scripts/kirino-watchdog.mjs`，查看真实 NTQQ 探针结果，状态写入 `/tmp/kirino-watchdog-state.json`。该账号需要具备 Docker 权限。
 

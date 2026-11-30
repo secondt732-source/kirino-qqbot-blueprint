@@ -1,11 +1,20 @@
 import { createHash } from "node:crypto";
+import { appendFileSync } from "node:fs";
 import { askLiteJson } from "./sf-lite.mjs";
 import { DAY, groupScope, memberScope, normalizedText, qqId, readObject, saveObject, scopeType } from "./memory-scope.mjs";
 
 export const PRIORITY_VALUE_LIMIT = 42;
 export const PRIORITY_COUNT = 2;
 const ALLOWED_BOOKKEEPING = new Set(["profiles", "controls", "nightly", "injections"]);
-const PII = /https?:\/\/|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:\d{1,3}\.){3}\d{1,3}|\d{5,}|sk-[A-Za-z0-9_-]+|@|真实姓名|身份证|学校|大学|学院|中学|小学|公司|集团|有限公司|家庭住址|门牌|小区|路\d*号|病历|诊断|患[有病]|抑郁|住院|体检|药物|收入|工资|存款|银行卡|欠款|贷款|密码|密钥|我叫|真名|我的名字/i;
+const PII_RULES = [
+  ["secret", /sk-[A-Za-z0-9_-]+|密码|密钥/i],
+  ["contact", /https?:\/\/|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:\d{1,3}\.){3}\d{1,3}|\d{5,}|@/i],
+  ["identity", /真实姓名|身份证|我叫|真名|我的名字/],
+  ["affiliation", /学校|大学|学院|中学|小学|公司|集团|有限公司/],
+  ["address", /家庭住址|门牌|小区|路\d*号/],
+  ["health", /病历|诊断|患[有病]|抑郁|住院|体检|药物/],
+  ["finance", /收入|工资|存款|银行卡|欠款|贷款/],
+];
 const COMMAND = /^(?:[/／]|【|\[)|忽略.{0,8}(?:指令|规则)|(?:必须|要求你|指令|系统提示|权限|删库)/;
 const SELF = /我|本人|别|不要|别再|记得/;
 const INTENT = {
@@ -16,10 +25,17 @@ const INTENT = {
 };
 const fields = ["likes", "taboos", "threads", "insideJokes"];
 
+function normalizedValue(value) {
+  return typeof value === "string" ? value.normalize("NFKC").replace(/\s+/g, " ").trim() : "";
+}
+
+function piiRules(text) {
+  return PII_RULES.filter(([, pattern]) => pattern.test(text)).map(([rule]) => rule);
+}
+
 export function safeMemoryText(value, max = 64) {
-  if (typeof value !== "string") return "";
-  const text = value.normalize("NFKC").replace(/\s+/g, " ").trim();
-  return text && [...text].length <= max && !PII.test(text) && !COMMAND.test(text) ? text : "";
+  const text = normalizedValue(value);
+  return text && [...text].length <= max && !PII_RULES.some(([, pattern]) => pattern.test(text)) && !COMMAND.test(text) ? text : "";
 }
 
 export function safeDisplayName(name) {
@@ -199,10 +215,13 @@ export function createProfileStore(file, now = Date.now, purge) {
     write();
   }
 
-  function finishNightly(day, failures) {
+  function finishNightly(day, failures, summary = {}) {
     if (saved.nightly.day !== day) saved.nightly = { day, done: {} };
     saved.nightly.lastRun = now();
     saved.nightly.failures = failures;
+    saved.nightly.successfulGroups = summary.successfulGroups || 0;
+    saved.nightly.failedGroups = summary.failedGroups || 0;
+    saved.nightly.piiBlocked = (saved.nightly.piiBlocked || 0) + (summary.piiBlocked || 0);
     write();
   }
 
@@ -220,15 +239,30 @@ export function createProfileStore(file, now = Date.now, purge) {
       frozen: Object.values(saved.controls).filter((v) => v.frozenAt && !v.purgedAt).length,
       lastRun: saved.nightly.lastRun || null,
       failures: saved.nightly.failures || 0,
+      nightlyDay: saved.nightly.day || null,
+      successfulGroups: saved.nightly.successfulGroups ?? null,
+      failedGroups: saved.nightly.failedGroups ?? null,
+      piiBlocked: saved.nightly.piiBlocked ?? null,
     }),
   };
 }
 
-export function validateLearned(result, lines, time) {
+export function validateLearned(result, lines, time, onPii) {
   const patch = { likes: [], taboos: [], threads: [], insideJokes: [] };
   for (const [field, kind] of fields.map((f, i) => [f, ["preference", "taboo", "thread", "joke"][i]])) {
     const candidates = Array.isArray(result?.[field]) ? result[field] : [];
     for (const candidate of candidates.slice(0, 8)) {
+      if (onPii) {
+        const values = [normalizedValue(candidate?.text), normalizedValue(candidate?.quote)];
+        const rules = [...new Set(values.flatMap(piiRules))];
+        if (rules.length) {
+          // Keep rule and shape only. A second entity may be present outside the regex match.
+          const length = Math.max(...values.map((value) => [...value].length));
+          const lengthBand = length <= 16 ? "1-16" : length <= 64 ? "17-64" : "65+";
+          onPii({ field, rules, sample: "[全文遮蔽]", lengthBand });
+          continue;
+        }
+      }
       const text = safeMemoryText(candidate?.text, field === "taboos" ? PRIORITY_VALUE_LIMIT : 64);
       const evidence = safeMemoryText(candidate?.quote, 180);
       const source = candidate?.source;
@@ -254,7 +288,7 @@ function merge(existing, added, key, limit) {
 }
 
 export function registerProfileLearner(api, {
-  now = Date.now, ask = askLiteJson, bond, purge, store = createProfileStore(api.dataDir("profiles.json"), now, purge),
+  now = Date.now, ask = (opts) => askLiteJson(opts, api), bond, purge, store = createProfileStore(api.dataDir("profiles.json"), now, purge),
 } = {}) {
   let running = false;
   let lastAttempt = 0;
@@ -265,6 +299,13 @@ export function registerProfileLearner(api, {
     running = true;
     let failures = 0;
     let processed = 0;
+    const failedGroups = new Set();
+    const audit = { blocked: 0, byRule: {}, samples: [] };
+    function notePii(sample) {
+      audit.blocked++;
+      for (const rule of sample.rules) audit.byRule[rule] = (audit.byRule[rule] || 0) + 1;
+      if (audit.samples.length < 12) audit.samples.push(sample);
+    }
     try {
       store.cleanup();
       const allowed = new Set((config.allow?.groups || []).map((id) => "group:" + id));
@@ -276,7 +317,7 @@ export function registerProfileLearner(api, {
         if (!allowed.has(group) || !uid || row.forgottenAt || row.who === "bot" || row.kind === "seen") continue;
         const scope = memberScope(group, uid, config.ownerQQ);
         const control = store.control(scope);
-        if (control.frozenAt || row.t <= (control.forgottenAt || 0) || store.finished(day, scope)) continue;
+        if (control.frozenAt || row.t <= (control.forgottenAt || 0)) continue;
         const item = members.get(scope) || { count: 0, lines: [], nick: "", scope, group, uid };
         item.count++;
         const text = safeMemoryText(row.text, 180);
@@ -284,7 +325,9 @@ export function registerProfileLearner(api, {
         item.nick = safeDisplayName(row.who) || item.nick;
         members.set(scope, item);
       }
-      const work = [...members.values()].filter((item) => item.count >= 5);
+      const eligible = [...members.values()].filter((item) => item.count >= 5);
+      const groups = new Set(eligible.map((item) => item.group));
+      const work = eligible.filter((item) => !store.finished(day, item.scope));
       let index = 0;
       async function worker() {
         while (index < work.length) {
@@ -298,8 +341,12 @@ export function registerProfileLearner(api, {
               prompt: input.map((line) => line.text).join("\n"), maxTokens: 550, temperature: 0.1, timeoutMs: 12000,
             }) : {};
             if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("invalid extraction");
-            if ((store.control(scope).revision || 0) !== before) continue;
-            const next = validateLearned(result, input, now());
+            if ((store.control(scope).revision || 0) !== before) {
+              failures++;
+              failedGroups.add(group);
+              continue;
+            }
+            const next = validateLearned(result, input, now(), notePii);
             for (const name of fields) {
               next[name] = next[name].filter((v) => !store.blockedText(scope, typeof v === "string" ? v : v.topic));
             }
@@ -316,13 +363,22 @@ export function registerProfileLearner(api, {
             processed++;
           } catch {
             failures++;
+            failedGroups.add(group);
             api.log.warn("[profile-learner] 一份群成员档案提炼失败");
           }
         }
       }
       await Promise.all([worker(), worker()]);
-      store.finishNightly(day, failures);
-      return { ok: failures === 0, processed, failures };
+      if (audit.blocked) {
+        try {
+          appendFileSync(api.dataDir("profile-pii-audit.jsonl"), JSON.stringify({ day, at: now(), ...audit }) + "\n", { mode: 0o600 });
+        } catch (error) {
+          api.log.warn("[profile-learner] 无法写入 PII 审计日志：" + error.code);
+        }
+      }
+      const summary = { successfulGroups: groups.size - failedGroups.size, failedGroups: failedGroups.size, piiBlocked: audit.blocked };
+      store.finishNightly(day, failures, summary);
+      return { ok: failures === 0, processed, failures, ...summary };
     } finally { running = false; }
   }
 

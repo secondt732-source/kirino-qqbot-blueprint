@@ -1,11 +1,11 @@
 // 群聊高情商节奏 v2.0：严肃静默 + 晒卡/手办围观 + 分群氛围适配 + 主动搭话防尴尬自适应 + 颜文字/生活彩蛋（零旧表情包冲突）
+import { aurabotPath } from "./runtime.mjs";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const SERIOUS_RE = /吵起来|滚出去|真生气了|别开玩笑|严肃点|报警|去世|住院|抢救|抑郁|不想活|自杀|自残|分手了|裁员|被骗|出车祸|救命啊/i;
 const SHOWOFF_IMG_RE = /出货|十连|单抽|抽卡|歪了|沉船|保底|满命|满星|手办|谷子|景品|周边|到货|战绩|通关|晒欧|立牌|补款/i;
 const KIRINO_CORE_OBS_RE = /梅露露|俺妹|我的妹妹|妹空|妹☆空|小fete|五更琉璃|黑猫|星野克拉拉|流星冲击/i;
 const KIRINO_SUB_OBS_RE = /妹系|美少女游戏|galgame|新垣绫濑|绫濑|槙岛沙织|沙织|高坂京介|理乃|田村麻奈实/i;
-const SPEAKUP_FILE = "/home/ubuntu/.dsh/plugins-data/aurabot/speakup.json";
 
 const FRIEND_SLICE_POOL = [
   "聊到番剧或品味争论时，偶尔可以自然顺口带一句「黑猫昨天还跟我吵这个」或「沙织在群里刚提过」，增加真实生活感（每十句最多偶尔带一次，绝不硬塞）。",
@@ -21,6 +21,7 @@ const GROUP_VIBE_HINTS = {
 };
 
 export function registerGroupEq(api) {
+  const speakupFile = aurabotPath(api, "speakup.json");
   const unignoredSpeakups = new Map(); // chatId -> consecutive ignored speakups
   const lastSpeakupAt = new Map();     // chatId -> timestamp
   const lastObsAt = new Map();         // groupId -> last obsession interject ts
@@ -91,12 +92,12 @@ export function registerGroupEq(api) {
       lastSpeakupAt.set(chatId, Date.now());
       if (cnt >= 2 && chatId.startsWith("group:")) {
         try {
-          if (existsSync(SPEAKUP_FILE)) {
-            const st = JSON.parse(readFileSync(SPEAKUP_FILE, "utf8"));
+          if (existsSync(speakupFile)) {
+            const st = JSON.parse(readFileSync(speakupFile, "utf8"));
             const g = st?.groups?.[chatId.slice(6)];
             if (g) {
               g.nextAt = Math.max(Number(g.nextAt || 0), Date.now() + 4 * 3600_000);
-              writeFileSync(SPEAKUP_FILE, JSON.stringify(st, null, 2), "utf8");
+              writeFileSync(speakupFile, JSON.stringify(st, null, 2), "utf8");
               api.log.info(`[group-eq] ${chatId} 连续 ${cnt} 次主动搭话无人理，自动降频延后 4 小时`);
             }
           }

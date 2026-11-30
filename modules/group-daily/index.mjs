@@ -7,25 +7,32 @@
 //    ④ 今日群聊圣经 / 金句大赏（原话 + 发言人 + 入选理由）
 // 3. 高频词云 + 高坂桐乃毒舌终评，严格按群隔离！
 
-import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { execFile, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync, renameSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
-const PY_BIN = '/home/ubuntu/Aurabot/pyenv/bin/python';
-const SF_CFG_PATH = '/home/ubuntu/.dsh/plugins-data/aurabot/local/siliconflow-tts.json';
-const CHATLOG_DIR = '/home/ubuntu/.dsh/plugins-data/aurabot/chatlog';
-const AVATAR_CACHE = '/tmp/kirino-meme-avatars';
-const TMP_DIR = '/tmp/kirino-daily-out';
 const ANALYZER_MODEL = 'Qwen/Qwen3-30B-A3B-Instruct-2507';
+const { version } = JSON.parse(readFileSync(new URL('./module.json', import.meta.url), 'utf8'));
 
-mkdirSync(AVATAR_CACHE, { recursive: true });
-mkdirSync(TMP_DIR, { recursive: true });
-
-const CHRONICLE_FILE = "/home/ubuntu/.dsh/plugins-data/aurabot/modules-data/group-daily/chronicle.json";
+function probeRenderer(api) {
+  const configured = api.settings?.()?.pythonBin || process.env.AURABOT_PYTHON;
+  const candidates = configured ? [configured] : [join(homedir(), 'Aurabot', 'pyenv', 'bin', 'python'), 'python3', 'python'];
+  const errors = [];
+  for (const bin of candidates) {
+    const result = spawnSync(bin, ['-c', 'import PIL, typst, jieba, wordcloud'], { encoding: 'utf8', timeout: 3000 });
+    if (result.status === 0) return { ok: true, bin };
+    const detail = result.error?.code || result.stderr?.trim().split('\n').at(-1) || '退出码 ' + result.status;
+    errors.push(bin + ' (' + detail + ')');
+  }
+  const error = '🔴 日报 Python 不可用，需 PIL、typst、jieba、wordcloud。已尝试 ' + errors.join('；');
+  (api.log?.error || api.log?.warn)?.(error);
+  return { ok: false, bin: null, error };
+}
 
 export function chronicleActors(rows, topics, quotes) {
   const names = new Map();
@@ -45,12 +52,25 @@ export function chronicleActors(rows, topics, quotes) {
   return { actors, actorNames: Object.fromEntries(actors.map((uid) => [uid, actorNames[uid]])) };
 }
 
-function saveGroupChronicle(groupId, dateStr, quality, topics, quotes, titles, rows) {
+export function applyVibeDraft(state, groupId, date, summary, now = Date.now()) {
+  const gid = String(groupId);
+  if (!/^\d+$/.test(gid) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || typeof summary !== "string") return { changed: false };
+  const draft = [...summary.replace(/\s+/g, " ").trim()].slice(0, 110).join("");
+  if (!draft) return { changed: false };
+  const key = "group:" + gid;
+  const current = state.chats?.[key] || {};
+  if (current.vibeDraftDate > date || (current.vibeDraftDate === date && current.vibeDraft === draft)) return { changed: false };
+  state.chats ||= {};
+  state.chats[key] = { ...current, vibeDraft: draft, vibeDraftDate: date, vibeDraftUpdatedAt: now };
+  return { changed: true };
+}
+
+function saveGroupChronicle(chronicleFile, groupId, dateStr, quality, topics, quotes, titles, rows) {
   try {
-    mkdirSync(dirname(CHRONICLE_FILE), { recursive: true });
+    mkdirSync(dirname(chronicleFile), { recursive: true });
     let store = {};
-    if (existsSync(CHRONICLE_FILE)) {
-      try { store = JSON.parse(readFileSync(CHRONICLE_FILE, "utf8")) || {}; } catch { store = {}; }
+    if (existsSync(chronicleFile)) {
+      try { store = JSON.parse(readFileSync(chronicleFile, "utf8")) || {}; } catch { store = {}; }
     }
     const gid = String(groupId);
     const key = "group:" + gid;
@@ -68,15 +88,17 @@ function saveGroupChronicle(groupId, dateStr, quality, topics, quotes, titles, r
     list.sort((a, b) => String(a.date).localeCompare(String(b.date)));
     store[key] = list.slice(-7);
     delete store[gid];
-    writeFileSync(CHRONICLE_FILE, JSON.stringify(store, null, 2), "utf8");
+    const temporary = chronicleFile + ".tmp";
+    writeFileSync(temporary, JSON.stringify(store, null, 2), { mode: 0o600 });
+    renameSync(temporary, chronicleFile);
   } catch {}
 }
 
 
-async function askAnalyzerJson({ system = '', prompt = '', maxTokens = 900, temperature = 0.35, timeoutMs = 25_000 } = {}) {
+async function askAnalyzerJson(configFile, { system = '', prompt = '', maxTokens = 900, temperature = 0.35, timeoutMs = 25_000 } = {}) {
   let apiKey = '';
   try {
-    if (existsSync(SF_CFG_PATH)) apiKey = String(JSON.parse(readFileSync(SF_CFG_PATH, 'utf8')).apiKey || '').trim();
+    if (existsSync(configFile)) apiKey = String(JSON.parse(readFileSync(configFile, 'utf8')).apiKey || '').trim();
   } catch {}
   if (!apiKey) return null;
   try {
@@ -106,10 +128,10 @@ function bjDateStr(offsetDays = 0) {
   return d.toISOString().slice(0, 10);
 }
 
-async function fetchAvatarSafe(qq) {
+async function fetchAvatarSafe(avatarCache, qq) {
   const clean = String(qq || '').replace(/\D/g, '');
   if (!clean) return '';
-  const f = join(AVATAR_CACHE, `${clean}.jpg`);
+  const f = join(avatarCache, `${clean}.jpg`);
   if (existsSync(f)) {
     try {
       if (Date.now() - statSync(f).mtimeMs < 20 * 60_000 && statSync(f).size > 500) return f;
@@ -125,8 +147,8 @@ async function fetchAvatarSafe(qq) {
   }
 }
 
-function readGroupDayChatlog(groupId, dateStr) {
-  const file = join(CHATLOG_DIR, `${dateStr}.jsonl`);
+function readGroupDayChatlog(chatlogDir, groupId, dateStr) {
+  const file = join(chatlogDir, `${dateStr}.jsonl`);
   if (!existsSync(file)) return [];
   const target = `group:${groupId}`;
   const rows = [];
@@ -141,8 +163,12 @@ function readGroupDayChatlog(groupId, dateStr) {
   return rows;
 }
 
-async function buildDailyPosterV2(api, groupId, dateStr, mode = 'full') {
-  const rows = readGroupDayChatlog(groupId, dateStr);
+async function buildDailyPosterV2(api, runtime, groupId, dateStr, mode = 'full') {
+  const { chatlogDir, configFile, avatarCache, outputDir, chronicleFile, python } = runtime;
+  const rows = readGroupDayChatlog(chatlogDir, groupId, dateStr);
+  if (!python.ok) return { ok: false, error: '日报渲染环境不可用，请管理员查看运行体检', totalMsgs: rows.length };
+  mkdirSync(avatarCache, { recursive: true });
+  mkdirSync(outputDir, { recursive: true });
   if (rows.length < 5) {
     return { ok: false, error: `本群 ${dateStr} 有效聊天记录太少（仅 ${rows.length} 条），攒点水群记录再来总结吧` };
   }
@@ -216,12 +242,12 @@ async function buildDailyPosterV2(api, groupId, dateStr, mode = 'full') {
 
   if (mode === 'wordcloud') {
     const id = randomUUID().slice(0, 10);
-    const jf = join(TMP_DIR, `wc_${id}.json`);
-    const pf = join(TMP_DIR, `wc_${id}.png`);
+    const jf = join(outputDir, `wc_${id}.json`);
+    const pf = join(outputDir, `wc_${id}.png`);
     const renderScript = join(api.dir || dirname(fileURLToPath(import.meta.url)), 'render_daily_v2.py');
     try {
       writeFileSync(jf, JSON.stringify({ mode: 'wordcloud', groupName, date: dateStr, stats, texts }), 'utf8');
-      await execFileAsync(PY_BIN, [renderScript, jf, pf], { timeout: 25_000 });
+      await execFileAsync(python.bin, [renderScript, jf, pf], { timeout: 25_000 });
       const buf = readFileSync(pf);
       return { ok: true, buf, bytes: buf.length, totalMsgs: rows.length };
     } finally {
@@ -258,25 +284,25 @@ async function buildDailyPosterV2(api, groupId, dateStr, mode = 'full') {
 
   const [topicsRaw, titlesRaw, quotesRaw, qualityRaw] = await Promise.all([
     // Analyzer 1: TopicAnalyzer
-    askAnalyzerJson({
+    askAnalyzerJson(configFile, {
       system: '你是专业 QQ 群聊话题分析师。从聊天记录中提炼 3 到 4 个最具讨论度的核心话题（严格基于真实记录，绝不编造）。只输出严格 JSON 数组：[{"title":"简短吸睛话题标题(14字内)","contributors":["主要参与群友1","群友2"],"detail":"50到80字概括这个话题怎么起的、大家聊了什么观点或笑点"}]',
       prompt: transcript,
       maxTokens: 750,
     }),
     // Analyzer 2: UserTitleAnalyzer (with MBTI!)
-    askAnalyzerJson({
+    askAnalyzerJson(configFile, {
       system: '你是二次元群聊人物志评委。根据以下核心群友的发言统计和发言样本，为其中 4 位（不足 4 位则全评）颁发创意趣味称号、推测 MBTI 性格类型（如 ENTP/INTJ/INFP 等）并写一句风趣精准的评语。只输出严格 JSON 数组：[{"name":"必须与输入name完全一致","title":"4到8字创意称号","mbti":"4字母MBTI","reason":"25到45字幽默评定理由"}]',
       prompt: JSON.stringify(userProfilesForLlm, null, 1),
       maxTokens: 700,
     }),
     // Analyzer 3: GoldenQuoteAnalyzer
-    askAnalyzerJson({
+    askAnalyzerJson(configFile, {
       system: '你是 QQ 群聊「圣经金句」评审。从聊天记录里挑出 2 到 3 条最抽象、最爆笑、最扎心或最有梗的真实原话（必须是原话，绝不编造，跳过单纯的表情和无意义单字）。只输出严格 JSON 数组：[{"content":"原话(45字内)","sender":"原话发言人昵称","reason":"15到30字点评为什么好笑或值得入典"}]',
       prompt: transcript,
       maxTokens: 500,
     }),
     // Analyzer 4: ChatQualityAnalyzer + Kirino Verdict
-    askAnalyzerJson({
+    askAnalyzerJson(configFile, {
       system: '你是 QQ 群聊质量评估师兼毒舌傲娇二次元少女「高坂桐乃」。对今天群聊做多维度结构拆解（4个维度，4个百分比之和必须严格等于100），并给出客观总结和一句高坂桐乃口吻的毒舌总评。只输出严格 JSON 对象：{"title":"今天群聊定性标题(10字内，如：二游狂欢与摸鱼日)","subtitle":"一句话氛围副标题(18字内)","dimensions":[{"name":"维度名(4到6字)","percentage":35,"comment":"18到32字犀利简评"}],"summary":"45到70字群聊整体氛围与质量点评","verdict":"高坂桐乃傲娇毒舌口吻写的35到55字今日总评"}',
       prompt: `群名：${groupName}\n统计：总消息${stats.totalMsgs}条，活跃${stats.activeUsers}人，高峰${stats.peakHour}:00，图/表情${stats.mediaCount}条\n\n聊天记录：\n${transcript}`,
       maxTokens: 750,
@@ -291,7 +317,7 @@ async function buildDailyPosterV2(api, groupId, dateStr, mode = 'full') {
     const matched = userByName.get(String(t.name || '')) || candidateUsers[titles.length];
     if (!matched) continue;
     const qq = matched.qq || memberMap.get(matched.name) || '';
-    const avatarPath = await fetchAvatarSafe(qq);
+    const avatarPath = await fetchAvatarSafe(avatarCache, qq);
     const avgC = (matched.chars / Math.max(1, matched.count - matched.media)).toFixed(0);
     titles.push({
       name: matched.name,
@@ -312,7 +338,7 @@ async function buildDailyPosterV2(api, groupId, dateStr, mode = 'full') {
         mbti: 'ENTP',
         metrics: `${u.count} 条发言 · 图/表情 ${u.media} 次`,
         reason: '稳居今日群聊活跃前排，贡献了大量话题与互动。',
-        avatarPath: await fetchAvatarSafe(qq),
+        avatarPath: await fetchAvatarSafe(avatarCache, qq),
       });
     }
   }
@@ -356,7 +382,12 @@ async function buildDailyPosterV2(api, groupId, dateStr, mode = 'full') {
   const verdict = String(qualityRaw?.verdict || '切 一群人水了一天群也没见谁请我喝奶茶 明天记得早点睡啊笨蛋！').slice(0, 95);
 
   // Persist strictly per-group daily highlights to chronicle.json for long-term group lore recall
-  saveGroupChronicle(groupId, dateStr, quality, topics, quotes, titles, rows);
+  saveGroupChronicle(chronicleFile, groupId, dateStr, quality, topics, quotes, titles, rows);
+  try {
+    api.use?.("memory")?.editScopedState?.((state) => applyVibeDraft(state, groupId, dateStr, qualityRaw?.summary));
+  } catch (error) {
+    api.log.warn("[group-daily] 本群氛围草稿保存失败：" + (error.code || error.name));
+  }
 
   const payload = {
     mode: 'full',
@@ -373,12 +404,12 @@ async function buildDailyPosterV2(api, groupId, dateStr, mode = 'full') {
   };
 
   const id = randomUUID().slice(0, 10);
-  const jsonFile = join(TMP_DIR, `daily2_${id}.json`);
-  const pngFile = join(TMP_DIR, `daily2_${id}.png`);
+  const jsonFile = join(outputDir, `daily2_${id}.json`);
+  const pngFile = join(outputDir, `daily2_${id}.png`);
   const renderScript = join(api.dir || dirname(fileURLToPath(import.meta.url)), 'render_daily_v2.py');
   try {
     writeFileSync(jsonFile, JSON.stringify(payload), 'utf8');
-    await execFileAsync(PY_BIN, [renderScript, jsonFile, pngFile], { timeout: 35_000 });
+    await execFileAsync(python.bin, [renderScript, jsonFile, pngFile], { timeout: 35_000 });
     const buf = readFileSync(pngFile);
     return {
       ok: true,
@@ -398,18 +429,27 @@ async function buildDailyPosterV2(api, groupId, dateStr, mode = 'full') {
 export default {
   id: 'group-daily',
   name: '桐乃版群聊深度日报与词云',
-  version: '2.1.0',
+  version,
   api: 1,
   setup(api) {
+    const dataRoot = resolve(api.dataDir(), '..', '..');
+    const runtime = {
+      chatlogDir: join(dataRoot, 'chatlog'),
+      configFile: join(dataRoot, 'local', 'siliconflow-tts.json'),
+      avatarCache: join(tmpdir(), 'kirino-meme-avatars'),
+      outputDir: join(tmpdir(), 'kirino-daily-out'),
+      chronicleFile: api.dataDir('chronicle.json'),
+      python: probeRenderer(api),
+    };
     const busy = new Set();
 
     async function runReportForGroup(chatId, gid, mode = 'full', offset = 0, allowYesterdayFallback = true) {
       let targetDate = bjDateStr(offset);
       let usedFallback = false;
-      let res = await buildDailyPosterV2(api, gid, targetDate, mode);
+      let res = await buildDailyPosterV2(api, runtime, gid, targetDate, mode);
       if (!res.ok && offset === 0 && allowYesterdayFallback) {
         const yDate = bjDateStr(-1);
-        const yRes = await buildDailyPosterV2(api, gid, yDate, mode);
+        const yRes = await buildDailyPosterV2(api, runtime, gid, yDate, mode);
         if (yRes.ok) {
           res = yRes;
           targetDate = yDate;
@@ -423,7 +463,7 @@ export default {
       }
       segs.push({ type: 'image', data: { file: 'base64://' + res.buf.toString('base64') } });
       await api.sendSegments(chatId, segs, 'group-daily');
-      api.log.info(`[group-daily v2] 生成 [${mode}] group=${gid} date=${targetDate} (${res.bytes}B, ${res.totalMsgs} msgs)`);
+      api.log.info(`[group-daily v${version}] 生成 [${mode}] group=${gid} date=${targetDate} (${res.bytes}B, ${res.totalMsgs} msgs)`);
       return { ...res, date: targetDate, usedFallback };
     }
 
@@ -454,7 +494,7 @@ export default {
           return true;
         }
       } catch (err) {
-        api.log.warn(`[group-daily v2] 生成失败: ${err.message}`);
+        api.log.warn(`[group-daily v${version}] 生成失败: ${err.message}`);
         await api.reply(msg, '切 深度日报生成翻车了 等下再试');
       } finally {
         busy.delete(chatId);
@@ -522,13 +562,13 @@ export default {
       try {
         const groups = cfg.allow?.groups || [];
         for (const gid of groups) {
-          const rows = readGroupDayChatlog(gid, today);
+          const rows = readGroupDayChatlog(runtime.chatlogDir, gid, today);
           if (rows.length < 15) {
             st.results.push({ gid, msgs: rows.length, action: "skipped" });
             continue;
           }
           try {
-            const full = await buildDailyPosterV2(api, gid, today, "full");
+            const full = await buildDailyPosterV2(api, runtime, gid, today, "full");
             if (full.ok && rows.length >= 25) {
               await api.sendSegments(`group:${gid}`, [
                 { type: "text", data: { text: `🌙 今天的群聊深度日报整理好啦 大家早点洗洗睡吧笨蛋们！\n` } },
@@ -544,29 +584,30 @@ export default {
           await new Promise((r) => setTimeout(r, 8000));
         }
         saveAutoState(st);
-        api.log.info(`[group-daily v2.1] 夜间自动日报与老梗沉淀完成: ${JSON.stringify(st.results)}`);
+        api.log.info(`[group-daily v${version}] 夜间自动日报与老梗沉淀完成: ${JSON.stringify(st.results)}`);
       } finally {
         autoRunning = false;
       }
     }
     api.every(60_000, checkNightlyAuto, "夜间23:30群聊日报自动沉淀");
 
-    api.route("/auto-status", () => ({ ok: true, schedule: "23:30 Beijing (>=15 msgs archive, >=25 msgs send)", state: readAutoState() }));
+    const autoStatus = () => ({ ok: runtime.python.ok, python: runtime.python, schedule: "23:30 Beijing (>=15 msgs archive, >=25 msgs send)", state: readAutoState() });
+    api.route("/auto-status", autoStatus);
 
     api.route('/smoke', async () => {
       const groups = api.config().allow?.groups || ['<GROUP_ID_CASUAL>', '<GROUP_ID_GAMING>', '<GROUP_ID_FRIENDS>', '<GROUP_ID_CORE_ACG>', '<GROUP_ID_MERCH>'];
       for (const offset of [0, -1]) {
         const dateStr = bjDateStr(offset);
         for (const gid of groups) {
-          const rows = readGroupDayChatlog(gid, dateStr);
+          const rows = readGroupDayChatlog(runtime.chatlogDir, gid, dateStr);
           if (rows.length >= 5) {
-            const full = await buildDailyPosterV2(api, gid, dateStr, 'full');
+            const full = await buildDailyPosterV2(api, runtime, gid, dateStr, 'full');
             if (full.ok && full.buf) {
-              try { writeFileSync(join(TMP_DIR, 'last_smoke.png'), full.buf); } catch {}
+              try { writeFileSync(join(runtime.outputDir, 'last_smoke.png'), full.buf); } catch {}
             }
             return {
               ok: full.ok,
-              version: '2.1.0',
+              version,
               engine: 'typst-0.15 + qwen3-30b-a3b (4 parallel analyzers)',
               groupId: gid,
               date: dateStr,
@@ -582,6 +623,7 @@ export default {
       return { ok: false, message: 'no group had >=5 messages today or yesterday' };
     });
 
-    api.log.info('[group-daily] loaded v2.0.0: SXP-Simon 4-analyzer + Typst magazine engine');
+    api.log.info('[group-daily] loaded v' + version + ': SXP-Simon 4-analyzer + Typst magazine engine');
+    return { autoStatus };
   },
 };

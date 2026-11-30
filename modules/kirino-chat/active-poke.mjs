@@ -1,11 +1,13 @@
 // 仿 happycola233/maibot-poke-plugin：给桐乃增加带冷却的「主动戳一戳」能力
 // 傲娇别扭、催回消息或想叫哥哥/群友时可以主动发起 QQ 戳一戳。
 
+import { gatewayExtensionsEnabled } from "./runtime.mjs";
 export function registerActivePoke(api) {
   const lastPokeAt = new Map(); // chatId -> timestamp
   let pokeCount = 0;
 
   async function doPoke(chat, targetQQ) {
+    if (!gatewayExtensionsEnabled(api)) return { ok: false, message: '当前网关仅启用 OneBot 标准动作' };
     const uid = Number(String(targetQQ || '').replace(/\D/g, ''));
     if (!uid) return { ok: false, message: 'QQ号无效' };
     const chatId = String(chat?.chatId || '');
@@ -36,7 +38,7 @@ export function registerActivePoke(api) {
   }
 
   api.tool(({ chat }) => {
-    if (!chat || chat.kind === 'system') return [];
+    if (!gatewayExtensionsEnabled(api) || !chat || chat.kind === 'system') return [];
     return [
       api.defineTool({
         name: 'poke_user',

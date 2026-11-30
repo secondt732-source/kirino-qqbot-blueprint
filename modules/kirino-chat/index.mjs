@@ -1,40 +1,19 @@
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
-import { registerRhythm, registerPresence } from "./behavior.mjs";
-import { registerDeAi } from "./deai.mjs";
-import { registerRelationship } from "./relationship.mjs";
-import { registerMemoryControls } from "./memory-ctl.mjs";
-import { registerGroupEq } from "./group-eq.mjs";
-import { registerCircadian } from "./circadian.mjs";
-import { registerLifeMemory } from "./life-memory.mjs";
-import { registerBond } from "./bond.mjs";
-import { registerHerdEcho } from "./herd-echo.mjs";
-import { registerGroupLore } from "./group-lore.mjs";
-import { registerTypoHumanizer } from "./typo-humanizer.mjs";
-import { registerLinkReader } from "./link-reader.mjs";
-import { registerReconnectCatchup } from "./reconnect-catchup.mjs";
-import { registerHealthCmd } from "./health-cmd.mjs";
-import { registerHippocampus } from "./hippocampus.mjs";
-import { registerEssenceAndLike } from "./essence-like.mjs";
-import { registerTypingPresence } from "./typing-presence.mjs";
-import { registerChibaWeather } from "./weather-chiba.mjs";
-import { registerImgBridge } from "./img-bridge.mjs";
-import { registerColdWar } from "./cold-war.mjs";
-import { registerSocialRadar } from "./social-radar.mjs";
-import { registerEmojiReact } from "./emoji-react.mjs";
-import { registerExpressionLearner } from "./expression-learner.mjs";
-import { registerMemoryGraph } from "./memory-graph.mjs";
-import { registerProfileLearner } from "./profile-learner.mjs";
-import { registerMemoryPack } from "./memory-pack.mjs";
 import { memberScope } from "./memory-scope.mjs";
-import { registerGifGrid } from "./gif-grid.mjs";
-import { registerKirinoExpressions } from "./kirino-expressions.mjs";
-import { registerVoiceStt } from "./voice-stt.mjs";
-import { registerBiliParser } from "./bili-parser.mjs";
-import { registerActivePoke } from "./active-poke.mjs";
-import { registerGalBgm } from "./gal-bgm.mjs";
-import { registerMediaGuard } from "./media-guard.mjs";
-import { registerForwardReader } from "./forward-reader.mjs";
-import { registerKirinoSelfie } from "./selfie.mjs";
+
+import { registrationFor } from "./registration.mjs";
+
+const { version } = JSON.parse(readFileSync(new URL("./module.json", import.meta.url), "utf8"));
+const files = [
+  "behavior", "deai", "relationship", "memory-ctl", "group-eq", "circadian",
+  "life-memory", "bond", "herd-echo", "group-lore", "typo-humanizer", "link-reader",
+  "reconnect-catchup", "health-cmd", "hippocampus", "essence-like", "typing-presence", "weather-chiba",
+  "img-bridge", "cold-war", "social-radar", "emoji-react", "expression-learner", "memory-graph",
+  "profile-learner", "memory-pack", "gif-grid", "kirino-expressions", "voice-stt", "bili-parser",
+  "active-poke", "gal-bgm", "media-guard", "forward-reader", "selfie",
+];
+const imports = await Promise.allSettled(files.map((file) => import("./" + file + ".mjs")));
+const modules = new Map(files.map((file, index) => [file, imports[index]]));
 
 const DAY = 24 * 60 * 60 * 1000;
 const INTERVAL = 3 * DAY;
@@ -109,56 +88,89 @@ export function registerMemoryCycle(api, now = Date.now) {
 export default {
   id: "kirino-chat",
   name: "桐乃群聊、关系分层与高保真守卫",
-  version: "5.0.0",
+  version,
   api: 1,
   setup(api) {
-    api.on("rules", (rules) => rules.replace(
-      /- 像真人打字一样，一句一行[^\n]*/,
-      "- 随口回复以 4–14 字短句为主，吐槽/安利/拌嘴可自然说到 12–28 字；傲娇反差或炸毛时可用一次 ||| 拆成最多两条短气泡，极少用颜文字。认真查资料时可写清楚。"
-    ));
-    api.on("reply/items", smartBubbleLimit);
-    registerMemoryCycle(api);
-    registerRhythm(api);
-    registerPresence(api);
-    const rel = registerRelationship(api);
-    const bond = registerBond(api);
+    const registry = registrationFor(api);
+    const add = (name, file, handler, ...args) => registry.start(name, (child) => {
+      const module = modules.get(file);
+      if (module.status === "rejected") throw module.reason;
+      return module.value[handler](child, ...args);
+    });
+    registry.start("dialogue-rules", (child) => {
+      child.on("rules", (rules) => rules.replace(
+        /- 像真人打字一样，一句一行[^\n]*/,
+        "- 随口回复以 4–14 字短句为主，吐槽/安利/拌嘴可自然说到 12–28 字；傲娇反差或炸毛时可用一次 ||| 拆成最多两条短气泡，极少用颜文字。认真查资料时可写清楚。"
+      ));
+      child.on("reply/items", smartBubbleLimit);
+    });
+    registry.start("memory-cycle", registerMemoryCycle);
+    add("rhythm", "behavior", "registerRhythm");
+    add("presence", "behavior", "registerPresence");
+    const rel = add("relationship", "relationship", "registerRelationship");
+    const bond = add("bond", "bond", "registerBond");
     let controls;
-    const learner = registerProfileLearner(api, { bond: bond.view, purge: (scope) => controls?.purge(scope) ?? false });
-    const { store } = learner;
-    const lore = registerGroupLore(api, { nameFor: (group, uid) => {
+    const learner = add("profile-learner", "profile-learner", "registerProfileLearner", {
+      bond: bond?.view,
+      purge: (scope) => controls?.purge(scope) ?? false,
+    });
+    const store = learner?.store;
+    const lore = add("group-lore", "group-lore", "registerGroupLore", { nameFor: (group, uid) => {
       const key = memberScope(group, uid, api.config().ownerQQ);
-      return store.control(key).forgottenAt || store.control(key).frozenAt ? false : store.entries(key)?.nick || bond.view(group, uid)?.name;
+      return store?.control(key).forgottenAt || store?.control(key).frozenAt ? false : store?.entries(key)?.nick || bond?.view(group, uid)?.name;
     } });
-    const slang = registerExpressionLearner(api);
-    const pack = registerMemoryPack(api, { store, relationship: rel, bond, lore, slang });
-    controls = registerMemoryControls(api, { store, relationship: rel, bond, pack });
-    const graph = registerMemoryGraph(api);
-    registerGroupEq(api);
-    const lifeMem = registerLifeMemory(api);
-    registerCircadian(api, lifeMem);
-    registerHerdEcho(api);
-    registerTypoHumanizer(api);
-    registerLinkReader(api);
-    registerReconnectCatchup(api);
-    registerHealthCmd(api);
-    registerHippocampus(api, { allowTier: (info) => !["L0", "L1"].includes(pack.getTier(info)) });
-    registerEssenceAndLike(api);
-    registerTypingPresence(api);
-    registerChibaWeather(api);
-    registerImgBridge(api);
-    registerColdWar(api);
-    registerSocialRadar(api);
-    registerEmojiReact(api);
-    registerGifGrid(api);
-    registerKirinoExpressions(api, rel.getAxes);
-    registerVoiceStt(api);
-    registerBiliParser(api);
-    registerActivePoke(api);
-    registerGalBgm(api);
-    registerMediaGuard(api);
-    registerForwardReader(api);
-    registerKirinoSelfie(api);
-    registerDeAi(api);
-    return { memoryScopes: () => ({ ...pack.status(), lastDedupe: graph.health().lastRun || null }) };
+    const slang = add("expression-learner", "expression-learner", "registerExpressionLearner");
+    const pack = registry.start("memory-pack", (child) => {
+      if (!store || !rel) throw new Error("需要群档案和关系模块");
+      const module = modules.get("memory-pack");
+      if (module.status === "rejected") throw module.reason;
+      return module.value.registerMemoryPack(child, { store, relationship: rel, bond, lore, slang });
+    });
+    controls = registry.start("memory-ctl", (child) => {
+      if (!store || !rel || !bond) throw new Error("需要群档案、关系和好感模块");
+      const module = modules.get("memory-ctl");
+      if (module.status === "rejected") throw module.reason;
+      return module.value.registerMemoryControls(child, { store, relationship: rel, bond, pack });
+    });
+    const graph = add("memory-graph", "memory-graph", "registerMemoryGraph");
+    add("group-eq", "group-eq", "registerGroupEq");
+    const lifeMem = add("life-memory", "life-memory", "registerLifeMemory");
+    add("circadian", "circadian", "registerCircadian", lifeMem);
+    add("herd-echo", "herd-echo", "registerHerdEcho");
+    add("typo-humanizer", "typo-humanizer", "registerTypoHumanizer");
+    add("link-reader", "link-reader", "registerLinkReader");
+    add("reconnect-catchup", "reconnect-catchup", "registerReconnectCatchup");
+    add("health-cmd", "health-cmd", "registerHealthCmd");
+    add("hippocampus", "hippocampus", "registerHippocampus", { allowTier: (info) => Boolean(pack) && !["L0", "L1"].includes(pack.getTier(info)) });
+    add("essence-like", "essence-like", "registerEssenceAndLike");
+    add("typing-presence", "typing-presence", "registerTypingPresence");
+    add("weather-chiba", "weather-chiba", "registerChibaWeather");
+    add("img-bridge", "img-bridge", "registerImgBridge");
+    add("cold-war", "cold-war", "registerColdWar");
+    add("social-radar", "social-radar", "registerSocialRadar");
+    add("emoji-react", "emoji-react", "registerEmojiReact");
+    add("gif-grid", "gif-grid", "registerGifGrid");
+    add("kirino-expressions", "kirino-expressions", "registerKirinoExpressions", rel?.getAxes);
+    add("voice-stt", "voice-stt", "registerVoiceStt");
+    add("bili-parser", "bili-parser", "registerBiliParser");
+    add("active-poke", "active-poke", "registerActivePoke");
+    add("gal-bgm", "gal-bgm", "registerGalBgm");
+    add("media-guard", "media-guard", "registerMediaGuard");
+    add("forward-reader", "forward-reader", "registerForwardReader");
+    add("selfie", "selfie", "registerKirinoSelfie");
+    add("deai", "deai", "registerDeAi");
+
+    return {
+      memoryScopes() {
+        const graphHealth = graph?.health();
+        return {
+          ...(pack?.status() || { ok: false }),
+          lastDedupe: graphHealth?.lastRun || null,
+          legacy: graphHealth?.legacy || null,
+        };
+      },
+      registrationStatus: registry.systems,
+      readStatus: registry.readStatus,
+    };
   },
 };

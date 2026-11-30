@@ -1,14 +1,14 @@
 // 哥哥专属 /状态 一键体检看板 (0 额外 LLM 工具，仅 ownerQQ 可触发)
 // 在 QQ 里发「/状态」一秒查看：NTQQ 真在线探活耗时、今日消息与去AI味率、千叶天气与生活线、补漏/贴表情/精华/提醒、服务器 RAM/磁盘。
 
+import { join } from "node:path";
+import { aurabotPath } from "./runtime.mjs";
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
-const CHATLOG_DIR = "/home/ubuntu/.dsh/plugins-data/aurabot/chatlog";
-const WATCHDOG_STATE = "/tmp/kirino-watchdog-state.json";
 
 function bjDateStr() {
   return new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
@@ -24,9 +24,9 @@ async function fetchLocalJson(path) {
   }
 }
 
-function countTodayChatlog() {
+function countTodayChatlog(directory) {
   try {
-    const f = `${CHATLOG_DIR}/${bjDateStr()}.jsonl`;
+    const f = `${directory}/${bjDateStr()}.jsonl`;
     if (!existsSync(f)) return { total: 0, bot: 0 };
     const lines = readFileSync(f, "utf8").split("\n").filter(Boolean);
     let bot = 0;
@@ -78,15 +78,16 @@ export function registerHealthCmd(api) {
       getDiskUsage(),
     ]);
 
-    const todayLog = countTodayChatlog();
+    const todayLog = countTodayChatlog(aurabotPath(api, "chatlog"));
     const totalMemGb = (os.totalmem() / 1073741824).toFixed(1);
     const usedMemGb = ((os.totalmem() - os.freemem()) / 1073741824).toFixed(1);
     const upHours = (process.uptime() / 3600).toFixed(1);
 
+    const watchdogState = process.env.AURABOT_WATCHDOG_STATE || join(os.tmpdir(), "kirino-watchdog-state.json");
     let wdStatus = "待检";
     try {
-      if (existsSync(WATCHDOG_STATE)) {
-        const w = JSON.parse(readFileSync(WATCHDOG_STATE, "utf8"));
+      if (existsSync(watchdogState)) {
+        const w = JSON.parse(readFileSync(watchdogState, "utf8"));
         wdStatus = w?.status || "未知";
       }
     } catch {}

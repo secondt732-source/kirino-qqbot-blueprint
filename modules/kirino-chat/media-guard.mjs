@@ -2,6 +2,7 @@
 // 1. 解决 Docker 版 NapCat 读不到宿主机本地路径导致 `ENOENT` 的问题（自动转为 base64://）
 // 2. 解决 JPEG Base64 以 `/9j/` 开头拼成 `base64:///9j/` 三斜杠被 NapCat 误判成路径报 `ENAMETOOLONG` 的问题（自动转 PNG base64://iVBOR...）
 
+import { probePython } from "./runtime.mjs";
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,15 +11,15 @@ import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
-const PY_BIN = '/home/ubuntu/Aurabot/pyenv/bin/python';
 
-async function jpegBufToPngBase64(buf) {
+async function jpegBufToPngBase64(buf, python) {
+  if (!python.ok) throw new Error(python.error);
   const id = randomUUID().slice(0, 10);
   const inF = join(tmpdir(), `mg_${id}.jpg`);
   const outF = join(tmpdir(), `mg_${id}.png`);
   try {
     writeFileSync(inF, buf);
-    await execFileAsync(PY_BIN, [
+    await execFileAsync(python.bin, [
       '-c',
       'import sys; from PIL import Image; Image.open(sys.argv[1]).convert("RGBA").save(sys.argv[2], "PNG", optimize=True)',
       inF, outF,
@@ -30,14 +31,14 @@ async function jpegBufToPngBase64(buf) {
   }
 }
 
-export async function sanitizeImageFileSpec(fileSpec) {
+export async function sanitizeImageFileSpec(fileSpec, python) {
   const raw = String(fileSpec || '').trim();
   if (!raw) return raw;
 
   // Case 1: base64:///9j/... (JPEG triple slash bug in NapCat)
   if (raw.startsWith('base64:///9j/') || raw.startsWith('base64:///9J/')) {
     const buf = Buffer.from(raw.slice('base64://'.length), 'base64');
-    return jpegBufToPngBase64(buf);
+    return jpegBufToPngBase64(buf, python || probePython({}, "媒体防护", ["PIL"]));
   }
 
   // Case 2: Local host path (/home/... or file:///home/...) -> NapCat Docker cannot stat it!
@@ -48,7 +49,7 @@ export async function sanitizeImageFileSpec(fileSpec) {
   if (localPath && existsSync(localPath)) {
     const buf = readFileSync(localPath);
     const isJpeg = (buf[0] === 0xff && buf[1] === 0xd8) || /\.jpe?g$/i.test(localPath);
-    if (isJpeg) return jpegBufToPngBase64(buf);
+    if (isJpeg) return jpegBufToPngBase64(buf, python || probePython({}, "媒体防护", ["PIL"]));
     return 'base64://' + buf.toString('base64');
   }
 
@@ -56,6 +57,7 @@ export async function sanitizeImageFileSpec(fileSpec) {
 }
 
 export function registerMediaGuard(api) {
+  const python = probePython(api, "媒体防护", ["PIL"]);
   let fixedLocal = 0;
   let fixedJpegB64 = 0;
 
@@ -74,7 +76,7 @@ export function registerMediaGuard(api) {
           orig.startsWith('/');
         if (needsFix) {
           try {
-            const fixed = await sanitizeImageFileSpec(orig);
+            const fixed = await sanitizeImageFileSpec(orig, python);
             if (fixed !== orig) {
               changed = true;
               if (orig.startsWith('base64://')) fixedJpegB64++; else fixedLocal++;
@@ -92,6 +94,7 @@ export function registerMediaGuard(api) {
     return changed ? out : segments;
   });
 
-  api.route('/media-guard/status', () => ({ ok: true, fixedLocal, fixedJpegB64 }));
-  return { sanitizeImageFileSpec };
+  const status = () => ({ ok: python.ok, python, fixedLocal, fixedJpegB64 });
+  api.route('/media-guard/status', status);
+  return { sanitizeImageFileSpec: (fileSpec) => sanitizeImageFileSpec(fileSpec, python), status };
 }

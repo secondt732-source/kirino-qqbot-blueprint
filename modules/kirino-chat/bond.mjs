@@ -4,6 +4,8 @@
 
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync, renameSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { probePython } from "./runtime.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
@@ -12,9 +14,6 @@ import { askLiteJson } from "./sf-lite.mjs";
 import { memberScope } from "./memory-scope.mjs";
 
 const execFileAsync = promisify(execFile);
-const PY_BIN = "/home/ubuntu/Aurabot/pyenv/bin/python";
-const AVATAR_CACHE = "/tmp/kirino-meme-avatars";
-const TMP_DIR = "/tmp/kirino-bond-out";
 
 const OTAKU_RE = /梅露露|俺妹|桐乃|黑猫|绫濑|沙织|galgame|gal|二游|棕色尘埃|bd2|新番|番剧|动画|动漫|手办|谷子|周边|声优|秋叶原|轻小说/i;
 const PRAISE_RE = /可爱|厉害|聪明|谢谢|谢啦|辛苦|好看|天使|真棒|帮大忙|最喜欢桐乃|权威/;
@@ -32,9 +31,6 @@ const FAVOR_RULES = [
 const GRUDGE_TTL_MS = 7 * 86400_000;
 const FAVOR_TTL_MS = 14 * 86400_000;
 
-mkdirSync(AVATAR_CACHE, { recursive: true });
-mkdirSync(TMP_DIR, { recursive: true });
-
 function bjDateStr() {
   return new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
 }
@@ -47,10 +43,10 @@ function tierInfo(score, isOwner) {
   return { label: "表世界路人", accent: "#7950f2" };
 }
 
-async function fetchAvatar(qq) {
+async function fetchAvatar(qq, avatarCache) {
   const clean = String(qq || "").replace(/\D/g, "");
   if (!clean) return "";
-  const f = join(AVATAR_CACHE, `${clean}.jpg`);
+  const f = join(avatarCache, `${clean}.jpg`);
   if (existsSync(f)) {
     try {
       if (Date.now() - statSync(f).mtimeMs < 30 * 60_000 && statSync(f).size > 500) return f;
@@ -66,7 +62,18 @@ async function fetchAvatar(qq) {
   }
 }
 
+export function evolveBondScore(score, dailyDelta, delta, isOwner) {
+  const nextDaily = Math.max(-8, Math.min(8, dailyDelta + delta));
+  return {
+    dailyDelta: nextDaily,
+    score: Math.max(isOwner ? 88 : 5, Math.min(100, score + nextDaily - dailyDelta)),
+  };
+}
+
 export function registerBond(api) {
+  const python = probePython(api, "印象卡", ["PIL", "typst"]);
+  const avatarCache = join(tmpdir(), "kirino-meme-avatars");
+  const outputDir = join(tmpdir(), "kirino-bond-out");
   const storeFile = api.dataDir("bonds.json");
   let store = { records: {} };
   let saveTimer = null;
@@ -78,18 +85,32 @@ export function registerBond(api) {
     store = { records: {} };
   }
 
+  function save() {
+    saveTimer = null;
+    try {
+      mkdirSync(dirname(storeFile), { recursive: true });
+      const tmp = storeFile + ".tmp";
+      writeFileSync(tmp, JSON.stringify(store, null, 2), { mode: 0o600 });
+      renameSync(tmp, storeFile);
+    } catch (error) {
+      api.log?.warn?.("[bond] 写入好感数据失败：" + error.code);
+    }
+  }
+
   function scheduleSave() {
     if (saveTimer) return;
-    saveTimer = setTimeout(() => {
-      saveTimer = null;
-      try {
-        mkdirSync(dirname(storeFile), { recursive: true });
-        const tmp = storeFile + ".tmp";
-        writeFileSync(tmp, JSON.stringify(store, null, 2), { mode: 0o600 });
-        renameSync(tmp, storeFile);
-      } catch {}
-    }, 3000);
+    if (api.later) saveTimer = api.later(3000, save) || true;
+    else {
+      const timer = setTimeout(save, 3000);
+      timer.unref?.();
+      saveTimer = () => clearTimeout(timer);
+    }
   }
+  api.onDispose?.(() => {
+    if (!saveTimer) return;
+    if (typeof saveTimer === "function") saveTimer();
+    save();
+  });
 
   for (const [key, rec] of Object.entries(store.records)) {
     const uid = String(rec?.uid || "");
@@ -147,7 +168,7 @@ export function registerBond(api) {
       maxTokens: 260,
       temperature: 0.6,
       timeoutMs: 9000,
-    });
+    }, api);
     if (j && typeof j === "object") {
       if (Array.isArray(j.tags) && j.tags.length) rec.tags = j.tags.map((t) => String(t).slice(0, 10)).slice(0, 3);
       if (j.verdict) rec.verdict = String(j.verdict).slice(0, 72);
@@ -157,11 +178,14 @@ export function registerBond(api) {
   }
 
   async function renderCardPng(rec, isOwner, scopeLabel) {
+    if (!python.ok) throw new Error(python.error);
+    mkdirSync(avatarCache, { recursive: true });
+    mkdirSync(outputDir, { recursive: true });
     const t = tierInfo(rec.score, isOwner);
-    const avatarPath = await fetchAvatar(rec.uid);
+    const avatarPath = await fetchAvatar(rec.uid, avatarCache);
     const id = randomUUID().slice(0, 10);
-    const jf = join(TMP_DIR, `bond_${id}.json`);
-    const pf = join(TMP_DIR, `bond_${id}.png`);
+    const jf = join(outputDir, `bond_${id}.json`);
+    const pf = join(outputDir, `bond_${id}.png`);
     const script = join(api.dir || dirname(fileURLToPath(import.meta.url)), "render_bond_card.py");
     try {
       writeFileSync(jf, JSON.stringify({
@@ -178,7 +202,7 @@ export function registerBond(api) {
         updatedDate: bjDateStr(),
         avatarPath,
       }), "utf8");
-      await execFileAsync(PY_BIN, [script, jf, pf], { timeout: 20_000 });
+      await execFileAsync(python.bin, [script, jf, pf], { timeout: 20_000 });
       return readFileSync(pf);
     } finally {
       try { unlinkSync(jf); } catch {}
@@ -264,11 +288,7 @@ export function registerBond(api) {
     }
 
     if (delta !== 0) {
-      const nextDaily = Math.max(-8, Math.min(8, rec.dailyDelta + delta));
-      const actual = nextDaily - rec.dailyDelta;
-      rec.dailyDelta = nextDaily;
-      const minScore = isOwner ? 88 : 5;
-      rec.score = Math.max(minScore, Math.min(100, rec.score + actual));
+      Object.assign(rec, evolveBondScore(rec.score, rec.dailyDelta, delta, isOwner));
     }
 
     // Lazy background impression refresh every 15 interactions
@@ -298,9 +318,12 @@ export function registerBond(api) {
     scheduleSave();
   }
 
+  function status() {
+    return { ok: true, python, trackedUsers: Object.keys(store.records).length };
+  }
+
   api.route("/bond/status", () => ({
-    ok: true,
-    trackedUsers: Object.keys(store.records).length,
+    ...status(),
     top: Object.values(store.records)
       .sort((a, b) => b.score - a.score)
       .slice(0, 8)
@@ -308,11 +331,12 @@ export function registerBond(api) {
   }));
 
   api.route("/bond/smoke", async () => {
+    if (!python.ok) return { ok: false, error: python.error };
     const ownerQQ = String(api.config().ownerQQ || "<YOUR_OWNER_QQ>");
     const { rec, isOwner } = getOrCreate(`private:${ownerQQ}`, ownerQQ, "哥哥");
     const buf = await renderCardPng(rec, isOwner, "私聊专属档案");
-    writeFileSync(join(TMP_DIR, "last_bond_smoke.png"), buf);
+    writeFileSync(join(outputDir, "last_bond_smoke.png"), buf);
     return { ok: true, bytes: buf.length, score: rec.score, tags: rec.tags, verdict: rec.verdict };
   });
-  return { view, forget };
+  return { view, forget, status };
 }

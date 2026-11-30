@@ -3,12 +3,12 @@
 // 2. 高情绪纯文字回复按自然节奏（~38% + 25s 冷却）自动点缀匹配颜文字，不刷屏、不连续重复
 // 3. 停用自动附发图片表情包；保留 `/颜文字 [情绪]` 查看词库指令
 
+import { aurabotPath, gatewayExtensionsEnabled } from "./runtime.mjs";
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const BANK_FILE = join(HERE, 'kaomoji-bank.json');
 const TRAILING_EMOJI_RE = /[\s\u200d\ufe0f]*(?:[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}][\ufe0f\u200d]*)+$/u;
 const HAS_KAOMOJI_RE = /[（(][^()（）\u4e00-\u9fff]{2,14}[)）]|╮\(|\(╯|ヽ\(|ヾ\(|٩\(|┐\(/;
 
@@ -22,25 +22,24 @@ const EMO_ALIASES = {
   default: 'default', 日常: 'default',
 };
 
-let BANK = null;
-function loadBank() {
-  if (!BANK) {
-    try {
-      const p = existsSync(BANK_FILE) ? BANK_FILE : '/home/ubuntu/.dsh/plugins-data/aurabot/modules/kirino-chat/kaomoji-bank.json';
-      BANK = JSON.parse(readFileSync(p, 'utf8')).buckets || {};
-    } catch {
-      BANK = {
-        angry: ['(╬◣д◢)', '(＃`Д´)'],
-        nag: ['╮(╯_╰)╭', '( 一_一)'],
-        shy: ['(///ω///)', '(*ﾉωﾉ)'],
-        excited: ['(*≧▽≦)', '(☆▽☆)'],
-        smug: ['(￣^￣)', '(｀・ω・´)'],
-        cry: ['(｡•́︿•̀｡)', '(；д；)'],
-        default: ['(￣▽￣)', '(・ω・)'],
-      };
-    }
+function loadBank(directory) {
+  const bankFile = join(directory, 'kaomoji-bank.json');
+  let bank;
+  try {
+    const p = existsSync(bankFile) ? bankFile : join(HERE, 'kaomoji-bank.json');
+    bank = JSON.parse(readFileSync(p, 'utf8')).buckets || {};
+  } catch {
+    bank = {
+      angry: ['(╬◣д◢)', '(＃`Д´)'],
+      nag: ['╮(╯_╰)╭', '( 一_一)'],
+      shy: ['(///ω///)', '(*ﾉωﾉ)'],
+      excited: ['(*≧▽≦)', '(☆▽☆)'],
+      smug: ['(￣^￣)', '(｀・ω・´)'],
+      cry: ['(｡•́︿•̀｡)', '(；д；)'],
+      default: ['(￣▽￣)', '(・ω・)'],
+    };
   }
-  return BANK;
+  return bank;
 }
 
 function extractVoiceEmotion(voiceVal) {
@@ -68,7 +67,7 @@ function inferTextEmotion(text, axes = {}) {
 
 export function registerKirinoExpressions(api, getAxes) {
   api.rule?.(() => "【挑表情审美】只有画质清晰、好玩、贴合二次元/动漫/萌系/傲娇吐槽风格的表情包才用 qq_add_sticker 收进库；若图中是《俺妹》角色（桐乃/黑猫/绫濑/沙织/麻奈实/加奈子/京介/梅露露），命名必须标出角色名（如「桐乃炸毛」「黑猫冷笑」）并把角色名放进 tags；糊图、土味图、低俗图、广告截图、陌生真人照一律无视不收（哥哥明确让你收的除外）。");
-  const bank = loadBank();
+  const bank = loadBank(api.dir || HERE);
   const recentByChat = new Map(); // chatId -> string[] (last 8 used)
   const lastTextKaomojiAt = new Map();
 
@@ -210,6 +209,7 @@ export function registerKirinoExpressions(api, getAxes) {
   }
 
   async function importOwnerRecentStickers(count = 40) {
+    if (!gatewayExtensionsEnabled(api)) return { ok: false, message: "当前网关未启用历史消息扩展" };
     const ownerQQ = String(api.config?.()?.ownerQQ || "");
     if (!ownerQQ) return { ok: false, message: "no ownerQQ" };
     const res = await api.onebot("get_friend_msg_history", { user_id: Number(ownerQQ), count }, { timeoutMs: 12_000 });
@@ -286,7 +286,7 @@ export function registerKirinoExpressions(api, getAxes) {
 
   // Global kaomoji rate limiter: keep kaomoji rare & tasteful (~10-15% max, never back-to-back!)
 
-  const STICKER_INDEX_FILE = '/home/ubuntu/.dsh/plugins-data/aurabot/stickers/index.json';
+  const STICKER_INDEX_FILE = aurabotPath(api, 'stickers', 'index.json');
   const EMO_STICKER_KW = {
     angry: ['炸毛', '生气', '瞪眼', '叉叉', '拒绝', '嘲讽'],
     shy: ['害羞', '捂脸', '咬笔', '脸红', '微笑', '捂嘴'],

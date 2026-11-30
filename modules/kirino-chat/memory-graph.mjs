@@ -1,6 +1,6 @@
 import { askLiteJson } from "./sf-lite.mjs";
 import { safeMemoryText } from "./profile-learner.mjs";
-import { activeFact, DAY, memoryMetadata, scopeType } from "./memory-scope.mjs";
+import { activeFact, DAY, isMemoryFact, memoryMetadata, normalizedText, qqId, scopeType } from "./memory-scope.mjs";
 
 function metadataEqual(a, b) {
   return JSON.stringify(a) === JSON.stringify(b);
@@ -21,7 +21,7 @@ export function memoryBuckets(items, ownerQQ, now = Date.now()) {
   const buckets = new Map();
   for (const item of items) {
     const meta = memoryMetadata(item, ownerQQ);
-    if (!activeFact(item, meta, now) || !safeMemoryText(item.text, 120) || meta.kind === "taboo" || (scopeType(meta.scope) === "legacy" && !item.about)) continue;
+    if (!activeFact(item, meta, now) || !safeMemoryText(item.text, 120) || meta.kind === "taboo") continue;
     const key = meta.scope + "/" + meta.kind;
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key).push({ item, meta });
@@ -52,13 +52,34 @@ export function applySupersedes(state, candidates, ops, ownerQQ, now) {
   return { changed: count > 0, count };
 }
 
-export function registerMemoryGraph(api, { now = Date.now, ask = askLiteJson } = {}) {
+export function registerMemoryGraph(api, { now = Date.now, ask = (opts) => askLiteJson(opts, api) } = {}) {
   let running = false;
   let lastRun = null;
-  async function dedupeMemory() {
+  let lastArchiveCheck = null;
+  function archiveLegacy({ force = false } = {}) {
     const memory = api.use("memory");
     const cfg = api.config();
-    if (!memory?.editScopedState || cfg.memory?.enabled === false || cfg.dryRun) return { ok: false, disabled: true };
+    const time = now();
+    if (!memory?.archiveScopedFacts || cfg.enabled === false || cfg.memory?.enabled === false || cfg.dryRun) return null;
+    if (!force && lastArchiveCheck !== null && time - lastArchiveCheck < DAY) return null;
+    try {
+      const result = memory.archiveScopedFacts((item) => {
+        const meta = memoryMetadata(item, cfg.ownerQQ);
+        return isMemoryFact(item) && scopeType(meta.scope) === "legacy" &&
+          meta.lastSeenAt > 0 && time - meta.lastSeenAt >= 90 * DAY;
+      }, time);
+      lastArchiveCheck = time;
+      return result;
+    } catch (error) {
+      api.log.warn("[memory-graph] legacy 归档失败，主库记录保留：" + (error.code || error.name));
+      return { ok: false };
+    }
+  }
+
+  async function dedupeMemory({ localOnly = false } = {}) {
+    const memory = api.use("memory");
+    const cfg = api.config();
+    if (!memory?.editScopedState || cfg.enabled === false || cfg.memory?.enabled === false || cfg.dryRun) return { ok: false, disabled: true };
     if (running) return { ok: false, running: true };
     running = true;
     try {
@@ -69,9 +90,24 @@ export function registerMemoryGraph(api, { now = Date.now, ask = askLiteJson } =
       let failures = 0;
       for (const list of buckets.values()) {
         if (list.length < 2) continue;
-        // Keep the owner-only history out of the auxiliary model.
-        if (["private:owner", "legacy:" + owner].includes(list[0].meta.scope)) continue;
-        const batch = list.sort((a, b) => a.meta.lastSeenAt - b.meta.lastSeenAt).slice(-40);
+        const scope = list[0].meta.scope;
+        if (localOnly && scopeType(scope) !== "legacy") continue;
+        let batch = list.sort((a, b) => a.meta.lastSeenAt - b.meta.lastSeenAt).slice(-40);
+        if (scopeType(scope) === "legacy") {
+          const newest = new Map();
+          const exact = [];
+          for (const entry of [...batch].reverse()) {
+            const key = normalizedText(entry.item.text);
+            if (!key) continue;
+            if (newest.has(key)) exact.push({ oldId: entry.item.id, byId: newest.get(key).item.id });
+            else newest.set(key, entry);
+          }
+          const entries = new Map(batch.map((entry) => [entry.item.id, entry]));
+          superseded += memory.editScopedState((state) => applySupersedes(state, entries, exact, owner, now())).count;
+          batch = [...newest.values()].reverse();
+          if (localOnly || !qqId(list[0].item.about) || scope === "legacy:" + owner || batch.length < 2) continue;
+        }
+        if (scope === "private:owner") continue;
         const candidates = new Map(batch.map((entry) => [entry.item.id, entry]));
         try {
           const result = await ask({
@@ -83,14 +119,15 @@ export function registerMemoryGraph(api, { now = Date.now, ask = askLiteJson } =
           superseded += memory.editScopedState((state) => applySupersedes(state, candidates, result.supersede, owner, now())).count;
         } catch { failures++; }
       }
-      if (!failures) {
+      if (!localOnly && !failures) {
         lastRun = now();
         memory.editScopedState((state) => {
           state.memoryV2Maintenance = { ...state.memoryV2Maintenance, lastDedupe: lastRun };
           return { changed: true };
         });
       }
-      return { ok: failures === 0, superseded, failures, lastRun };
+      const archival = archiveLegacy();
+      return { ok: failures === 0 && archival?.ok !== false, superseded, failures, lastRun, archival };
     } finally { running = false; }
   }
 
@@ -99,10 +136,17 @@ export function registerMemoryGraph(api, { now = Date.now, ask = askLiteJson } =
     if (!memory?.scopedState) return { ok: false };
     const state = memory.scopedState();
     const rows = state.items || [];
-    const active = rows.filter((item) => activeFact(item, memoryMetadata(item, api.config().ownerQQ), now())).length;
-    return { ok: true, total: rows.length, active, superseded: rows.filter((item) => item.supersededBy).length, lastRun: lastRun || state.memoryV2Maintenance?.lastDedupe || null };
+    const owner = api.config().ownerQQ;
+    const active = rows.filter((item) => activeFact(item, memoryMetadata(item, owner), now())).length;
+    const inMain = rows.filter((item) => isMemoryFact(item) && scopeType(memoryMetadata(item, owner).scope) === "legacy").length;
+    return {
+      ok: true, total: rows.length, active, superseded: rows.filter((item) => item.supersededBy).length,
+      lastRun: lastRun || state.memoryV2Maintenance?.lastDedupe || null,
+      legacy: { inMain, ...(memory.legacyArchiveStatus?.() || {}) },
+    };
   }
   api.every(DAY, dedupeMemory, "按作用域整理记忆");
+  api.later?.(60_000, () => dedupeMemory({ localOnly: true }));
   api.route("/memory/health", health);
   // The legacy extension route can be reached outside the admin surface. Keep it read-only.
   api.route("/memory/dedupe", () => ({ ...health(), scheduled: true }));
@@ -110,5 +154,5 @@ export function registerMemoryGraph(api, { now = Date.now, ask = askLiteJson } =
     if (id === "memory") api.use("memory")?.editScopedState?.((state) => editMetadata(state, api.config().ownerQQ));
   });
   api.use("memory")?.editScopedState?.((state) => editMetadata(state, api.config().ownerQQ));
-  return { dedupeMemory, health };
+  return { dedupeMemory, archiveLegacy, health };
 }

@@ -3,12 +3,12 @@
 // - 自动融合：昨日手账 carryover + 4条生活长线 + 日本校历/季节事件 + 千叶真实天气
 // - 每时段结构化 { place, activity, brotherHook }，注入「刚才 → 此刻 → 晚点」时间流动感，并直连 kirino_take_selfie
 
+import { aurabotPath } from "./runtime.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
 import { askLiteJson } from "./sf-lite.mjs";
 import { getChibaWeather } from "./weather-chiba.mjs";
 
-const MOOD_FILE = "/home/ubuntu/.dsh/plugins-data/aurabot/mood.json";
 const KIRINO_MOOD_FLOOR = 44;
 
 const SLOT_ORDER = [
@@ -33,12 +33,12 @@ const BROTHER_CONSULT_ARCS = [
   "……人生咨询 有！沙织周末拉了个线下宅友茶会，你说我穿哪套去既显眼又不会被认出是模特？",
 ];
 
-const COMMUNITY_PACK_FILE = "/home/ubuntu/.dsh/plugins-data/aurabot/modules-data/community-contrib/community-pack.json";
 
-function getMergedConsultArcs() {
+function getMergedConsultArcs(api) {
+  const communityPackFile = aurabotPath(api, "modules-data", "community-contrib", "community-pack.json");
   try {
-    if (existsSync(COMMUNITY_PACK_FILE)) {
-      const pack = JSON.parse(readFileSync(COMMUNITY_PACK_FILE, "utf8"));
+    if (existsSync(communityPackFile)) {
+      const pack = JSON.parse(readFileSync(communityPackFile, "utf8"));
       if (Array.isArray(pack?.extraConsultArcs) && pack.extraConsultArcs.length) {
         return [...BROTHER_CONSULT_ARCS, ...pack.extraConsultArcs.filter((x) => typeof x === "string" && x.trim())];
       }
@@ -93,19 +93,19 @@ function kirinoMoodVibe(val) {
   return "气鼓鼓炸毛（毒舌好胜但精力十足，绝不哭唧唧抑郁）";
 }
 
-function stabilizeKirinoMood(logFn) {
+function stabilizeKirinoMood(moodFile, logFn) {
   try {
-    if (!existsSync(MOOD_FILE)) return;
-    const st = JSON.parse(readFileSync(MOOD_FILE, "utf8"));
+    if (!existsSync(moodFile)) return;
+    const st = JSON.parse(readFileSync(moodFile, "utf8"));
     const cur = Number(st?.value);
     if (Number.isFinite(cur) && cur < KIRINO_MOOD_FLOOR) {
       const next = Math.min(62, Math.max(50, Math.round(cur + 28)));
       st.value = next;
       st.at = Date.now();
       st.reason = "田径少女元气回血（高坂桐乃是好胜炸毛而非抑郁低落）";
-      const tmp = MOOD_FILE + ".tmp";
+      const tmp = moodFile + ".tmp";
       writeFileSync(tmp, JSON.stringify(st, null, 2), "utf8");
-      renameSync(tmp, MOOD_FILE);
+      renameSync(tmp, moodFile);
       if (logFn) logFn(`[circadian v4] 桐乃元气韧性校准: mood ${cur} -> ${next}`);
     }
   } catch {}
@@ -286,7 +286,7 @@ export function registerCircadian(api, lifeMem = null) {
         maxTokens: 1100,
         temperature: 0.72,
         timeoutMs: 20_000,
-      });
+      }, api);
 
       const fb = fallbackSlots(now.isWeekend, now.dateKey);
       const rawOutfit = String(j?.outfit || "").trim();
@@ -319,8 +319,8 @@ export function registerCircadian(api, lifeMem = null) {
   }
 
   loadPlan();
-  stabilizeKirinoMood((m) => api.log.info(m));
-  api.every(10 * 60_000, () => stabilizeKirinoMood((m) => api.log.info(m)), "桐乃元气情绪韧性校准");
+  stabilizeKirinoMood(aurabotPath(api, "mood.json"), (m) => api.log.info(m));
+  api.every(10 * 60_000, () => stabilizeKirinoMood(aurabotPath(api, "mood.json"), (m) => api.log.info(m)), "桐乃元气情绪韧性校准");
   const recentConsults = [];
   let groupAngleCursor = 0;
   api.later(4000, () => ensureDailyPlan(false));
@@ -383,7 +383,7 @@ export function registerCircadian(api, lifeMem = null) {
     if (info.source === "speakup" || (!info.senderId && SPEAKUP_PROMPT_RE.test(joined))) {
       if (isPrivateOwner) {
         if (Math.random() < 0.45) {
-          const allArcs = getMergedConsultArcs();
+          const allArcs = getMergedConsultArcs(api);
           const pool = allArcs.filter((x) => !recentConsults.includes(x));
           const pick = (pool.length ? pool : allArcs)[Math.floor(Math.random() * (pool.length || allArcs.length))];
           recentConsults.push(pick);

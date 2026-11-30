@@ -3,12 +3,10 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { aurabotPath, siliconFlowKey } from "./runtime.mjs";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const SF_CFG_PATH = "/home/ubuntu/.dsh/plugins-data/aurabot/local/siliconflow-tts.json";
-const CANON_LINES_PATH = join(HERE, "kirino-canon-lines.json");
-const VEC_CACHE_PATH = "/home/ubuntu/.dsh/plugins-data/aurabot/modules-data/kirino-chat/lore-vectors-v2.json";
 const EMBED_MODEL = "BAAI/bge-m3";
 const LORE_SIM_THRESHOLD = 0.63;
 const FEWSHOT_SIM_THRESHOLD = 0.58;
@@ -155,11 +153,11 @@ const CORE_FEWSHOTS = [
   { id: "fs_confess", embedText: "我喜欢你 做我女朋友 告白 谈恋爱 结婚", example: "拒绝恋爱话头→「哈？别乱讲|||……去聊梅露露新一集啦」" },
 ];
 
-function loadFewShots() {
+function loadFewShots(canonLinesPath) {
   const list = [...CORE_FEWSHOTS];
   try {
-    if (existsSync(CANON_LINES_PATH)) {
-      const canon = JSON.parse(readFileSync(CANON_LINES_PATH, "utf8"));
+    if (existsSync(canonLinesPath)) {
+      const canon = JSON.parse(readFileSync(canonLinesPath, "utf8"));
       if (Array.isArray(canon)) {
         for (const c of canon) {
           const line = String(c?.line || "").trim();
@@ -179,123 +177,6 @@ function loadFewShots() {
   return list;
 }
 
-const FEWSHOTS = loadFewShots();
-
-let vecStore = null; // { hash, entries: {id: number[]}, fewshots: {id: number[]} }
-let initPromise = null;
-const queryCache = new Map();
-
-function getSfKey() {
-  try {
-    if (!existsSync(SF_CFG_PATH)) return "";
-    return String(JSON.parse(readFileSync(SF_CFG_PATH, "utf8")).apiKey || "").trim();
-  } catch { return ""; }
-}
-
-function catalogHash() {
-  const blob = JSON.stringify({
-    e: ENTRIES.map((x) => [x.id, x.embedText]),
-    f: FEWSHOTS.map((x) => [x.id, x.embedText]),
-    m: EMBED_MODEL,
-  });
-  return createHash("sha256").update(blob).digest("hex").slice(0, 16);
-}
-
-function cosine(a, b) {
-  if (!a || !b || a.length !== b.length) return 0;
-  let dot = 0, na = 0, nb = 0;
-  for (let i = 0; i < a.length; i++) {
-    dot += a[i] * b[i];
-    na += a[i] * a[i];
-    nb += b[i] * b[i];
-  }
-  return na && nb ? dot / (Math.sqrt(na) * Math.sqrt(nb)) : 0;
-}
-
-async function fetchEmbeddingsBatch(texts, timeoutMs = 15_000) {
-  const apiKey = getSfKey();
-  if (!apiKey || !texts.length) return null;
-  const out = [];
-  // SiliconFlow embeddings batch size <= 32 is safest & fastest
-  for (let i = 0; i < texts.length; i += 32) {
-    const chunk = texts.slice(i, i + 32);
-    const res = await fetch("https://api.siliconflow.cn/v1/embeddings", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: EMBED_MODEL, input: chunk }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const rows = Array.isArray(data?.data) ? data.data.sort((a, b) => a.index - b.index) : [];
-    if (rows.length !== chunk.length) return null;
-    for (const r of rows) out.push(r.embedding);
-  }
-  return out;
-}
-
-async function ensureVectors() {
-  const h = catalogHash();
-  if (vecStore && vecStore.hash === h) return vecStore;
-  if (initPromise) return initPromise;
-  initPromise = (async () => {
-    try {
-      if (existsSync(VEC_CACHE_PATH)) {
-        const saved = JSON.parse(readFileSync(VEC_CACHE_PATH, "utf8"));
-        if (saved?.hash === h && saved.entries && saved.fewshots) {
-          vecStore = saved;
-          return vecStore;
-        }
-      }
-    } catch {}
-    try {
-      const texts = [...ENTRIES.map((x) => x.embedText), ...FEWSHOTS.map((x) => x.embedText)];
-      const vecs = await fetchEmbeddingsBatch(texts, 15_000);
-      if (vecs && vecs.length === texts.length) {
-        const entries = {};
-        const fewshots = {};
-        ENTRIES.forEach((x, i) => { entries[x.id] = vecs[i]; });
-        FEWSHOTS.forEach((x, i) => { fewshots[x.id] = vecs[ENTRIES.length + i]; });
-        vecStore = { hash: h, entries, fewshots };
-        try {
-          mkdirSync(dirname(VEC_CACHE_PATH), { recursive: true });
-          const tmp = VEC_CACHE_PATH + ".tmp";
-          writeFileSync(tmp, JSON.stringify(vecStore), "utf8");
-          renameSync(tmp, VEC_CACHE_PATH);
-        } catch {}
-        return vecStore;
-      }
-    } catch {}
-    return null;
-  })().finally(() => { initPromise = null; });
-  return initPromise;
-}
-
-export async function embedQuery(text) {
-  const key = String(text || "").trim().slice(0, 180);
-  if (!key || key.length < 2) return null;
-  const cached = queryCache.get(key);
-  if (cached && Date.now() - cached.ts < 300_000) return cached.vec;
-  try {
-    const vecs = await fetchEmbeddingsBatch([key], 2200);
-    if (!vecs?.[0]) return null;
-    if (queryCache.size >= 100) queryCache.delete(queryCache.keys().next().value);
-    queryCache.set(key, { ts: Date.now(), vec: vecs[0] });
-    return vecs[0];
-  } catch {
-    return null;
-  }
-}
-
-export function getLorebookStats() {
-  return {
-    entriesCount: ENTRIES.length,
-    fewShotsCount: FEWSHOTS.length,
-    canonLoaded: FEWSHOTS.length - CORE_FEWSHOTS.length,
-    vectorsReady: Boolean(vecStore),
-  };
-}
-
 export function matchLoreNotes(text) {
   const s = String(text || "");
   if (!s) return [];
@@ -307,42 +188,176 @@ export function matchLoreNotes(text) {
   return hits;
 }
 
-export async function matchLoreHybrid(text) {
-  const s = String(text || "").trim();
-  if (!s) return { loreNotes: [], fewShots: [], mode: "empty" };
+function createLorebook(api) {
+  const FEWSHOTS = loadFewShots(join(api?.dir || HERE, "kirino-canon-lines.json"));
+  const vecCachePath = api?.dataDir?.("lore-vectors-v2.json") || aurabotPath(null, "modules-data", "kirino-chat", "lore-vectors-v2.json");
 
-  const store = await ensureVectors();
-  const qVec = store ? await embedQuery(s) : null;
+  let vecStore = null; // { hash, entries: {id: number[]}, fewshots: {id: number[]} }
+  let initPromise = null;
+  const queryCache = new Map();
 
-  // 1. Score lore entries (strictly cap at 2 most relevant entries to keep context super lean!)
-  const scoredLore = ENTRIES.map((e) => {
-    const kw = e.re.test(s) ? 1.0 : 0;
-    const sim = qVec && store?.entries?.[e.id] ? cosine(qVec, store.entries[e.id]) : 0;
-    const score = kw > 0 ? 1.0 + sim : (sim >= LORE_SIM_THRESHOLD ? sim : 0);
-    return { id: e.id, note: e.note, score, kw: kw > 0, sim: Number(sim.toFixed(3)) };
-  })
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 2);
-
-  // 2. Score dynamic canon Style-RAG exemplars (top 2 -> ~80-120 chars max!)
-  let fewShots = [];
-  if (qVec && store?.fewshots) {
-    fewShots = FEWSHOTS.map((f) => ({
-      id: f.id,
-      example: f.example,
-      sim: cosine(qVec, store.fewshots[f.id]),
-    }))
-      .filter((x) => x.sim >= FEWSHOT_SIM_THRESHOLD)
-      .sort((a, b) => b.sim - a.sim)
-      .slice(0, 2)
-      .map((x) => x.example);
+  function catalogHash() {
+    const blob = JSON.stringify({
+      e: ENTRIES.map((x) => [x.id, x.embedText]),
+      f: FEWSHOTS.map((x) => [x.id, x.embedText]),
+      m: EMBED_MODEL,
+    });
+    return createHash("sha256").update(blob).digest("hex").slice(0, 16);
   }
 
-  return {
-    loreNotes: scoredLore.map((x) => x.note),
-    fewShots,
-    matchedIds: scoredLore.map((x) => `${x.id}(${x.kw ? "kw+" : ""}${x.sim})`),
-    mode: qVec ? "hybrid" : "keyword-only",
-  };
+  function cosine(a, b) {
+    if (!a || !b || a.length !== b.length) return 0;
+    let dot = 0, na = 0, nb = 0;
+    for (let i = 0; i < a.length; i++) {
+      dot += a[i] * b[i];
+      na += a[i] * a[i];
+      nb += b[i] * b[i];
+    }
+    return na && nb ? dot / (Math.sqrt(na) * Math.sqrt(nb)) : 0;
+  }
+
+  async function fetchEmbeddingsBatch(texts, timeoutMs = 15_000) {
+    const apiKey = siliconFlowKey(api);
+    if (!apiKey || !texts.length) return null;
+    const out = [];
+    // SiliconFlow embeddings batch size <= 32 is safest & fastest
+    for (let i = 0; i < texts.length; i += 32) {
+      const chunk = texts.slice(i, i + 32);
+      const res = await fetch("https://api.siliconflow.cn/v1/embeddings", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model: EMBED_MODEL, input: chunk }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      const rows = Array.isArray(data?.data) ? data.data.sort((a, b) => a.index - b.index) : [];
+      if (rows.length !== chunk.length) return null;
+      for (const r of rows) out.push(r.embedding);
+    }
+    return out;
+  }
+
+  async function ensureVectors() {
+    const h = catalogHash();
+    if (vecStore && vecStore.hash === h) return vecStore;
+    if (initPromise) return initPromise;
+    initPromise = (async () => {
+      try {
+        if (existsSync(vecCachePath)) {
+          const saved = JSON.parse(readFileSync(vecCachePath, "utf8"));
+          if (saved?.hash === h && saved.entries && saved.fewshots) {
+            vecStore = saved;
+            return vecStore;
+          }
+        }
+      } catch {}
+      try {
+        const texts = [...ENTRIES.map((x) => x.embedText), ...FEWSHOTS.map((x) => x.embedText)];
+        const vecs = await fetchEmbeddingsBatch(texts, 15_000);
+        if (vecs && vecs.length === texts.length) {
+          const entries = {};
+          const fewshots = {};
+          ENTRIES.forEach((x, i) => { entries[x.id] = vecs[i]; });
+          FEWSHOTS.forEach((x, i) => { fewshots[x.id] = vecs[ENTRIES.length + i]; });
+          vecStore = { hash: h, entries, fewshots };
+          try {
+            mkdirSync(dirname(vecCachePath), { recursive: true });
+            const tmp = vecCachePath + ".tmp";
+            writeFileSync(tmp, JSON.stringify(vecStore), "utf8");
+            renameSync(tmp, vecCachePath);
+          } catch {}
+          return vecStore;
+        }
+      } catch {}
+      return null;
+    })().finally(() => { initPromise = null; });
+    return initPromise;
+  }
+
+  async function embedQuery(text) {
+    const key = String(text || "").trim().slice(0, 180);
+    if (!key || key.length < 2) return null;
+    const cached = queryCache.get(key);
+    if (cached && Date.now() - cached.ts < 300_000) return cached.vec;
+    try {
+      const vecs = await fetchEmbeddingsBatch([key], 2200);
+      if (!vecs?.[0]) return null;
+      if (queryCache.size >= 100) queryCache.delete(queryCache.keys().next().value);
+      queryCache.set(key, { ts: Date.now(), vec: vecs[0] });
+      return vecs[0];
+    } catch {
+      return null;
+    }
+  }
+
+  function getLorebookStats() {
+    return {
+      entriesCount: ENTRIES.length,
+      fewShotsCount: FEWSHOTS.length,
+      canonLoaded: FEWSHOTS.length - CORE_FEWSHOTS.length,
+      vectorsReady: Boolean(vecStore),
+    };
+  }
+
+  async function matchLoreHybrid(text) {
+    const s = String(text || "").trim();
+    if (!s) return { loreNotes: [], fewShots: [], mode: "empty" };
+
+    const store = await ensureVectors();
+    const qVec = store ? await embedQuery(s) : null;
+
+    // 1. Score lore entries (strictly cap at 2 most relevant entries to keep context super lean!)
+    const scoredLore = ENTRIES.map((e) => {
+      const kw = e.re.test(s) ? 1.0 : 0;
+      const sim = qVec && store?.entries?.[e.id] ? cosine(qVec, store.entries[e.id]) : 0;
+      const score = kw > 0 ? 1.0 + sim : (sim >= LORE_SIM_THRESHOLD ? sim : 0);
+      return { id: e.id, note: e.note, score, kw: kw > 0, sim: Number(sim.toFixed(3)) };
+    })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 2);
+
+    // 2. Score dynamic canon Style-RAG exemplars (top 2 -> ~80-120 chars max!)
+    let fewShots = [];
+    if (qVec && store?.fewshots) {
+      fewShots = FEWSHOTS.map((f) => ({
+        id: f.id,
+        example: f.example,
+        sim: cosine(qVec, store.fewshots[f.id]),
+      }))
+        .filter((x) => x.sim >= FEWSHOT_SIM_THRESHOLD)
+        .sort((a, b) => b.sim - a.sim)
+        .slice(0, 2)
+        .map((x) => x.example);
+    }
+
+    return {
+      loreNotes: scoredLore.map((x) => x.note),
+      fewShots,
+      matchedIds: scoredLore.map((x) => `${x.id}(${x.kw ? "kw+" : ""}${x.sim})`),
+      mode: qVec ? "hybrid" : "keyword-only",
+    };
+  }
+  return { embedQuery, getLorebookStats, matchLoreHybrid };
+}
+
+const lorebooks = new WeakMap();
+let standalone;
+function lorebookFor(api) {
+  if (!api?.dataDir) return standalone ??= createLorebook();
+  if (!lorebooks.has(api.dataDir)) lorebooks.set(api.dataDir, createLorebook(api));
+  return lorebooks.get(api.dataDir);
+}
+
+export function embedQuery(text, api) {
+  return lorebookFor(api).embedQuery(text);
+}
+
+export function getLorebookStats(api) {
+  return lorebookFor(api).getLorebookStats();
+}
+
+export function matchLoreHybrid(text, api) {
+  return lorebookFor(api).matchLoreHybrid(text);
 }

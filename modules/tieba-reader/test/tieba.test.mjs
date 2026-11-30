@@ -64,11 +64,13 @@ test('already-bound tools resolve current module exports after a hot reload', as
     use:()=>current};
   moduleDef.setup(api,{renderPage:async()=>({})});
   const tools=builders[0]({chat:{kind:'private'},level:'social'});
-  assert.ok(tools.some(t=>t.name==='tieba_reader_status'));
+  const boundStatus=tools.find(t=>t.name==='tieba_reader_status');
+  assert.ok(boundStatus);
   const boundRead=tools.find(t=>t.name==='tieba_read');
-  current={version:'new',read:async()=>({ok:true,title:'NEW_BROWSER_RESULT'})};
+  current={version:'new',read:async()=>({ok:true,title:'NEW_BROWSER_RESULT'}),status:()=>({ok:true,views:2})};
   const r=await boundRead.execute({url:'https://tieba.baidu.com/p/12345678'});
   assert.equal(r.title,'NEW_BROWSER_RESULT');
+  assert.deepEqual(await boundStatus.execute(),{ok:true,views:2});
 });
 
 test('login check falls back to newmoindex and tbs when json_userinfo is gone', async () => {

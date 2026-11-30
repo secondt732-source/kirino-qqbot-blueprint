@@ -92,12 +92,12 @@
     "privateDefault": {
       "provider": "siliconflow",
       "model": "Pro/moonshotai/Kimi-K2.6",
-      "reasoningEffort": ""
+      "reasoningEffort": "high"
     },
     "groupDefault": {
       "provider": "deepseek-official",
       "model": "deepseek-flash",
-      "reasoningEffort": "high"
+      "reasoningEffort": "off"
     },
     "privates": {},
     "groups": {}
@@ -594,6 +594,14 @@
   "modules": {},
   "safeMode": false,
   "ext": {
+    "kirino-chat": {
+      "pythonBin": "",
+      "gatewayContainer": "kirino-snowluma",
+      "onebotStandardOnly": false
+    },
+    "group-daily": {
+      "pythonBin": ""
+    },
     "meme-wiki": {
       "enabled": true,
       "autoSync": true,

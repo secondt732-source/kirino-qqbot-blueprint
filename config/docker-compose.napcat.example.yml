@@ -1,20 +1,20 @@
 # NapCat QQ OneBot v11 Gateway (Docker Compose Example)
-# Legacy example. Current deployments use docker-compose.snowluma.example.yml.
-# Security: Bind WebUI (6099) and OneBot WS/HTTP (16301) ONLY to 127.0.0.1!
-# Access WebUI remotely via SSH local port forwarding (see tools/kirino-panel-launcher.example.sh).
+# Fallback gateway. Configure OneBot forward WS and HTTP in the NapCat WebUI.
+# Different loopback ports let you validate the UI before replacing the active gateway.
 services:
   napcat:
-    image: mlikiowa/napcat-docker:latest
-    container_name: kirino-napcat
+    image: "${NAPCAT_IMAGE:-mlikiowa/napcat-docker:latest}"
+    container_name: "${NAPCAT_CONTAINER_NAME:-kirino-napcat}"
     restart: unless-stopped
+    shm_size: 512m
     environment:
-      - ACCOUNT=<YOUR_BOT_QQ>
-      - NAPCAT_UID=1000
-      - NAPCAT_GID=1000
-      - TZ=Asia/Shanghai
+      NAPCAT_UID: "${NAPCAT_UID:-1000}"
+      NAPCAT_GID: "${NAPCAT_GID:-1000}"
+      TZ: Asia/Shanghai
     ports:
-      - "127.0.0.1:6099:6099"
-      - "127.0.0.1:16301:16301"
+      - "127.0.0.1:${NAPCAT_WEBUI_PORT:-6099}:6099"
+      - "127.0.0.1:${NAPCAT_WS_PORT:-26301}:3001"
+      - "127.0.0.1:${NAPCAT_HTTP_PORT:-26300}:3000"
     volumes:
       - ./napcat/config:/app/napcat/config
       - ./napcat/qq:/app/.config/QQ

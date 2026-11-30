@@ -4,11 +4,11 @@
 // 3. owner-memory.json：自动从私聊学习哥哥习惯、相识纪念与短期「嘴硬牵挂清单」（严格与群聊隔离）
 // 4. 私聊专属暗号「偷看手账 / 看手账 / 生活长线」：仅哥哥本人私聊可触发，非主人或群聊完全静默
 
+import { aurabotPath } from "./runtime.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { askLiteJson } from "./sf-lite.mjs";
 
-const CHATLOG_DIR = "/home/ubuntu/.dsh/plugins-data/aurabot/chatlog";
 const PEEK_RE = /^[/／]?(?:偷看手[账帐]|看手[账帐]|偷看日记|看日记|桐乃手[账帐]|手[账帐]|生活长线|成长线|我的记忆)(?:\s+(\d+))?$/;
 
 const DEFAULT_ARCS = {
@@ -108,8 +108,8 @@ function mergeUniqueStrings(baseArr, incomingArr, maxLen = 8, maxItemChars = 28)
   return out.slice(-maxLen);
 }
 
-function readOwnerPrivateChatForDate(dateKey, ownerQQ) {
-  const file = join(CHATLOG_DIR, `${dateKey}.jsonl`);
+function readOwnerPrivateChatForDate(chatlogDir, dateKey, ownerQQ) {
+  const file = join(chatlogDir, `${dateKey}.jsonl`);
   if (!existsSync(file)) return [];
   const targetChat = `private:${ownerQQ}`;
   const out = [];
@@ -130,6 +130,7 @@ function readOwnerPrivateChatForDate(dateKey, ownerQQ) {
 }
 
 export function registerLifeMemory(api) {
+  const chatlogDir = aurabotPath(api, "chatlog");
   const arcsFile = api.dataDir("life-arcs.json");
   const diaryFile = api.dataDir("kirino-diary.json");
   const ownerFile = api.dataDir("owner-memory.json");
@@ -184,7 +185,7 @@ export function registerLifeMemory(api) {
     reflecting = true;
     try {
       const ownerQQ = String(api.config?.()?.ownerQQ || "");
-      const ownerLines = ownerQQ ? readOwnerPrivateChatForDate(dateKey, ownerQQ) : [];
+      const ownerLines = ownerQQ ? readOwnerPrivateChatForDate(chatlogDir, dateKey, ownerQQ) : [];
       const plan = readJson(planFile, null);
       const dayPlanText =
         plan && plan.date === dateKey
@@ -215,7 +216,7 @@ export function registerLifeMemory(api) {
         maxTokens: 700,
         temperature: 0.65,
         timeoutMs: 25_000,
-      });
+      }, api);
 
       if (!j || !j.entry) {
         return { ok: false, reason: "lite llm returned empty" };
@@ -303,7 +304,7 @@ export function registerLifeMemory(api) {
       return;
     }
     const yKey = getBeijingNow(-1).dateKey;
-    if (!diaryList.some((d) => d.date === yKey) && existsSync(join(CHATLOG_DIR, `${yKey}.jsonl`))) {
+    if (!diaryList.some((d) => d.date === yKey) && existsSync(join(chatlogDir, `${yKey}.jsonl`))) {
       reflectDate(yKey);
     }
   }

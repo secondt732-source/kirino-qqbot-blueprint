@@ -5,6 +5,7 @@
 // - 严格防重复回复 (handledMsgIds 持久化去重)、防撞车 (跳过 25 秒内刚到的实时消息)、防刷屏 (每轮 ≥5 分钟冷却、每群错峰 3.5 秒)
 // - 0 额外 LLM 工具！支持哥哥随时发「补漏」手动触发一次。
 
+import { gatewayExtensionsEnabled } from "./runtime.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
 import { cleanAiFlavor } from "./deai.mjs";
@@ -119,6 +120,7 @@ export function registerReconnectCatchup(api) {
 
   async function runCatchup({ force = false, dryRun = false, trigger = "auto" } = {}) {
     const cfg = api.config();
+    if (!gatewayExtensionsEnabled(api)) return { ok: true, skipped: true, reason: "standard-only", recoveredChats: 0, recoveredMsgs: 0 };
     if (running) return { ok: false, reason: "already running", recoveredChats: 0, recoveredMsgs: 0 };
     if (!cfg.enabled || cfg.dryRun) return { ok: false, reason: "bot disabled", recoveredChats: 0, recoveredMsgs: 0 };
     if (api.core?.onebot?.state !== "connected") return { ok: false, reason: "onebot not connected", recoveredChats: 0, recoveredMsgs: 0 };

@@ -97,33 +97,55 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
   const sessionTiers = new WeakMap();
   const avoid = new Map();
   let vectorBusy = false;
+  let vectorEngine;
+  let cacheGeneration = 0;
   let priorityOverflow = 0;
+  const metrics = {
+    rounds: 0, vectorEligibleRounds: 0, vectorHitRounds: 0,
+    lexicalFallbackRounds: 0, vectorTimeoutRounds: 0, vectorFailedRounds: 0, vectorBusyRounds: 0,
+    vectorSkippedRounds: 0, injectedRounds: 0, injectedCharacters: 0,
+  };
 
   async function vectorScores(query, items) {
-    if (vectorBusy || !items.length || !safeMemoryText(query, 120)) return new Map();
+    if (!items.length || !safeMemoryText(query, 120)) return { state: "skipped" };
     let vector = embed;
     if (!vector) {
       const config = api.config().memory?.vector;
-      if (!config?.enabled || (config.model && config.model !== "BAAI/bge-m3")) return new Map();
+      if (!config?.enabled || (config.model && config.model !== "BAAI/bge-m3")) return { state: "skipped" };
       try {
-        const engine = api.lib("features/memory-vector.js").createVectorIndex({ getConfig: api.config, log: api.log });
-        embed = (texts) => engine.embed(texts);
-        vector = embed;
-      } catch { return new Map(); }
+        vectorEngine ||= api.lib("features/memory-vector.js").createVectorIndex({ getConfig: api.config, log: api.log });
+        vector = (texts) => vectorEngine.embed(texts);
+      } catch { return { state: "failed" }; }
     }
-    const texts = [...new Set([query, ...items.slice(0, 12).map((item) => item.text)])];
+    const candidates = items.slice(0, 12);
+    const texts = [...new Set([query, ...candidates.map((item) => item.text)])];
     const missing = texts.filter((text) => !embeddings.has(text));
     if (missing.length) {
+      if (vectorBusy) return { state: "busy" };
       vectorBusy = true;
+      const generation = cacheGeneration;
       const request = Promise.resolve().then(() => vector(missing)).then((values) => {
-        missing.forEach((key, i) => { if (Array.isArray(values?.[i])) embeddings.set(key, values[i]); });
+        if (generation !== cacheGeneration) return "skipped";
+        missing.forEach((key, i) => {
+          const value = values?.[i];
+          if (Array.isArray(value) && value.length && value.every(Number.isFinite)) embeddings.set(key, value);
+        });
         while (embeddings.size > 100) embeddings.delete(embeddings.keys().next().value);
-      }).catch(() => {}).finally(() => { vectorBusy = false; });
+        return "ready";
+      }).catch(() => "failed").finally(() => { vectorBusy = false; });
       let timeout;
-      try { await Promise.race([request, new Promise((resolve) => { timeout = setTimeout(resolve, 1800); })]); }
+      let state;
+      try { state = await Promise.race([request, new Promise((resolve) => { timeout = setTimeout(() => resolve("timeout"), 1800); })]); }
       finally { clearTimeout(timeout); }
+      if (state !== "ready") return { state };
     }
-    return new Map(items.slice(0, 12).map((item) => [item.text, cosine(embeddings.get(query), embeddings.get(item.text))]));
+    const queryVector = embeddings.get(query);
+    const incompatible = texts.filter((text) => embeddings.get(text)?.length !== queryVector?.length);
+    if (!queryVector || incompatible.length) {
+      for (const text of incompatible) embeddings.delete(text);
+      return { state: "failed" };
+    }
+    return { state: "ready", scores: new Map(candidates.map((item) => [item.text, cosine(embeddings.get(query), embeddings.get(item.text))])) };
   }
 
   function getTier(info) { return sessionTiers.get(info)?.tier || "L0"; }
@@ -131,6 +153,7 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
   function dropCooldown(scope) {
     for (const key of shownAt.keys()) if (key.startsWith(scope + "|")) shownAt.delete(key);
     store.forgetHits(scope);
+    cacheGeneration++;
     embeddings.clear();
   }
 
@@ -203,10 +226,19 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     for (const [key, session] of pendingReminders) if (session.at + 180_000 <= time) pendingReminders.delete(key);
 
     const ordinary = query ? facts.filter((item) => !["taboo", "promise"].includes(item.kind) && !mandatoryText.has(normalizedText(item.text))) : [];
-    const vectors = await vectorScores(query, ordinary);
+    const { state: vectorState, scores: vectors } = await vectorScores(query, ordinary);
+    metrics.rounds++;
+    if (vectorState === "skipped") metrics.vectorSkippedRounds++;
+    else metrics.vectorEligibleRounds++;
+    if (vectorState === "busy") metrics.vectorBusyRounds++;
+    if (vectorState === "failed" || vectorState === "timeout") {
+      metrics.lexicalFallbackRounds++;
+      if (vectorState === "failed") metrics.vectorFailedRounds++;
+      else metrics.vectorTimeoutRounds++;
+    }
     if ((store.control(scope).revision || 0) !== revision) return [...persona.map((text) => ({ type: "text", text })), ...content];
     const scored = ordinary.map((item) => {
-      const semantic = vectors.get(item.text) || 0;
+      const semantic = vectors?.get(item.text) || 0;
       const lexical = lexicalSimilarity(query, item.text);
       const relevant = Math.max(semantic >= 0.60 ? semantic : 0, lexical);
       const importance = item.kind === "preference" ? 0.6 : 0.4;
@@ -228,7 +260,7 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     const regular = ranked.filter((item) => item.kind !== "thread");
     const display = (item) => (KIND_LABEL[item.kind] || "相关记忆") + "：" + item.text;
 
-    const groupBond = !frozen && uid ? bond.view(chatId, uid) : null;
+    const groupBond = !frozen && uid ? bond?.view(chatId, uid) : null;
     const global = scope && uid ? store.entries("user:" + uid) : null;
     const groupHasMemory = Boolean(!frozen && (profile || fromDb.some((item) => item.scope === scope) || groupBond));
     const coreProfile = group && uid && !frozen && !store.control(scope).forgottenAt && uid !== String(cfg.ownerQQ) ?
@@ -247,8 +279,8 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
       ...regular.map(display),
       ...(!priority.some((line) => line.startsWith(KIND_LABEL.taboo)) && groupBond?.grudge ? ["独立互动印象：" + groupBond.grudge] : []),
       ...((group && query) ? [
-        ...lore.query(group, query).map((value) => ["本群纪事", safeMemoryText(value, 90)]),
-        ...slang.query(group, query).map((value) => ["本群黑话", safeMemoryText(value)]),
+        ...(lore?.query(group, query) || []).map((value) => ["本群纪事", safeMemoryText(value, 90)]),
+        ...(slang?.query(group, query) || []).map((value) => ["本群黑话", safeMemoryText(value)]),
         ["本群规则", safeMemoryText(groupProfile?.rules)],
         ["本群氛围", safeMemoryText(groupProfile?.vibe)],
       ].filter(([, value]) => value).map(([key, value]) => key + "：" + value) : []),
@@ -257,7 +289,13 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     ];
     const block = buildMemoryBlock(priority, [...new Set(candidates)]);
     const included = new Set(block.split("\n"));
-    const hits = ranked.filter((item) => included.has(display(item))).map((item) => [itemKey(item), time + COOLDOWN]);
+    const injectedFacts = ranked.filter((item) => included.has(display(item)));
+    if (injectedFacts.some((item) => (vectors?.get(item.text) || 0) >= 0.60)) metrics.vectorHitRounds++;
+    if (block) {
+      metrics.injectedRounds++;
+      metrics.injectedCharacters += chars(block);
+    }
+    const hits = injectedFacts.map((item) => [itemKey(item), time + COOLDOWN]);
     for (const [key, expires] of hits) shownAt.set(key, expires);
     store.rememberHits(hits);
     for (const [key, rule] of avoid) if (rule.at + 180_000 <= time) avoid.delete(key);
@@ -284,7 +322,16 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
         perScope[meta.scope] = (perScope[meta.scope] || 0) + 1;
       }
     }
-    return { ok: Boolean(memory?.scopedPack), counts, perScope, profiles: store.status(), priorityOverflow };
+    const rate = (count, total) => total ? Number((count / total).toFixed(4)) : 0;
+    return {
+      ok: Boolean(memory?.scopedPack), counts, perScope, profiles: store.status(), priorityOverflow,
+      metrics: {
+        ...metrics,
+        vectorHitRate: rate(metrics.vectorHitRounds, metrics.vectorEligibleRounds),
+        lexicalFallbackRate: rate(metrics.lexicalFallbackRounds, metrics.vectorEligibleRounds),
+        averageInjectedCharacters: metrics.injectedRounds ? Number((metrics.injectedCharacters / metrics.injectedRounds).toFixed(1)) : 0,
+      },
+    };
   }
   return { getTier, dropCooldown, status };
 }

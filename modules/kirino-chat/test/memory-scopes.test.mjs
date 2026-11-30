@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import memoryModule from "../../memory/index.mjs";
-import { chronicleActors } from "../../group-daily/index.mjs";
+import { applyVibeDraft, chronicleActors } from "../../group-daily/index.mjs";
 import { migrateRelationshipUsers, registerRelationship } from "../relationship.mjs";
 import { editMetadata, registerMemoryGraph } from "../memory-graph.mjs";
 import { buildMemoryBlock, PACK_LIMIT, registerMemoryPack } from "../memory-pack.mjs";
@@ -264,7 +264,7 @@ test("quoted opt-out validates author and group, redacts evidence, and zeroes ma
 
 test("vector candidates require 0.60 similarity and embeddings only see eligible scopes", async (t) => {
   const f = fixture(t, [fact("a", A, "青花瓷"), fact("b", A, "蓝布罩"), fact("c", B, "隔壁群资料")]);
-  const { prompt } = register(t, f, {
+  const { prompt, pack } = register(t, f, {
     embed: async (texts) => {
       assert.doesNotMatch(texts.join(" "), /隔壁群资料/);
       return texts.map((text) => text === "青花瓷" ? [0.8, 0.6] : text === "蓝布罩" ? [0.5, Math.sqrt(0.75)] : [1, 0]);
@@ -273,6 +273,94 @@ test("vector candidates require 0.60 similarity and embeddings only see eligible
   const { block } = await prompt(A, "展柜");
   assert.match(block, /青花瓷/);
   assert.doesNotMatch(block, /蓝布罩|隔壁群资料/);
+  assert.equal(pack.status().metrics.vectorHitRounds, 1);
+  assert.equal(pack.status().metrics.averageInjectedCharacters, [...block].length);
+});
+
+test("timeout and embedding failure both count lexical fallback rounds", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture(t, [fact("a", A, "青花瓷"), fact("b", A, "蓝布罩")]);
+  let calls = 0;
+  let release;
+  const { prompt, pack } = register(t, f, {
+    embed() {
+      if (++calls === 1) throw new Error("fixture vector error");
+      return new Promise((resolve) => { release = resolve; });
+    },
+  });
+  assert.match((await prompt(A, "青花瓷")).block, /青花瓷/);
+  const delayed = prompt(A, "蓝布罩");
+  while (!release) await Promise.resolve();
+  t.mock.timers.tick(1800);
+  assert.match((await delayed).block, /蓝布罩/);
+  release(null);
+  const { metrics } = pack.status();
+  assert.equal(metrics.lexicalFallbackRounds, 2);
+  assert.equal(metrics.vectorFailedRounds, 1);
+  assert.equal(metrics.vectorTimeoutRounds, 1);
+  assert.equal(metrics.vectorHitRounds, 0);
+  assert.equal(metrics.lexicalFallbackRate, 1);
+});
+
+test("nightly group outcomes persist across retries and PII sample logs contain no raw candidates", async (t) => {
+  const f = fixture(t);
+  f.api.core.hub.chatLogOf = () => [A, B].flatMap((chatId) => Array.from({ length: 5 }, () => ({
+    chatId, uid: UID, t: T0 - 1000, who: "团子", text: chatId === A ? "我喜欢红茶" : "我喜欢绿茶",
+  })));
+  let failB = true;
+  const learner = registerProfileLearner(f.api, { now: f.now, ask: async ({ prompt }) => {
+    if (prompt.includes("绿茶") && failB) return null;
+    if (prompt.includes("绿茶")) return {};
+    return { likes: [{ text: "喜欢虚构公司", quote: "我喜欢虚构公司", source: "self-stated" }] };
+  } });
+  const first = await learner.learnDay(logDay);
+  assert.equal(first.successfulGroups, 1);
+  assert.equal(first.failedGroups, 1);
+  assert.equal(first.piiBlocked, 1);
+  const body = readFileSync(join(f.dir, "profile-pii-audit.jsonl"), "utf8");
+  assert.doesNotMatch(body, /虚构公司|红茶|团子|group:|201/);
+  assert.deepEqual(JSON.parse(body).samples[0].rules, ["affiliation"]);
+  failB = false;
+  assert.equal((await learner.learnDay(logDay)).successfulGroups, 2);
+  assert.equal(learner.store.status().failedGroups, 0);
+  assert.equal(learner.store.status().piiBlocked, 1);
+});
+
+test("legacy dedupe, failed archive, successful retry and age limits preserve other records", async (t) => {
+  const f = fixture(t, [
+    fact("old", "", "旧事实", T0 - 91 * DAY, { about: "" }),
+    fact("dup-old", "", "同一个事实。", T0 - 20 * DAY, { about: "" }),
+    fact("dup-new", "", "同一个事实", T0 - 10 * DAY, { about: "" }),
+    fact("taboo", "", "同一个事实", T0 - 20 * DAY, { about: "", memoryV2: { kind: "taboo" } }),
+    fact("event", "", "旧事件", T0 - 100 * DAY, { source: "event" }),
+    fact("member", A, "本群事实", T0 - 100 * DAY),
+  ]);
+  const graph = registerMemoryGraph(f.api, { now: f.now, ask: async () => assert.fail("anonymous legacy stays local") });
+  const path = join(f.dir, "legacy-memory-archive.json");
+  writeFileSync(path, "broken");
+  assert.equal((await graph.dedupeMemory()).ok, false);
+  assert.equal(f.memory.scopedState().items.find(({ id }) => id === "dup-old").supersededBy, "dup-new");
+  assert.equal(f.memory.scopedState().items.find(({ id }) => id === "taboo").supersededBy, undefined);
+  assert.ok(f.memory.scopedState().items.some(({ id }) => id === "old"));
+  rmSync(path);
+  const rev = f.memory.scopedState().rev;
+  assert.equal(graph.archiveLegacy({ force: true }).removed, 1);
+  assert.equal(f.memory.scopedState().rev, rev + 1);
+  assert.equal(graph.archiveLegacy({ force: true }).removed, 0);
+  assert.deepEqual(graph.health().legacy, { inMain: 3, ok: true, archived: 1, lastArchivedAt: T0 });
+  assert.equal(JSON.parse(readFileSync(path, "utf8")).entries[0].item.id, "old");
+  assert.ok(f.memory.scopedState().items.some(({ id }) => id === "event"));
+  assert.ok(f.memory.scopedState().items.some(({ id }) => id === "member"));
+});
+
+test("daily vibe draft stays in its own group and preserves a manual override and locked rules", () => {
+  const manual = { vibe: "人工氛围", rules: "人工群规", rulesLocked: true };
+  const state = { chats: { [A]: { ...manual }, [B]: { vibe: "另一个群" } }, groupProfiles: { [A]: { [UID]: { alias: "团子" } } } };
+  assert.equal(applyVibeDraft(state, "101", logDay, "聊了棋谱", T0).changed, true);
+  assert.deepEqual(state.chats[A], { ...manual, vibeDraft: "聊了棋谱", vibeDraftDate: logDay, vibeDraftUpdatedAt: T0 });
+  assert.equal(applyVibeDraft(state, "101", "2026-11-29", "旧讨论", T0).changed, false);
+  assert.deepEqual(state.chats[B], { vibe: "另一个群" });
+  assert.deepEqual(state.groupProfiles[A], { [UID]: { alias: "团子" } });
 });
 
 test("future appointments have independent quotas and frozen scopes are purged after 30 days", (t) => {
@@ -309,4 +397,40 @@ test("the loopback scope status endpoint counts populated SQLite scopes", (t) =>
   assert.equal(state.ok, true);
   assert.deepEqual(state.counts, { member: 3 });
   assert.deepEqual(state.perScope, { [AS]: 2, [BS]: 1 });
+});
+
+test("the read-only overview denies proxy requests and exposes whitelisted summary fields", (t) => {
+  const f = fixture(t, [fact("one", A, "甲群事实")]);
+  const { pack } = register(t, f);
+  const use = f.api.use;
+  const statuses = {
+    "/bond/status": { ok: true, python: { ok: true }, trackedUsers: 2, top: [{ name: "私有账号", uid: UID }] },
+    "/deai/status": { ok: true, totalReplies: 4, recentFlags: [{ chatId: A }] },
+    "/behavior/status": { ok: true, groupScopes: 1 },
+    "/group-lore/status": { ok: true, groupsTracked: 1, chronicles: { [A]: "私有纪事" } },
+    "/media-guard/status": { ok: true, python: { ok: true } },
+  };
+  const graph = registerMemoryGraph(f.api, { now: f.now });
+  f.api.use = (id) => {
+    if (id === "kirino-chat") return {
+      memoryScopes: () => ({ ...pack.status(), legacy: graph.health().legacy }),
+      registrationStatus: () => ({ bond: { status: "ok" } }),
+      readStatus: (path) => statuses[path],
+    };
+    if (id === "group-daily") return { autoStatus: () => ({ ok: true, state: { results: [{ gid: "101", action: "archived_only" }] } }) };
+    return use(id);
+  };
+  const route = f.routes.get("/memory/overview");
+  const local = { socket: { remoteAddress: "127.0.0.1" }, method: "GET", headers: { host: "127.0.0.1:16190" } };
+  assert.equal(route({ ...local, method: "POST" }).code, 405);
+  assert.equal(route({ ...local, socket: { remoteAddress: "192.0.2.10" } }).code, 403);
+  assert.equal(route({ ...local, headers: { "x-forwarded-for": "127.0.0.1" } }).code, 403);
+  assert.equal(route({ ...local, headers: { host: "external.example" } }).code, 403);
+  const result = route(local);
+  assert.equal(result.ok, true);
+  assert.equal(result.systems.bond.status, "ok");
+  assert.equal(result.facts.member, 1);
+  assert.equal(result.legacy.archived, 0);
+  assert.equal(result.groupDaily.archivedGroups, 1);
+  assert.doesNotMatch(JSON.stringify(result), /私有|group:101|recentFlags|chronicles/);
 });

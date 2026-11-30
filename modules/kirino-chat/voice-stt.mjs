@@ -1,6 +1,7 @@
 // 仿 FunAudioLLM/SenseVoice：听懂 QQ 语音条 + 识别说话人情绪标签，自动注入桐乃上下文
 // 直接复用 SiliconFlow API (FunAudioLLM/SenseVoiceSmall) + ffmpeg 16k WAV 归一化。
 
+import { siliconFlowKey } from "./runtime.mjs";
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +10,6 @@ import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
-const SF_CFG_PATH = '/home/ubuntu/.dsh/plugins-data/aurabot/local/siliconflow-tts.json';
 const STT_MODEL = 'FunAudioLLM/SenseVoiceSmall';
 
 const EMO_MAP = {
@@ -21,13 +21,6 @@ const EMO_MAP = {
   SURPRISED: '惊讶',
   NEUTRAL: '',
 };
-
-function getSfKey() {
-  try {
-    if (!existsSync(SF_CFG_PATH)) return '';
-    return String(JSON.parse(readFileSync(SF_CFG_PATH, 'utf8')).apiKey || '').trim();
-  } catch { return ''; }
-}
 
 function parseSenseVoiceText(rawText) {
   let s = String(rawText || '').trim();
@@ -42,8 +35,8 @@ function parseSenseVoiceText(rawText) {
   return { text: clean, emotion: [...new Set(emotions)].join('、'), raw: s };
 }
 
-export async function transcribeAudioFile(filePath) {
-  const apiKey = getSfKey();
+export async function transcribeAudioFile(filePath, api) {
+  const apiKey = siliconFlowKey(api);
   if (!apiKey) return null;
   const id = randomUUID().slice(0, 10);
   const wavPath = join(tmpdir(), `stt_${id}.wav`);
@@ -136,7 +129,7 @@ export function registerVoiceStt(api) {
     const resolved = await resolveRecordLocalFile(api, seg);
     if (!resolved) return false;
     try {
-      const stt = await transcribeAudioFile(resolved.path);
+      const stt = await transcribeAudioFile(resolved.path, api);
       if (stt?.text) {
         transcribedCount++;
         pending.set(chatId, {
@@ -170,5 +163,5 @@ export function registerVoiceStt(api) {
   });
 
   api.route('/voice/stt-status', () => ({ ok: true, model: STT_MODEL, transcribedCount }));
-  return { transcribeAudioFile };
+  return { transcribeAudioFile: (filePath) => transcribeAudioFile(filePath, api) };
 }

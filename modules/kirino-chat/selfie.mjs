@@ -3,6 +3,7 @@
 // 2. 结构化传参直连 local/image.mjs（强制走官方 TV 动画设定图 + Qwen-Image-Edit-2509 多图角色一致性）
 // 3. api.on("prompt") 严格推入 { type: "text", text } 块，普通闲聊与非主人 0 字符开销
 
+import { aurabotPath } from "./runtime.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -10,8 +11,6 @@ import { pathToFileURL } from "node:url";
 const SELFIE_REQ_RE =
   /自拍|发张照|拍张照|发个照|发照片|来张照|拍一张|发一张.*照|穿搭照|日常照|近照|美照|看看穿搭|看看你(?:穿|现在|今天|在干嘛)|今天.*穿搭|对镜拍|selfie/i;
 
-const IMAGE_SCRIPT = "/home/ubuntu/.dsh/plugins-data/aurabot/local/image.mjs";
-const GALLERY_DIR = "/home/ubuntu/.dsh/plugins-data/aurabot/imagegen";
 
 function getBeijingSlot() {
   const d = new Date(Date.now() + 8 * 3600_000);
@@ -45,15 +44,16 @@ function getTodaySceneSnippet(api) {
   }
 }
 
-function saveSelfieToGallery(buf, label) {
+function saveSelfieToGallery(api, buf, label) {
+  const galleryDir = aurabotPath(api, "imagegen");
   try {
-    mkdirSync(GALLERY_DIR, { recursive: true });
+    mkdirSync(galleryDir, { recursive: true });
     const d = new Date(Date.now() + 8 * 3600_000);
     const stamp = d.toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
     const slug = String(label || "kirino-selfie")
       .replace(/[\\/:*?"<>|\s]+/g, "-")
       .slice(0, 28);
-    const full = join(GALLERY_DIR, `${stamp}-桐乃自拍-${slug}.png`);
+    const full = join(galleryDir, `${stamp}-桐乃自拍-${slug}.png`);
     writeFileSync(full, buf);
     return full;
   } catch {
@@ -146,7 +146,7 @@ export function registerKirinoSelfie(api) {
 
           const startedAt = Date.now();
           const prompt = `高坂桐乃自拍，穿搭：${outfit}，表情：${expression}，场景：${scene}${mirror ? "，对镜拍全身穿搭" : ""}`;
-          const mod = await import(pathToFileURL(IMAGE_SCRIPT).href + "?v=" + Date.now());
+          const mod = await import(pathToFileURL(aurabotPath(api, "local", "image.mjs")).href + "?v=" + Date.now());
           const buf = await mod.default({
             prompt,
             size: "896x1152",
@@ -162,7 +162,7 @@ export function registerKirinoSelfie(api) {
             [{ type: "image", data: { file: "base64://" + buf.toString("base64") } }],
             `[桐乃自拍] ${String(outfit).slice(0, 20)}`
           );
-          const saved = saveSelfieToGallery(buf, `${outfit}-${scene}`);
+          const saved = saveSelfieToGallery(api, buf, `${outfit}-${scene}`);
           const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
           api.log.info(`[selfie] 桐乃自拍已发送 (${chatId}, ${Math.round(buf.length / 1024)}KB, ${sec}s${saved ? ", saved" : ""})`);
           return {

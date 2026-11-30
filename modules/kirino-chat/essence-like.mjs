@@ -1,6 +1,7 @@
 // 桐乃群精华消息记忆 + QQ 资料卡互赞 (NapCat get_essence_msg_list + send_like)
 // - 0 个额外 LLM 工具、严格按群隔离精华老梗、每人每天限赞 1 次防风控
 
+import { gatewayExtensionsEnabled } from "./runtime.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -42,6 +43,7 @@ export function registerEssenceAndLike(api) {
   }
 
   async function syncAllGroupEssences() {
+    if (!gatewayExtensionsEnabled(api)) return;
     const groups = api.config().allow?.groups || [];
     if (!groups.length) return;
     let synced = 0;
@@ -73,7 +75,7 @@ export function registerEssenceAndLike(api) {
   // 1. On-demand per-group essence highlights (0 chars when unrelated; injects only matching gems!)
   const ESS_TRIGGER_RE = /精华|镇群|名言|入典|老梗|圣经|语录/;
   api.on("prompt", (content, info) => {
-    if (!Array.isArray(content) || !info?.chat || info.chat.kind !== "group") return content;
+    if (!gatewayExtensionsEnabled(api) || !Array.isArray(content) || !info?.chat || info.chat.kind !== "group") return content;
     const gid = String(info.chat.groupId || String(info.chat.chatId || "").replace(/^group:/, ""));
     const items = essenceCache[gid]?.items || [];
     if (!items.length) return content;

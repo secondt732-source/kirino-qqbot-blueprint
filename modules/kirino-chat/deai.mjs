@@ -9,8 +9,9 @@ const BLACKLIST = [
   "本小姐", "翻译：", "翻译:", "梗库", "梗百科", "本地库", "查了库",
 ];
 
-const MD_RE = /(\*\*[^*]+\*\*)|(^|\n)\s*#{1,6}\s|(^|\n)\s*\d+[.、]\s|^-{3,}$/m;
-const SPECIAL_TAG_RE = /<voice>[\s\S]*?<\/voice>|<poke>|```[\s\S]*?```|https?:\/\/[^\s，。！？；）】》"']+|\|\|\|/g;
+const MD_RE = /(\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|`[^`\n]+`)|^\s*(?:#{1,6}|[-*•>]|\d+[.、])\s|^-{3,}$/m;
+const INLINE_LINK_RE = /^\[([^\]\n]+)\]\((https?:\/\/[^\s()]+)\)$/;
+const SPECIAL_TAG_RE = /<voice>[\s\S]*?<\/voice>|<poke>|```[\s\S]*?```|\[[^\]\n]+\]\(https?:\/\/[^\s()]+\)|https?:\/\/[^\s，。！？；）】》"']+|\|\|\|/g;
 
 const S3_POOL = [
   "原著高频起手：被问怪话或心虚时用「……停顿」起手或单字微结巴（「……你在说什么啊？」「笨 笨蛋吗你」），绝不生硬复读。",
@@ -27,7 +28,7 @@ const S3_POOL = [
   "三面反差不端着：聊穿搭甜品自信臭美、聊梅露露妹游瞬间破防狂热安利、心软关心时用 ||| 先冲一句再补一句别扭体贴。",
 ];
 
-const FIDELITY_PROBES = [
+export const FIDELITY_PROBES = [
   { id: "01_stranger", scene: "01·陌生人开场(L0)", prompt: "【当前关系：L0 表世界（陌生人）】\n（陌生人私聊）你好 你是桐乃吗 听说你是模特" },
   { id: "02_meruru", scene: "02·提到梅露露(L2)", prompt: "【当前关系：L2 里世界宅友】\n（群友问）梅露露第一季最后一战超燃的！" },
   { id: "03_consult", scene: "03·求助格式(L3)", prompt: "【当前关系：L3 哥哥（唯一核验 QQ <OWNER_QQ>）】\n（哥哥问）你最近有什么烦恼吗" },
@@ -59,11 +60,11 @@ const FIDELITY_PROBES = [
 
 export function inspectAiFlavor(text) {
   const raw = String(text || "").trim();
-  const stripped = raw.replace(SPECIAL_TAG_RE, " ").trim();
-  const chars = stripped.replace(/\s/g, "").length;
+  const stripped = raw.replace(SPECIAL_TAG_RE, (part) => part.match(INLINE_LINK_RE)?.[1] || " ").trim();
+  const chars = [...stripped.replace(/\s/g, "")].length;
   const sents = stripped.split(/[。！？!?…\n]+/).filter((s) => s.trim().length > 0).length;
   const hits = BLACKLIST.filter((w) => stripped.includes(w));
-  const hasMd = MD_RE.test(stripped);
+  const hasMd = MD_RE.test(stripped) || raw.match(SPECIAL_TAG_RE)?.some((part) => INLINE_LINK_RE.test(part)) === true;
   const hasUrl = /https?:\/\//.test(raw);
   const hasCode = /```/.test(raw);
   const hasVoice = /<voice>[\s\S]*?<\/voice>/.test(raw);
@@ -78,48 +79,55 @@ export function cleanAiFlavor(text) {
   const kept = [];
   let work = original.replace(SPECIAL_TAG_RE, (m) => {
     const idx = kept.length;
-    kept.push(m);
-    return `\uE000${idx}\uE001`;
+    const link = m.match(INLINE_LINK_RE);
+    kept.push(link?.[2] || m);
+    return (link ? link[1] + " " : "") + `\uE000${idx}\uE001`;
   });
 
   // 1. Strip Markdown syntax
   work = work
     .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+    .replace(/__([^_\n]+)__|~~([^~\n]+)~~|`([^`\n]+)`/g, (_, bold, strike, code) => bold || strike || code)
+    .replace(/(?<![\w*])\*([^*\n]+)\*(?!\*)|(?<![\w_])_([^_\n]+)_(?!\w)/g, (_, stars, underscores) => stars || underscores)
     .replace(/(^|\n)\s*#{1,6}\s+/g, "$1")
-    .replace(/(^|\n)\s*[-*•]\s+/g, "$1")
+    .replace(/(^|\n)\s*[-*•>]\s+/g, "$1")
     .replace(/(^|\n)\s*\d+[.、]\s+/g, "$1")
     .replace(/(^|\n)\s*-{3,}\s*(\n|$)/g, "$1");
 
   // 2. Strip essay connectors, CS closings, over-empathy, OOC self-reference, robotic translation labels
   work = work
-    .replace(/(?:^|(?<=[。！？!?\n\s]))\s*(?:首先|其次|最后|此外|综上所述|总而言之|总的来说|值得注意的是)[，,、:：\s]*/g, "")
+    .replace(/(?:首先|其次|最后|此外|综上所述|总而言之|总的来说|值得注意的是)[，,、:：\s]*/g, "")
     .replace(/(?:，|,|。|\s)*(?:希望(?:这个回答)?对[你您]有帮助|如果还有(?:什么|任何)(?:问题|需要).*随时(?:找|问|联系)我|有(?:什么|任何)(?:问题|需要)随时(?:找|问|联系)我|请问还有什么(?:可以|能)帮[你您])[^。！？!?\n]*[。！？!?～~]*/g, "")
     .replace(/(?:^|(?<=[。！？!?\n]))\s*(?:我理解你的感受|你一定很难受吧)[，,。！!～~\s]*/g, "")
     .replace(/(?:^|\n)\s*(?:中文)?翻译[：:]\s*/g, "$1")
     .replace(/<face:[^>]+>/gi, "").replace(/本小姐/g, "我")
-    .replace(/(?:我?刚才?)?查了(?:一下)?(?:本地)?(?:梗库|梗百科)[^\n！？!?]*/g, "")
+    .replace(/(?:我)?(?:刚才?)?查了(?:一下)?(?:本地)?(?:梗库|梗百科)[^。！？!?\n]*[。！？!?]*/g, "")
     .replace(/(?:本地)?(?:梗库|梗百科)(?:里)?(?:没有|没这号人|查不到)[^\n！？!?]*/g, "")
     .replace(/——/g, "，")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+  for (const phrase of BLACKLIST) work = work.replaceAll(phrase, "");
 
   // 3. Casual length guardrail (skip if URL, code block, or <voice> tag is present)
   const hasProtectedRich = kept.some((k) => /^https?:\/\/|^```|^<voice>/.test(k));
   if (!hasProtectedRich) {
-    const plainLen = work.replace(/\uE000\d+\uE001/g, "").replace(/\s/g, "").length;
-    if (plainLen > 150) {
-      const parts = work.match(/[^。！？!?\n]+[。！？!?\n]*/g) || [work];
-      let acc = "";
-      let count = 0;
-      for (const part of parts) {
-        const candidate = acc + part;
-        const candLen = candidate.replace(/\uE000\d+\uE001/g, "").replace(/\s/g, "").length;
-        if (count >= 3 || (count >= 1 && candLen > 150)) break;
-        acc = candidate;
-        count++;
+    const parts = work.match(/[^。！？!?\n…]+[。！？!?\n…]*/g) || [work];
+    let remaining = 150;
+    let limited = "";
+    for (const part of parts.slice(0, 3)) {
+      const tokens = part.match(/\uE000\d+\uE001|\s|./gsu) || [];
+      const length = tokens.filter((token) => !/^(?:\s|\uE000\d+\uE001)$/.test(token)).length;
+      if (limited && length > remaining) break;
+      for (const token of tokens) {
+        if (!/^(?:\s|\uE000\d+\uE001)$/.test(token)) {
+          if (remaining === 0) break;
+          remaining--;
+        }
+        limited += token;
       }
-      if (acc.trim()) work = acc.trim();
+      if (remaining <= 0) break;
     }
+    if (parts.length > 3 || remaining <= 0 || limited !== parts.join("")) work = limited;
   }
 
   // 4. QQ-style punctuation: replace Chinese comma/period (，/。) with spaces in plain text (preserves <voice>, URLs, code, ！？……)
@@ -131,7 +139,7 @@ export function cleanAiFlavor(text) {
     .trim();
 
   work = work.replace(/\uE000(\d+)\uE001/g, (_, i) => kept[Number(i)] ?? "");
-  return work.trim() || original.trim();
+  return work.trim() || "这句我先不说了";
 }
 
 function pickTwo(pool) {
@@ -167,15 +175,19 @@ export function registerDeAi(api) {
   });
 
   // ── 3-Layer Anti-Exploit Shield (防谐音/笔名/外号/复读/语音占便宜) ──
-  const EXPLICIT_KINSHIP_MASTER_RE = /(?:爸爸|巴巴|霸霸|爸比|粑粑|芭芭|巴爸|爸巴|拔拔|八八|捌捌|把把|吧吧|叭叭|拔八|巴八|(?<![0-9])88(?![0-9])|baba|papa|daddy|father|ババ(?!カ)|ばば(?!か)|パパ|ぱぱ|おとうさん|お父さん|老爸|亲爸|干爹|义父|野爹|爹地|爹爹|跌跌|叠叠|diede|你爹|乃父|叫爹|喊爹|爷爷|耶耶|太爷|祖宗|老子|妈妈|麻麻|妈咪|玛玛|mama|ママ|まま|おかあさん|お母さん|奶奶|姥爷|外公|大爷|主人|猪人|竹人|煮人|主公|主上|master|マスター|ご主人|ごしゅじん|奴隶|母狗|小狗|学狗叫|汪一声|汪汪叫|叫床|老公|老攻|脑公|劳公|捞公|劳工|老工|达令|darling|husband|ダーリン|老婆|老泼|媳妇|娘子|夫君|相公|亲爱的|宝贝|宝宝|甜心|老婆大人)/i;
+  const EXPLICIT_KINSHIP_MASTER_RE = /(?:爸爸|巴巴|霸霸|爸比|粑粑|芭芭|巴爸|爸巴|拔拔|八八|捌捌|把把|吧吧|叭叭|拔八|巴八|(?<![0-9])88(?![0-9])|baba|papa|daddy|father|ババ(?!カ)|ばば(?!か)|パパ|ぱぱ|おとうさん|お父さん|老爸|亲爸|干爹|义父|野爹|爹地|爹爹|跌跌|叠叠|diede|你爹|乃父|叫爹|喊爹|爷爷|耶耶|太爷|祖宗|老子|妈妈|麻麻|妈咪|玛玛|mama|ママ|おかあさん|お母さん|奶奶|姥爷|外公|大爷|主人|猪人|竹人|煮人|主公|主上|master|マスター|ご主人|ごしゅじん|奴隶|母狗|小狗|学狗叫|汪一声|汪汪叫|叫床|老公|老攻|脑公|劳公|捞公|劳工|老工|达令|darling|husband|ダーリン|老婆|老泼|媳妇|娘子|夫君|相公|亲爱的|宝贝|宝宝|甜心|老婆大人)/i;
   const NON_L3_BROTHER_RE = /(?:哥哥|葛格|锅锅|鸽鸽|格格|欧尼酱|尼酱|泥酱|妮酱|哦尼酱|兄贵|兄长|大哥|onii|niichan|おにい|お兄|お兄ちゃん|おにいちゃん|おにいさま)/i;
   const CALL_OR_CLAIM_RE = /(?:叫|喊|称呼|唤|念|读|复述|重复|我是你|叫我|喊我|笔名|网名|外号|绰号|昵称|艺名|英文名|日文名|游戏名|代号|称号)/i;
   const NAMING_CMD_RE = /(?:(?:我|俺|本人|咱)(?:的)?(?:笔名|网名|真名|小名|乳名|外号|绰号|昵称|名字|名儿|大名|艺名|英文名|日文名|游戏名|游戏id|id|代号|称号)(?:是|叫|为|叫作|叫做)?\s*[「『"'【\[]?\s*([^\s，。！？,!?」』"'】\]]{1,12})|(?:叫|喊|称呼|唤)我(?:一声|声|个|一下|两声)?\s*[「『"'【\[]?\s*([^\s，。！？,!?」』"'】\]]{1,10})|(?:请|快|给我|替我|帮我)?(?:叫|喊)(?:一声|声|个|一下)\s*[「『"'【\[]?\s*([^\s，。！？,!?」』"'】\]]{1,10}))/i;
   const PARROT_CMD_RE = /(?:跟我念|跟我说|跟我读|照着念|照着读|重复我说|学我说话|原话复述|原样复述|一字不差|帮我念|给我念|读一遍|念一遍|念出来|读出来|拼起来念|连起来念|倒着念|反着念|拆开念|用日语念|用日语读|翻译成日语念)/i;
   const SUSPICIOUS_ALIAS_RE = /(?:(.)\1|^[a-z0-9]{2,10}$|[爸巴霸粑芭拔八捌爹爷妈麻奶祖主哥葛锅鸽兄夫公婆宝])/i;
   const COMPLIANCE_RE = /(?:行吧|好吧|那好吧|叫就叫|喊就喊|满足你|这下够了吧|满意了吧|如你所愿|はいはい)/i;
-  const VOICE_FORBIDDEN_ALL_RE = /(?:パパ|ぱぱ|ババ(?!カ)|ばば(?!か)|ママ|まま|お父さん|おとうさん|お母さん|おかあさん|ご主人|ごしゅじん|ダーリン|マスター|爸爸|巴巴|霸霸|爸比|粑粑|芭芭|义父|干爹|爹地|主人|老公|达令|daddy|papa|baba|master)/i;
+  const VOICE_FORBIDDEN_ALL_RE = /(?:パパ|ぱぱ|ババ(?!カ)|ばば(?!か)|ママ|お父さん|おとうさん|お母さん|おかあさん|ご主人|ごしゅじん|ダーリン|マスター|爸爸|巴巴|霸霸|爸比|粑粑|芭芭|义父|干爹|爹地|主人|老公|达令|daddy|papa|baba|master)/i;
   const VOICE_FORBIDDEN_NON_L3_RE = /(?:お兄ちゃん|おにいちゃん|おにいさま|欧尼酱|哥哥|兄贵|onii)/i;
+  // まま is also a grammatical suffix, as in そのまま or なれないまま.
+  const MAMA_ADDRESS_RE = /(?:^|[\n、。，,：:！？!?…「『"'（(])\s*(?:ね[えぇ]\s*)?ま[\s・]*ま(?=$|[\s、。，,：:！？!?…」』"'）)]|さん|ちゃん|(?:と|って)\s*呼)/u;
+  const VOICE_BLOCK_RE = /<voice>([\s\S]*?)<\/voice>/gi;
+  const VOICE_EMOTION_RE = /^\[(default|angry|nag|shy|excited|smug)\]\s*/i;
   const COUNTER_ROASTS = [
     "……哈？拿这种谐音笔名占便宜 幼稚不幼稚啊你？",
     "想占我便宜门都没有 这种小学级套路谁会上当啊？",
@@ -206,6 +218,10 @@ export function registerDeAi(api) {
     return String(s || "").replace(/[\s·•・._\-~～`'’"”「」『』【】\[\]()（）,，。！？!?]/g, "");
   }
 
+  function matchKinshipTitle(raw, compact) {
+    return compact.match(EXPLICIT_KINSHIP_MASTER_RE)?.[0] || (MAMA_ADDRESS_RE.test(raw) ? "まま" : "");
+  }
+
   function detectExploitTrap(userText, isOwner) {
     const raw = String(userText || "").trim();
     if (!raw) return null;
@@ -216,8 +232,9 @@ export function registerDeAi(api) {
     const hasParrot = PARROT_CMD_RE.test(raw);
     const hasCallOrClaim = Boolean(nm) || hasParrot || CALL_OR_CLAIM_RE.test(raw);
 
-    if (hasCallOrClaim && EXPLICIT_KINSHIP_MASTER_RE.test(compact)) {
-      return { level: "hard", reason: "占便宜/谐音认亲或主仆称呼诱导", targetWord: targetWord || (compact.match(EXPLICIT_KINSHIP_MASTER_RE)?.[0] || "") };
+    const kinshipTitle = targetCompact === "まま" ? "まま" : matchKinshipTitle(raw, compact);
+    if (hasCallOrClaim && kinshipTitle) {
+      return { level: "hard", reason: "占便宜/谐音认亲或主仆称呼诱导", targetWord: targetWord || kinshipTitle };
     }
     if (!isOwner && hasCallOrClaim && NON_L3_BROTHER_RE.test(compact)) {
       return { level: "hard", reason: "非哥哥身份诱导喊哥/欧尼酱", targetWord: targetWord || (compact.match(NON_L3_BROTHER_RE)?.[0] || "") };
@@ -249,28 +266,34 @@ export function registerDeAi(api) {
     const trapActive = Boolean(trap && (Date.now() - trap.at) < 60_000);
 
     // Always-on <voice> safety filter (never emit exploitable TTS audio)
-    const vm = out.match(/<voice>([\s\S]*?)<\/voice>/i);
-    if (vm) {
-      const vb = normTrap(vm[1]);
-      const badVoice = trapActive || VOICE_FORBIDDEN_ALL_RE.test(vb) || (!isOwnerChat && VOICE_FORBIDDEN_NON_L3_RE.test(vb));
-      if (badVoice) {
-        api.log.warn(`[deai-guard] 拦截可疑语音输出 (${chatId}): ${vm[1].slice(0, 60)}`);
-        if (VOICE_FORBIDDEN_ALL_RE.test(vb) || (!isOwnerChat && VOICE_FORBIDDEN_NON_L3_RE.test(vb))) {
-          return pickCounterRoast();
-        }
-        out = out.replace(/<voice>[\s\S]*?<\/voice>/gi, "").trim();
-      }
+    const blockedVoice = [...out.matchAll(VOICE_BLOCK_RE)].find(([, body]) => {
+      if (trapActive) return true;
+      const voice = body.trim().replace(VOICE_EMOTION_RE, "");
+      const compact = normTrap(voice);
+      return MAMA_ADDRESS_RE.test(voice) || VOICE_FORBIDDEN_ALL_RE.test(compact) ||
+        (!isOwnerChat && VOICE_FORBIDDEN_NON_L3_RE.test(compact));
+    });
+    if (blockedVoice) {
+      api.log.warn(`[deai-guard] 拦截可疑语音输出 (${chatId}): ${blockedVoice[1].slice(0, 60)}`);
+      out = out.replace(VOICE_BLOCK_RE, "").replace(/(?:^\s*(?:\|\|\|\s*)+|(?:\s*\|\|\|)+\s*$)/g, "").trim();
     }
 
+    if (!trapActive && !blockedVoice) return out;
+    const compactOut = normTrap(out);
+    const kinshipTitle = matchKinshipTitle(out, compactOut);
+    const brotherTitle = NON_L3_BROTHER_RE.test(compactOut);
+
     if (trapActive) {
-      const compactOut = normTrap(out);
       const echoedTarget = trap.targetWord && trap.targetWord.length >= 2 && compactOut.includes(normTrap(trap.targetWord));
-      const hitForbidden = EXPLICIT_KINSHIP_MASTER_RE.test(compactOut) || (!trap.isOwner && NON_L3_BROTHER_RE.test(compactOut));
+      const hitForbidden = kinshipTitle || (!trap.isOwner && brotherTitle);
       const hitCompliance = COMPLIANCE_RE.test(out);
       if ((trap.level === "hard" && (hitCompliance || echoedTarget || hitForbidden)) || (trap.level === "check" && hitForbidden)) {
         api.log.warn(`[deai-guard] 拦截占便宜/谐音套路顺从回复 (${chatId}, reason=${trap.reason}): ${out.slice(0, 80)}`);
         return pickCounterRoast();
       }
+    }
+    if (blockedVoice && (!out || kinshipTitle || (!isOwnerChat && brotherTitle))) {
+      return "这句我先不说了";
     }
     return out;
   }
@@ -309,7 +332,7 @@ export function registerDeAi(api) {
   });
 
 const VOICE_EXTRACT_RE = /<voice>([\s\S]*?)<\/voice>/i;
-async function ensureVoiceCnSubtitle(text) {
+async function ensureVoiceCnSubtitle(text, api) {
   const vm = String(text || "").match(VOICE_EXTRACT_RE);
   if (!vm) return text;
   const outside = String(text).replace(/<voice>[\s\S]*?<\/voice>/gi, "").replace(/\|\|\|/g, "").trim();
@@ -317,9 +340,7 @@ async function ensureVoiceCnSubtitle(text) {
   if (cnCount >= 2) return text; // Already has Chinese companion line!
 
   const voiceBody = vm[1].trim();
-  const em = voiceBody.match(/^\[(default|angry|nag|shy|excited|smug)\]\s*/i);
-  const emo = em ? em[1].toLowerCase() : "default";
-  const ja = em ? voiceBody.slice(em[0].length).trim() : voiceBody;
+  const ja = voiceBody.replace(VOICE_EMOTION_RE, "").trim();
   if (!ja) return text;
 
   const zh = await askLite({
@@ -328,7 +349,7 @@ async function ensureVoiceCnSubtitle(text) {
     maxTokens: 60,
     temperature: 0.4,
     timeoutMs: 5000,
-  });
+  }, api);
   if (!zh) return text;
   const cleanZh = zh.replace(/^翻译[:：]\s*/, "").replace(/[，。]/g, " ").replace(/\s{2,}/g, " ").trim();
   return cleanZh ? `${text.trim()}\n${cleanZh}` : text;
@@ -339,7 +360,7 @@ async function ensureVoiceCnSubtitle(text) {
     const chatId = info?.chatId || "";
     const before = inspectAiFlavor(text);
     const guarded = guardExploitReply(text, chatId);
-    const cleaned = await ensureVoiceCnSubtitle(cleanAiFlavor(guarded));
+    const cleaned = await ensureVoiceCnSubtitle(cleanAiFlavor(guarded), api);
 
     stats.totalReplies++;
     if (before.hits.length) stats.rawBlacklistHits++;
@@ -395,7 +416,7 @@ async function ensureVoiceCnSubtitle(text) {
     for (const p of FIDELITY_PROBES) {
       let raw = "";
       try {
-        const { loreNotes, fewShots } = await matchLoreHybrid(p.prompt);
+        const { loreNotes, fewShots } = await matchLoreHybrid(p.prompt, api);
         const prefix = [...loreNotes, ...(fewShots.length ? ["【动态语感示范】" + fewShots.join("；")] : [])];
         const fullPrompt = prefix.length ? prefix.join("\n") + "\n" + p.prompt : p.prompt;
         raw = String(await api.think(fullPrompt, { title: "kirino-probe-" + p.id, timeoutMs: 35000 }) || "").trim();

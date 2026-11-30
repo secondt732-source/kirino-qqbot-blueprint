@@ -10,10 +10,6 @@ import { fileURLToPath } from "node:url";
 import { embedQuery as sharedEmbedQuery } from "./lorebook.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const SF_CFG_PATH = "/home/ubuntu/.dsh/plugins-data/aurabot/local/siliconflow-tts.json";
-const EPISODES_PATH = join(HERE, "kirino-episodes.json");
-const INDEX_PATH = "/home/ubuntu/.dsh/plugins-data/aurabot/modules-data/kirino-chat/hippo-index.json";
-const EMBED_MODEL = "BAAI/bge-m3";
 
 const MIN_RECALL_SCORE = 0.46;
 const REFRACTORY_MS = 90 * 60_000; // 2 hours anti-repetition suppression per chat
@@ -42,13 +38,6 @@ const EMO_CN = {
   frustrated: "有点不甘",
 };
 
-function getSfKey() {
-  try {
-    if (!existsSync(SF_CFG_PATH)) return "";
-    return String(JSON.parse(readFileSync(SF_CFG_PATH, "utf8")).apiKey || "").trim();
-  } catch { return ""; }
-}
-
 function cosine(a, b) {
   if (!a || !b || a.length !== b.length) return 0;
   let dot = 0, na = 0, nb = 0;
@@ -61,22 +50,23 @@ function cosine(a, b) {
 }
 
 export function registerHippocampus(api, { allowTier } = {}) {
+  const episodesPath = join(api.dir || HERE, "kirino-episodes.json");
+  const indexPath = api.dataDir("hippo-index.json");
   let episodes = [];
   let epById = new Map();
   let entityToEps = {};
   let vectors = {};
-  const queryVecCache = new Map(); // text -> { ts, vec }
   const recentRecalled = new Map(); // chatId -> Map(epId -> ts)
   const stats = { queries: 0, hits: 0, multiHopBoosts: 0 };
 
   function loadBank() {
     try {
-      if (existsSync(EPISODES_PATH)) {
-        episodes = JSON.parse(readFileSync(EPISODES_PATH, "utf8")) || [];
+      if (existsSync(episodesPath)) {
+        episodes = JSON.parse(readFileSync(episodesPath, "utf8")) || [];
         epById = new Map(episodes.map((e) => [e.id, e]));
       }
-      if (existsSync(INDEX_PATH)) {
-        const idx = JSON.parse(readFileSync(INDEX_PATH, "utf8")) || {};
+      if (existsSync(indexPath)) {
+        const idx = JSON.parse(readFileSync(indexPath, "utf8")) || {};
         entityToEps = idx.entityToEps || {};
         vectors = idx.vectors || {};
       }
@@ -87,31 +77,6 @@ export function registerHippocampus(api, { allowTier } = {}) {
   }
 
   loadBank();
-
-  async function embedQuery(text) {
-    const key = String(text || "").trim().slice(0, 160);
-    if (key.length < 3) return null;
-    const cached = queryVecCache.get(key);
-    if (cached && Date.now() - cached.ts < 300_000) return cached.vec;
-    const apiKey = getSfKey();
-    if (!apiKey) return null;
-    try {
-      const res = await fetch("https://api.siliconflow.cn/v1/embeddings", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model: EMBED_MODEL, input: [key] }),
-        signal: AbortSignal.timeout(2200),
-      });
-      if (!res.ok) return null;
-      const vec = (await res.json())?.data?.[0]?.embedding;
-      if (!Array.isArray(vec)) return null;
-      if (queryVecCache.size >= 120) queryVecCache.delete(queryVecCache.keys().next().value);
-      queryVecCache.set(key, { ts: Date.now(), vec });
-      return vec;
-    } catch {
-      return null;
-    }
-  }
 
   // HippoRAG 2-Hop Personalized PageRank Spreading Activation + Generative Agents Composite Scoring
   async function recallAssociative(queryText, { chatId = "", allowBrotherPrivate = false, recordUsage = true } = {}) {
@@ -124,7 +89,7 @@ export function registerHippocampus(api, { allowTier } = {}) {
     if (!eligible.length) return [];
 
     // 1. Direct vector similarity seed
-    const qVec = await sharedEmbedQuery(q);
+    const qVec = await sharedEmbedQuery(q, api);
     const vecScore = new Map();
     if (qVec) {
       for (const ep of eligible) {

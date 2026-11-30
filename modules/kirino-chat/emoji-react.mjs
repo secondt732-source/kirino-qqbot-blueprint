@@ -24,6 +24,7 @@ function bjDateKey() {
   return new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
 }
 
+import { gatewayExtensionsEnabled } from "./runtime.mjs";
 export function registerEmojiReact(api) {
   const lastReactAt = new Map();     // groupId -> ts
   const dailyCount = new Map();      // `${day}:${groupId}` -> count
@@ -32,7 +33,7 @@ export function registerEmojiReact(api) {
 
   // 1. Outbound natural emoji reaction on whitelisted group messages (non-blocking, never steals message!)
   api.on("message", (msg) => {
-    if (!msg || msg.kind !== "group" || !msg.messageId) return false;
+    if (!gatewayExtensionsEnabled(api) || !msg || msg.kind !== "group" || !msg.messageId) return false;
     const text = String(msg.text || msg.wakeText || "").trim();
     if (!text || text.length < 2 || SERIOUS_RE.test(text)) return false;
 
@@ -58,7 +59,8 @@ export function registerEmojiReact(api) {
 
       // Delay 1.2–3.5s like a real human reading & tapping
       const delay = 1200 + Math.floor(Math.random() * 2300);
-      setTimeout(async () => {
+      api.later(delay, async () => {
+        if (!gatewayExtensionsEnabled(api)) return;
         try {
           await api.onebot("set_msg_emoji_like", {
             message_id: Number(msg.messageId),
@@ -70,7 +72,7 @@ export function registerEmojiReact(api) {
           stats.failed++;
           stats.lastError = String(err?.message || err);
         }
-      }, delay);
+      });
       break;
     }
     return false; // NEVER intercept message handling
@@ -78,7 +80,7 @@ export function registerEmojiReact(api) {
 
   // 2. Inbound emoji-like notice awareness (when someone reacts to a group message)
   api.on("onebot", (ev) => {
-    if (!ev || ev.post_type !== "notice" || ev.notice_type !== "group_msg_emoji_like") return;
+    if (!gatewayExtensionsEnabled(api) || !ev || ev.post_type !== "notice" || ev.notice_type !== "group_msg_emoji_like") return;
     const gid = String(ev.group_id || "");
     const uid = String(ev.user_id || "");
     const botQQ = String(api.config().botQQ || "");
@@ -104,7 +106,7 @@ export function registerEmojiReact(api) {
   });
 
   api.route("/emoji-react/status", () => ({
-    ok: true,
+    ok: true, extensionsEnabled: gatewayExtensionsEnabled(api),
     ...stats,
     cooldownSec: GROUP_COOLDOWN_MS / 1000,
     maxPerGroupDay: MAX_PER_GROUP_DAY,

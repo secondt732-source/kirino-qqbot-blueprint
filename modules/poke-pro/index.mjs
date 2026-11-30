@@ -294,6 +294,7 @@ export default {
 
     /** 发 n 次戳，每次间隔 pokeIntervalSec。 */
     const sendPoke = async (groupId, userId, times) => {
+      if (api.config()?.ext?.["kirino-chat"]?.onebotStandardOnly === true) return
       const interval = config().pokeIntervalSec * 1000
       const params = { user_id: Number(userId), ...(groupId ? { group_id: Number(groupId) } : {}) }
       for (let i = 0; i < times; i++) {

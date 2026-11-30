@@ -1,11 +1,11 @@
 // 桐乃「群聊日报 → 本群长期记忆」自动沉淀闭环 (严格按群隔离，绝不跨群串消息！)
 // 读取 group-daily v2 自动写入的本群近 7 天纪事 (chronicle.json)，在群聊中轻量注入最近 3 天核心事件与老梗。
 
+import { aurabotPath } from "./runtime.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { groupScope } from "./memory-scope.mjs";
 import { safeDisplayName } from "./profile-learner.mjs";
 
-const CHRONICLE_FILE = "/home/ubuntu/.dsh/plugins-data/aurabot/modules-data/group-daily/chronicle.json";
 
 function loadChronicle(file) {
   try {
@@ -17,7 +17,7 @@ function loadChronicle(file) {
   }
 }
 
-export function registerGroupLore(api, { file = CHRONICLE_FILE, nameFor } = {}) {
+export function registerGroupLore(api, { file = aurabotPath(api, "modules-data", "group-daily", "chronicle.json"), nameFor } = {}) {
   let cache = {};
   let cacheAt = 0;
 

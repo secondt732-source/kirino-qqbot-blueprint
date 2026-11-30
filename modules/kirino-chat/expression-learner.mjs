@@ -1,10 +1,10 @@
 // 仿 MaiBot Expression Learning：按群严格隔离，定时从群聊记录里提炼本群独有黑话/圈内梗/近期热词，越聊越懂群友。
+import { aurabotPath } from "./runtime.mjs";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { askLiteJson } from './sf-lite.mjs';
 import { groupScope } from './memory-scope.mjs';
 
-const CHATLOG_DIR = '/home/ubuntu/.dsh/plugins-data/aurabot/chatlog';
 const LEARN_INTERVAL_MS = 12 * 3600_000;
 const BANNED_RE = /色情|黄片|女优|av|政治|习近平|台独|自杀/i;
 
@@ -24,9 +24,9 @@ function saveStore(file, obj) {
   } catch {}
 }
 
-function readRecentGroupLines(groupId, maxLines = 120) {
-  if (!existsSync(CHATLOG_DIR)) return [];
-  const files = readdirSync(CHATLOG_DIR)
+function readRecentGroupLines(chatlogDir, groupId, maxLines = 120) {
+  if (!existsSync(chatlogDir)) return [];
+  const files = readdirSync(chatlogDir)
     .filter((f) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f))
     .sort()
     .slice(-3); // last 3 days
@@ -34,7 +34,7 @@ function readRecentGroupLines(groupId, maxLines = 120) {
   const out = [];
   for (const f of files) {
     try {
-      const lines = readFileSync(join(CHATLOG_DIR, f), 'utf8').split('\n');
+      const lines = readFileSync(join(chatlogDir, f), 'utf8').split('\n');
       for (const l of lines) {
         if (!l.includes(target)) continue;
         const row = JSON.parse(l);
@@ -66,7 +66,7 @@ export function registerExpressionLearner(api) {
     try {
       const groups = api.config().allow?.groups || [];
       for (const gid of groups) {
-        const lines = readRecentGroupLines(gid, 100);
+        const lines = readRecentGroupLines(aurabotPath(api, "chatlog"), gid, 100);
         if (lines.length < 10) {
           summary[gid] = { skipped: true, lines: lines.length };
           continue;
@@ -77,7 +77,7 @@ export function registerExpressionLearner(api) {
           maxTokens: 500,
           temperature: 0.2,
           timeoutMs: 12000,
-        });
+        }, api);
         if (Array.isArray(res)) {
           const clean = res
             .filter((x) => x && typeof x.term === 'string' && x.term.trim().length >= 2 && x.term.trim().length <= 16)
