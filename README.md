@@ -33,7 +33,7 @@ flowchart TB
   end
 
   subgraph Core["10 个精简模块 · 13 个清晰 LLM 工具"]
-    KC["kirino-chat v5.3.21 (核心拟人/多模态/生活线/好感/防护/重连补漏/体检)"]
+    KC["kirino-chat v5.3.22 (核心拟人/多模态/生活线/好感/防护/重连补漏/体检)"]
     GD["group-daily v2.1.0 (SXP-Simon 4分析器 + Typst 杂志日报)"]
     RM["kirino-remind v1.0.0 (自然语言傲娇闹钟 + 哥哥语音提醒)"]
     ACG["acg-master / kirino-play / tieba-reader / meme-wiki"]
@@ -72,7 +72,7 @@ kirino-qqbot-blueprint/
 ├── tools/
 │   └── kirino-panel-launcher.example.sh   # macOS 一键拉起 SSH 隧道 + 真假掉线探测 + 重启脚本模板
 └── modules/                               # 全部 10 个生产运行模块完整源码
-    ├── kirino-chat/                       # 核心大脑 v5.3.21（子系统 + Typst 印象卡 + 315 颜文字库）
+    ├── kirino-chat/                       # 核心大脑 v5.3.22（子系统 + Typst 印象卡 + 315 颜文字库）
     ├── group-daily/                       # 杂志级群聊深度日报 v2.1.0（Typst 0.15 + 4 并行 AI 分析器）
     ├── kirino-remind/                     # 傲娇自然语言闹钟 v1.0.0（哥哥私聊附带 MiniMax 日语语音）
     ├── acg-master/                        # BD2/二游 Wiki、萌娘百科、搜图识番、联网搜索
@@ -114,7 +114,7 @@ community/
 
 四层作用域记忆的配置、迁移和验收见[四层作用域记忆](docs/memory-scopes.md)。
 
-### 3.1 `kirino-chat v5.3.21` 核心子系统
+### 3.1 `kirino-chat v5.3.22` 核心子系统
 
 | 类别 | 文件 | 核心能力 |
 | :--- | :--- | :--- |

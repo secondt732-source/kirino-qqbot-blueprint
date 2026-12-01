@@ -45,6 +45,18 @@ test("the three outbound modes distinguish ordinary style from guide and serious
   assert.equal(cleanAiFlavor("**你等等**，这样更好。", "daily", { spacePunctuation: false }), "你等等，这样更好。");
 });
 
+test("a request for worked calculations preserves the result and the reasoning", async () => {
+  const f = hooksFor({}, { tier: "L1", scope: SCOPE });
+  const input = "认真问一下，给初学者解释 3/4 和 2/3 谁更大，保留分步计算。";
+  const info = turnInfo({ userText: input });
+  const modelReply = "先通分，4 和 3 的最小公倍数是 12。\n\n3/4 = 9/12\n2/3 = 8/12\n\n所以 3/4 更大。";
+  assert.equal(await f.hooks.get("reply")(modelReply, info), modelReply);
+  assert.equal(info.outboundMode, "guide");
+  assert.equal(classifyOutboundMode("一步一步推导给我看"), "guide");
+  assert.equal(classifyOutboundMode("一步一步来，先聊两句"), "daily");
+  assert.equal(classifyOutboundMode("认真问一下，今天开心吗？"), "daily");
+});
+
 test("cleanup, typo protection and bubble limiting use the same mode from the reply hook", async () => {
   const f = hooksFor();
   const info = turnInfo({ userText: "给我写一个配队攻略" });
