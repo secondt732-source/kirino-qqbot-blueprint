@@ -163,6 +163,28 @@ test("one spam threshold hit charges impression once and bypasses familiar-score
   assert.equal(f.rel.getAxes(A, UID).tailLeft, 0);
   assert.equal(f.status().impression, 1);
   assert.equal(f.cold().globalFlags, 0);
+  const audit = f.impression().recentChanges[0];
+  assert.equal(audit.reason, "spam");
+  assert.equal(audit.before - audit.after, 4);
+  assert.match(audit.messageRef, /^[0-9a-f]{24}$/u);
+});
+
+test("repeated questions are scoped by group and speaker and replay is not an extra question", async (t) => {
+  const f = fixture(t);
+  const question = "怎么冲咖啡？";
+  await f.incoming(question, { mid: "88" });
+  f.advance(10 * 60_000);
+  assert.equal((await f.incoming(question, { mid: "88" })).claimed, true);
+  await f.incoming(question, { chatId: B });
+  await f.incoming(question, { userId: OTHER });
+  await f.incoming(question);
+  assert.equal(f.status().impression, undefined);
+  f.advance(10 * 60_000);
+  await f.incoming(question);
+  assert.equal(f.status().impression, 1);
+  assert.equal(f.impression().recentChanges[0].reason, "repeat");
+  await f.incoming(question, { chatId: B });
+  assert.equal(f.status().impression, 1);
 });
 
 test("private input and frozen member scope keep the same ownership and isolation", async (t) => {

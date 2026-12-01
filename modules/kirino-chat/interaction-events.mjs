@@ -1,6 +1,6 @@
 import { isHarassment } from "./cold-war.mjs";
 import { LANDMINE_RE, lastingBoundary } from "./emotion.mjs";
-import { impressionSignal, advanceImpressionHistory } from "./impression.mjs";
+import { IMPRESSION_REPEAT_WINDOW, impressionSignal, advanceImpressionHistory, impressionTuningEnabled } from "./impression.mjs";
 import { memberScope, normalizedText, promptSpeaker } from "./memory-scope.mjs";
 import { timeWindows } from "./time-windows.mjs";
 
@@ -25,9 +25,10 @@ export function registerInteractionEvents(api, { coldWar, now = Date.now } = {})
     const id = key(chatId, userId, String(msg.messageId || ""));
     const old = (id && byId.get(id)) || byObject.get(msg);
     const at = now();
-    if (old && at - old.at < REPLY_LOOKBACK_MS) return old;
+    const tuned = impressionTuningEnabled(cfg);
+    if (old && at - old.at < (tuned && old.question ? IMPRESSION_REPEAT_WINDOW : REPLY_LOOKBACK_MS)) return old;
     const text = String(msg.wakeText ?? msg.text ?? "").replace(/^(?:@\S+\s+)+/, "").trim();
-    const signal = impressionSignal(text, history.get(scope) || [], at, false, timeWindows(cfg));
+    const signal = impressionSignal(text, history.get(scope) || [], at, false, timeWindows(cfg), tuned);
     const boundary = lastingBoundary(text);
     let type = "ordinary";
     if (isHarassment(text)) type = "harassment";
@@ -35,7 +36,7 @@ export function registerInteractionEvents(api, { coldWar, now = Date.now } = {})
     else if (boundary) type = "boundary";
     else if (LANDMINE_RE.test(text)) type = "landmine";
     else if (signal && signal !== "normal") type = "impression";
-    const event = { scope, at, text, type, signal, boundary };
+    const event = { scope, at, text, type, signal, boundary, tuned };
     byObject.set(msg, event);
     if (id) {
       byId.set(id, event);
@@ -68,7 +69,9 @@ export function registerInteractionEvents(api, { coldWar, now = Date.now } = {})
   function noteImpressionInput(event) {
     if (!event || event.noted || !["ordinary", "impression"].includes(event.type)) return;
     event.noted = true;
-    const rows = advanceImpressionHistory(event.text, event.at, history.get(event.scope) || []);
+    const previous = history.get(event.scope) || [];
+    const rows = advanceImpressionHistory(event.text, event.at, previous, event.signal, event.tuned);
+    event.question = rows.at(-1) !== previous.at(-1) && rows.at(-1)?.question;
     history.delete(event.scope);
     history.set(event.scope, rows);
     if (history.size > EVENT_LIMIT) history.delete(history.keys().next().value);

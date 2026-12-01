@@ -612,6 +612,7 @@
       "slangRequireOwnerApproval": false,
       "interactionRoutingEnabled": true,
       "coldWarLadderEnabled": true,
+      "impressionTuningEnabled": true,
       "coldWar": { "strikeWindowSec": 600, "firstSec": 300, "secondSec": 1800, "ownerSec": 120 }
     },
     "group-daily": {

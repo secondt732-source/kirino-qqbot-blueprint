@@ -8,11 +8,11 @@ import { tmpdir } from "node:os";
 import { probePython } from "./runtime.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { askLiteJson } from "./sf-lite.mjs";
 import { memberScope } from "./memory-scope.mjs";
-import { applyImpression, recoverImpression } from "./impression.mjs";
+import { applyImpression, impressionTuningEnabled, recoverImpression } from "./impression.mjs";
 import { isHarassment } from "./cold-war.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -32,6 +32,7 @@ const FAVOR_RULES = [
 ];
 const GRUDGE_TTL_MS = 7 * 86400_000;
 const FAVOR_TTL_MS = 14 * 86400_000;
+const IMPRESSION_AUDIT_LIMIT = 100;
 
 function bjDateStr() {
   return new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
@@ -137,7 +138,7 @@ export function registerBond(api, { interactions } = {}) {
     scheduleSave();
   }
 
-  function getOrCreate(chatId, uid, nick = "") {
+  function getOrCreate(chatId, uid, nick = "", time = Date.now()) {
     const ownerQQ = String(api.config().ownerQQ || "<YOUR_OWNER_QQ>");
     const key = memberScope(chatId, uid, ownerQQ);
     const isOwner = key === "private:owner";
@@ -149,7 +150,7 @@ export function registerBond(api, { interactions } = {}) {
         name: String(nick || uid).slice(0, 16),
         score: isOwner ? 92 : 28,
         impression: 50,
-        impressionState: { first: Date.now() },
+        impressionState: { first: time },
         msgs: 0,
         mediaMsgs: 0,
         otakuHits: 0,
@@ -163,7 +164,7 @@ export function registerBond(api, { interactions } = {}) {
           ? "哼 虽然平时又笨又爱熬夜 但毕竟是我哥 勉强给你留个最高评价吧！"
           : "还在观察中 平时别光潜水 多聊点像样的二次元话题呀。",
         summaryAt: 0,
-        updatedAt: Date.now(),
+        updatedAt: time,
       };
       store.records[key] = rec;
     }
@@ -332,31 +333,57 @@ export function registerBond(api, { interactions } = {}) {
   }
 
   function impressionView(chatId, uid, time = Date.now()) {
-    const scope = memberScope(chatId, uid, api.config().ownerQQ);
-    return recoverImpression(initialBondImpression(store.records[scope], time), time, api.isOwner(uid));
+    const config = api.config();
+    const scope = memberScope(chatId, uid, config.ownerQQ);
+    return recoverImpression(initialBondImpression(store.records[scope], time), time, api.isOwner(uid), impressionTuningEnabled(config));
   }
 
-  function changeImpression(chatId, uid, signal, time, { managed = false } = {}) {
-    const { rec } = getOrCreate(chatId, uid);
-    const { score, ...state } = applyImpression(initialBondImpression(rec, time), signal, time, api.isOwner(uid));
+  function auditRef(fields) {
+    const key = Buffer.from(store.impressionAuditKey, "hex");
+    return createHmac("sha256", key).update(JSON.stringify(fields)).digest("hex").slice(0, 24);
+  }
+
+  function recordImpressionChange(scope, reason, before, after, at, { messageId, text } = {}) {
+    if (before === after) return;
+    store.impressionAuditKey ||= randomBytes(32).toString("hex");
+    store.impressionAudit ||= [];
+    const mid = String(messageId ?? "");
+    const messageRef = mid && mid !== "0" ? auditRef(["message", scope, mid]) :
+      text ? auditRef(["text", scope, at, text]) : null;
+    store.impressionAudit.push({ at, reason, before, after, scopeRef: auditRef(["scope", scope]), messageRef });
+    if (store.impressionAudit.length > IMPRESSION_AUDIT_LIMIT) store.impressionAudit.shift();
+  }
+
+  function persistImpression(rec, { score, ...state }) {
     rec.impression = score;
     rec.impressionState = state;
-    if (managed && ["apology", "help", "praise"].includes(signal)) {
-      const previous = rec.impressionRepair?.at || 0;
-      rec.impressionRepair = { at: time, signal, previous };
-    }
     scheduleSave();
     return { score, ...state };
   }
 
+  function changeImpression(chatId, uid, signal, time = Date.now(), { managed = false, messageId, text } = {}) {
+    const { key, rec } = getOrCreate(chatId, uid, "", time);
+    const initial = initialBondImpression(rec, time);
+    const owner = api.isOwner(uid);
+    const tuned = impressionTuningEnabled(api.config());
+    const recovered = recoverImpression(initial, time, owner, tuned);
+    const next = applyImpression(recovered, signal, time, owner, tuned);
+    recordImpressionChange(key, "recovery", initial.score, recovered.score, time);
+    recordImpressionChange(key, signal, recovered.score, next.score, time, { messageId, text });
+    if (managed && ["apology", "help", "praise"].includes(signal)) {
+      const previous = rec.impressionRepair?.at || 0;
+      rec.impressionRepair = { at: time, signal, previous };
+    }
+    return persistImpression(rec, next);
+  }
+
   function takeImpressionJab(chatId, uid, time) {
-    const { rec } = getOrCreate(chatId, uid);
-    const { score, ...state } = impressionView(chatId, uid, time);
+    const { key, rec } = getOrCreate(chatId, uid, "", time);
+    const state = impressionView(chatId, uid, time);
     if (state.used >= 2) return false;
     state.used++;
-    rec.impression = score;
-    rec.impressionState = state;
-    scheduleSave();
+    recordImpressionChange(key, "recovery", initialBondImpression(rec, time).score, state.score, time);
+    persistImpression(rec, state);
     return true;
   }
 
@@ -372,6 +399,10 @@ export function registerBond(api, { interactions } = {}) {
 
   function forget(scope) {
     delete store.records[scope];
+    if (store.impressionAuditKey && store.impressionAudit?.length) {
+      const scopeRef = auditRef(["scope", scope]);
+      store.impressionAudit = store.impressionAudit.filter((row) => row.scopeRef !== scopeRef);
+    }
     scheduleSave();
   }
 
@@ -396,5 +427,8 @@ export function registerBond(api, { interactions } = {}) {
     return { ok: true, bytes: buf.length, score: rec.score, tags: rec.tags, verdict: rec.verdict };
   });
   const repairView = (chatId, uid) => store.records[memberScope(chatId, uid, api.config().ownerQQ)]?.impressionRepair;
-  return { view, forget, status, impressionView, repairView, applyImpression: changeImpression, takeImpressionJab, impressionDistribution, harassment: isHarassment };
+  const familiarityScore = (chatId, uid) => store.records[memberScope(chatId, uid, api.config().ownerQQ)]?.score ?? 0;
+  const impressionChanges = () => (store.impressionAudit || []).slice(-30).reverse().map((row) => ({ ...row }));
+  return { view, forget, status, impressionView, repairView, familiarityScore, impressionChanges,
+    applyImpression: changeImpression, takeImpressionJab, impressionDistribution, harassment: isHarassment };
 }

@@ -258,6 +258,25 @@ curl -fsS "$aurabot_api/impression/status" | jq -e '.ok and (.coldWarEscalations
 
 完整回退时停写，从本批备份恢复模块文件和本批配置，再启动并验证状态。原标记之外的阶梯字段随数据备份保留。
 
+## P1-3 印象分与变动审计
+
+每天按北京时间计算。低于 35 的分数每天回升 3 分，最多到 35。35 至 55 保持原分，高于 55 每天下降 3 分，最低到 55。同一人在同一会话、同一天的 30 分钟内第三次问同一个问题才扣分。刷屏需要短时密集发言，并以重复内容或无意义字符为主。低分时，熟络度达到 50 的里世界熟人可以得到简短的嫌弃回应，表世界、拍摄时段和不熟的群友使用礼貌短答。
+
+`ext.kirino-chat.impressionTuningEnabled` 默认为 `true`。将它设为 `false` 后重载配置可恢复旧回归速度、问题窗口、刷屏判定和语气规则。可用同一开关重新启用。已产生的印象分与审计记录继续保留。
+
+`bonds.json` 增加审计字段，旧记录无需迁移。每次实际写入的分数变动各生成一条记录，后台懒计算出的每日回归在下一次写入时记一条。文件最多保存 100 条。`/impression/status` 只读返回最新 30 条，包含时间戳 `at`、事件码 `reason`、前后分数 `before` 和 `after`，以及脱敏的 `scopeRef` 和 `messageRef`。自动回归的 `messageRef` 为 `null`。操作员可在生产本机将 `bonds.json` 内的 `impressionAuditKey` 从十六进制解码为密钥，对 JSON 数组 `["message", scope, String(messageId)]` 计算 HMAC-SHA256，取前 24 个十六进制字符，和原聊天日志在本机比对。缺少消息 ID 时，引用取自 `["text", scope, at, text]`，其中 `text` 为该轮计分使用的文本。审计字段只保存摘要。
+
+上线前按一致性备份步骤停写，校验快照包含现有 `bonds.json`。三方合并 `bond.mjs`、`impression.mjs`、`interaction-events.mjs`、`module.json` 和本批配置。应用后启动并检查回环状态。
+
+```bash
+sudo systemctl start dsh-aurabot
+aurabot_api=http://127.0.0.1:16190/aurabot/api
+curl -fsS "$aurabot_api/memory/overview" | jq -e '.ok and (.systems.impression.status == "ok")'
+curl -fsS "$aurabot_api/impression/status" | jq -e '.ok and (.recentChanges | type == "array") and (.distribution | type == "object")'
+```
+
+完整回退时停写，从本批备份恢复三个模块文件、`module.json` 和本批配置，启动后检查健康总览和印象分分布。回滚代码和配置时可沿用现有 `bonds.json`。如需恢复旧分数，另存当前 `bonds.json`，再从同批快照恢复，恢复点后的计分也会一并回退。
+
 ## 一致性备份
 
 在维护窗口用有权操作 systemd 服务的部署账号运行。先准备一个数据目录之外、仅运维人员可访问的目标目录。脚本短暂停止写入服务，复制同一时点的数据库与模块数据，在复制完成后恢复原先运行的服务，再验证 SQLite 和生成压缩包。
