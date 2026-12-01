@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { aurabotPath, siliconFlowKey } from "./runtime.mjs";
+import { DAY, groupScope, memberScope, readObject, saveObject } from "./memory-scope.mjs";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -154,9 +155,9 @@ const CORE_FEWSHOTS = [
 ];
 
 export function canonExample(entry) {
-  const { grade, source, vol, chapter, line } = entry;
+  const { grade, source, vol, chapter, line, cat } = entry;
   if (grade === "A" && source?.startsWith("https://zh.wikiquote.org/") && Number.isInteger(vol) && Number.isInteger(chapter)) {
-    return `可引用 A（第${vol}卷第${chapter}章）「${line}」`;
+    return `可引用 A（第${vol}卷第${chapter}章${cat ? "，" + cat : ""}）「${line}」`;
   }
   if (grade === "B" && source?.startsWith("https://wiki3.jp/") && /[ぁ-ヿ]/u.test(line)) {
     return `可引用 B（日文摘句 卷章不详）「${line}」`;
@@ -177,10 +178,12 @@ function loadFewShots(canonLinesPath) {
           if (!line || line.length > 42 || !embedText) continue;
           if (c.grade === "C" && (line.length < 7 ||
               (line.length < 10 && !/[！？!?…~～吗呢吧啊啦呀哟嘛喽哦哼切哈别]/.test(line)))) continue;
+          const example = canonExample({ ...c, line });
           list.push({
             id: String(c.id || `canon_${list.length}`),
             embedText,
-            example: canonExample({ ...c, line }),
+            example,
+            citation: example.startsWith("可引用 ") ? line : "",
             ownerOnly: c.id === "verified_thanks",
           });
         }
@@ -313,7 +316,7 @@ function createLorebook(api) {
     };
   }
 
-  async function matchLoreHybrid(text, { ownerPrivate = false } = {}) {
+  async function matchLoreHybrid(text, { ownerPrivate = false, permitsQuote } = {}) {
     const s = String(text || "").trim();
     if (!s) return { loreNotes: [], fewShots: [], mode: "empty" };
 
@@ -336,7 +339,9 @@ function createLorebook(api) {
     if (qVec && store?.fewshots) {
       fewShots = FEWSHOTS.filter((f) => !f.ownerOnly || ownerPrivate).map((f) => ({
         id: f.id,
-        example: f.example,
+        example: f.citation && permitsQuote && !permitsQuote(f.id)
+          ? "这句原著台词请用自己的话转述。"
+          : f.example,
         sim: cosine(qVec, store.fewshots[f.id]),
       }))
         .filter((x) => x.sim >= FEWSHOT_SIM_THRESHOLD)
@@ -353,6 +358,86 @@ function createLorebook(api) {
     };
   }
   return { embedQuery, getLorebookStats, matchLoreHybrid };
+}
+
+const WEEK = 7 * DAY;
+const normalizeQuote = (text) => String(text || "").normalize("NFKC").replace(/[\p{P}\p{Z}\s]/gu, "");
+const paraphrases = {
+  verified_consult: "我有事想找你商量",
+  verified_meruru: "儿童动画也值得认真看",
+  verified_thanks: "助かった",
+  verified_hesitation: "ちょっと言いづらいけど",
+};
+
+export function registerCanonQuotes(api, { now = Date.now } = {}) {
+  const quotes = loadFewShots(join(api.dir || HERE, "kirino-canon-lines.json"))
+    .filter(({ citation }) => citation).map(({ id, citation, ownerOnly }) => {
+      const text = normalizeQuote(citation);
+      const pattern = [...text].map((char) => "\\u{" + char.codePointAt(0).toString(16) + "}").join("[\\p{P}\\s]*");
+      return { id, text, ownerOnly, pattern: new RegExp(pattern, "gu") };
+    }).filter(({ text }) => text.length >= 5);
+  const file = api.dataDir("canon-quotes.json");
+  const groups = readObject(file, {});
+  const enabled = () => api.config().ext?.["kirino-chat"]?.canonQuoteLimitsEnabled === true;
+  function settings() {
+    const options = api.config().ext?.["kirino-chat"]?.canonQuoteLimits ?? {};
+    return {
+      weeklyMax: Number.isInteger(options.weeklyMax) ? Math.max(1, Math.min(20, options.weeklyMax)) : 3,
+      dedupeWindow: (Number.isInteger(options.dedupeDays) ? Math.max(1, Math.min(30, options.dedupeDays)) : 7) * DAY,
+    };
+  }
+  function recent(group, at, window = WEEK) {
+    return (Array.isArray(groups[group]) ? groups[group] : []).filter((item) => item?.at > at - window && item.at <= at);
+  }
+  function permits(group, id, at = now()) {
+    const { weeklyMax, dedupeWindow } = settings();
+    return recent(group, at).length < weeklyMax && !recent(group, at, dedupeWindow).some((item) => item.id === id);
+  }
+  api.on("send", (message, info) => {
+    const group = groupScope(info?.chatId);
+    if (!enabled() || !group || !Array.isArray(message)) return message;
+    const { weeklyMax, dedupeWindow } = settings();
+    const at = now();
+    const used = new Set(recent(group, at, dedupeWindow).map(({ id }) => id));
+    let remaining = Math.max(0, weeklyMax - recent(group, at).length);
+    return message.map((part) => {
+      if (part.type !== "text" || typeof part.data?.text !== "string") return part;
+      let text = part.data.text;
+      for (const quote of quotes) {
+        text = text.replace(quote.pattern, (literal) => {
+          if (quote.ownerOnly || remaining === 0 || used.has(quote.id)) return paraphrases[quote.id] || "换个说法";
+          remaining--;
+          used.add(quote.id);
+          return literal;
+        });
+      }
+      return text === part.data.text ? part : { ...part, data: { ...part.data, text } };
+    });
+  });
+  api.on("activity", (event) => {
+    const group = groupScope(event?.chatId);
+    if (!enabled() || !group || event.kind !== "canon/confirmed" || !event.confirmedText) return;
+    const body = normalizeQuote(event.confirmedText);
+    const triggers = event.groupTurn?.triggers || [];
+    const speakers = new Set(triggers.map(({ uid }) => uid && String(uid)).filter(Boolean));
+    const scope = speakers.size === 1 ? memberScope(group, [...speakers][0], api.config().ownerQQ) : "";
+    const at = now();
+    const longest = 30 * DAY;
+    const matches = quotes.filter(({ text }) => body.includes(text));
+    if (!matches.length) return;
+    const next = Object.fromEntries(Object.keys(groups).map((key) => [key, recent(key, at, longest)]).filter(([, entries]) => entries.length));
+    next[group] = [...(next[group] || []), ...matches.map(({ id }) => ({ id, scope, at }))].slice(-100);
+    saveObject(file, next);
+    for (const key of Object.keys(groups)) delete groups[key];
+    Object.assign(groups, next);
+  });
+  function forget(scope) {
+    const group = groupScope(scope?.split(":user:")[0]);
+    if (!group || !groups[group]?.some((item) => item.scope === scope)) return;
+    groups[group] = groups[group].map((item) => item.scope === scope ? { ...item, scope: "" } : item);
+    saveObject(file, groups);
+  }
+  return { permits, forget };
 }
 
 const lorebooks = new WeakMap();

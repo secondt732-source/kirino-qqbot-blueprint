@@ -7,7 +7,7 @@ import { registrationFor } from "./registration.mjs";
 
 const { version } = JSON.parse(readFileSync(new URL("./module.json", import.meta.url), "utf8"));
 const files = [
-  "behavior", "deai", "relationship", "memory-ctl", "group-eq", "circadian",
+  "behavior", "deai", "relationship", "memory-ctl", "group-eq", "circadian", "lorebook",
   "life-memory", "bond", "herd-echo", "group-lore", "typo-humanizer", "link-reader",
   "reconnect-catchup", "health-cmd", "hippocampus", "essence-like", "typing-presence", "weather-chiba",
   "img-bridge", "cold-war", "social-radar", "emoji-react", "expression-learner", "memory-graph",
@@ -125,8 +125,9 @@ export default {
     let bond;
     const interactions = api.config().ext?.["kirino-chat"]?.interactionRoutingEnabled === false ? undefined :
       add("interaction-events", "interaction-events", "registerInteractionEvents", { coldWar: () => coldWar });
+    const canonQuotes = add("canon-quotes", "lorebook", "registerCanonQuotes");
     const rel = add("relationship", "relationship", "registerRelationship", {
-      interactions, readRepair: interactions ? (chatId, uid) => bond?.repairView(chatId, uid) : undefined,
+      interactions, canonQuotes, readRepair: interactions ? (chatId, uid) => bond?.repairView(chatId, uid) : undefined,
     });
     bond = add("bond", "bond", "registerBond", { interactions, experience });
     let controls;

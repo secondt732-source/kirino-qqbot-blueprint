@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { patchCanonDelivery } from "../../../scripts/patch-aurabot-canon-delivery.mjs";
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -169,10 +170,15 @@ test("host audit records confirmed timestamps and modes, and remains reversible 
   assert.equal(source(hubPath), prelude);
   assert.throws(() => patchFidelityAudit("未知宿主"), /未识别/u);
   run();
+  const confirmedPatch = patchCanonDelivery(source(hubPath));
+  assert.equal(patchCanonDelivery(confirmedPatch), confirmedPatch);
+  assert.equal(patchCanonDelivery(confirmedPatch, { revert: true }), patched);
+  writeFileSync(join(root, hubPath), confirmedPatch);
 
   const { createHub } = await import(pathToFileURL(join(root, hubPath)).href);
   const { normalize } = await import(pathToFileURL(join(root, "src/core/config.js")).href);
   const cfg = normalize({ enabled: true, dryRun: false, voice: { enabled: false }, stickers: { enabled: false } });
+  cfg.ext = { "kirino-chat": { canonQuoteLimitsEnabled: true } };
   const previous = process.env.AURABOT_DATA_DIR;
   process.env.AURABOT_DATA_DIR = join(root, "data");
   t.after(() => {
@@ -181,9 +187,11 @@ test("host audit records confirmed timestamps and modes, and remains reversible 
   });
   let confirmed = true;
   const seen = [];
+  const received = [];
   const hub = createHub({
     dsh: {}, getConfig: () => cfg, log: { info() {}, debug() {}, warn() {} },
     onebot: { async call() { return confirmed ? { message_id: "71" } : {}; } },
+    onActivity: (event) => { if (event.kind === "canon/confirmed") received.push(event.confirmedText); },
     hooks: { reply: (text, info) => { seen.push(info.fidelityObserve); info.outboundMode = "serious"; return text; } },
   });
   t.after(() => hub.dispose());
@@ -203,4 +211,5 @@ test("host audit records confirmed timestamps and modes, and remains reversible 
   assert.equal(rows[1].replyAudit.firstAt, null);
   assert.equal(rows[2].replyAudit.firstAt, null);
   assert.deepEqual(seen, [true, true, false]);
+  assert.deepEqual(received, ["你好呀"]);
 });

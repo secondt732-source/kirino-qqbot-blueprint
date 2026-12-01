@@ -3,6 +3,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import { BASE_AXES, LANDMINE_RE, apologizesForComment, boundaryEmotionEnabled, boundaryEmotionRules, decayEmotion, emotionHint, nextEmotion, nextJealousy } from "./emotion.mjs";
 import { sincereApology } from "./impression.mjs";
 import { matchLoreHybrid } from "./lorebook.mjs";
+import { matchMicroBehavior } from "./micro-behavior.mjs";
 import { DAY, groupScope, memberScope, normalizedText, promptSpeaker, qqId, readObject, saveObject } from "./memory-scope.mjs";
 
 const OTAKU_TOPIC_RE = /梅露露|妹系|galgame|gal|二游|棕色尘埃|bd2|新番|番剧|动画|动漫|手办|黑猫|五更|声优|秋叶原|搜图|识图|出处|轻小说|妹空/i;
@@ -97,7 +98,7 @@ function advanceTier(rec, state, text, time, { initiated, familiar, surface }) {
     coolTurns: Math.max(0, coolTurns - 1) };
 }
 
-export function registerRelationship(api, { now = Date.now, interactions, readRepair } = {}) {
+export function registerRelationship(api, { now = Date.now, interactions, readRepair, canonQuotes } = {}) {
   const file = api.dataDir("relations.json");
   const chatTurns = new Map();
   const replyTurns = new Map();
@@ -119,6 +120,9 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
   const recentReplies = new Map();
   const openers = new Map();
   const progressedEvents = new WeakSet();
+  const microEvents = new WeakSet();
+  const microCooldowns = new Map();
+  const microCounts = {};
   const migrated = migrateRelationshipUsers(store.users, readObject(api.dataDir("bonds.json"), {}), cfg.ownerQQ, cfg.allow?.groups || []);
   const hadLegacy = Object.keys(store.users || {}).some(qqId);
   store.users = migrated.next;
@@ -378,7 +382,27 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
         expiresAt: time + 300_000, ambiguous: Boolean(previous && (previous.scope !== scope || previous.ambiguous)),
       });
     }
-    return { tier, style: TIER_PROMPTS[tier], axes: emotionHint(result, tier, atmosphereAt(group, time)), jealousy, anchor: advance && turns % 10 === 0 };
+    let micro = "";
+    const microSettings = cfg.ext?.["kirino-chat"];
+    if (microSettings?.microBehaviorEnabled === true &&
+        advance && scope && !filming && !proactive && (!event || !microEvents.has(event)) &&
+        (!protectedEvent || event.type === "impression")) {
+      const cue = matchMicroBehavior(ownText, tier);
+      if (cue) {
+        if (event) microEvents.add(event);
+        for (const [key, until] of microCooldowns) if (until <= time) microCooldowns.delete(key);
+        const key = scope + ":" + cue.id;
+        if (!microCooldowns.has(key)) {
+          const minutes = Number.isInteger(microSettings.microBehaviorCooldownMinutes)
+            ? Math.max(1, Math.min(1440, microSettings.microBehaviorCooldownMinutes)) : 30;
+          microCooldowns.set(key, time + minutes * 60_000);
+          microCounts[cue.id] = (microCounts[cue.id] ?? 0) + 1;
+          micro = "【本轮反应】" + cue.hint;
+        }
+      }
+    }
+    return { tier, group, style: TIER_PROMPTS[tier], axes: emotionHint(result, tier, atmosphereAt(group, time)),
+      jealousy, micro, anchor: advance && turns % 10 === 0 };
   }
 
   api.on?.("group/decide", (decision, info) => {
@@ -451,12 +475,17 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
 
   async function characterHints(text, prepared, filming = false) {
     if (filming) return [];
-    const { tier, style, axes, jealousy, anchor } = prepared;
+    const { tier, group, style, axes, jealousy, micro, anchor } = prepared;
     const notes = [style];
     if (axes) notes.push(axes);
     if (jealousy) notes.push(jealousy);
+    if (micro) notes.push(micro);
     if (tier !== "L0" && tier !== "L1" && text) {
-      const { loreNotes, fewShots } = await matchLoreHybrid(text, api, { ownerPrivate: tier === "L3" });
+      const { loreNotes, fewShots } = await matchLoreHybrid(text, api, {
+        ownerPrivate: tier === "L3",
+        permitsQuote: group && api.config().ext?.["kirino-chat"]?.canonQuoteLimitsEnabled === true
+          ? (id) => canonQuotes?.permits(group, id) === true : undefined,
+      });
       notes.push(...loreNotes);
       if (fewShots.length) notes.push("【按需语感示范】" + fewShots.join("；"));
     }
@@ -465,6 +494,7 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
   }
 
   function forget(scope) {
+    canonQuotes?.forget(scope);
     openers.delete(scope);
     recentReplies.delete(scope);
     for (const key of openers.keys()) if (key.startsWith(scope + ":message:")) openers.delete(key);
@@ -472,6 +502,7 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
     delete store.users[scope];
     delete store.axes[scope];
     for (const [key, row] of replyTurns) if (row.scope === scope) replyTurns.delete(key);
+    for (const key of microCooldowns.keys()) if (key.startsWith(scope + ":")) microCooldowns.delete(key);
     chatTurns.delete(scope);
     saveObject(file, store);
   }
@@ -482,6 +513,7 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
         req.headers?.forwarded || req.headers?.["x-forwarded-for"]) return summary;
     return summary;
   });
+  api.route("/micro-behavior/status", () => ({ ok: true, matched: { ...microCounts } }));
   return {
     resolveTier, prepare, characterHints, forget, replyContext, recordInteraction,
     getAxes(chatId, uid) {

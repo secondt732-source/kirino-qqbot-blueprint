@@ -40,13 +40,14 @@ function fixture(t, { roster, records, settings = {} } = {}) {
     }
     return { uid: userId, mid };
   }
-  function prepare(chatId, uid, text, triggers = [], source) {
+  function prepared(chatId, uid, text, triggers = [], source) {
     const kind = chatId.split(":")[0];
     const info = { chat: { kind, chatId, userId: uid }, senderId: uid, groupTurn: { triggers }, source };
-    return relationship.prepare(info, text).tier;
+    return relationship.prepare(info, text);
   }
+  const prepare = (...args) => prepared(...args).tier;
   return { restart, logs,
-    inbound, prepare,
+    inbound, prepare, prepared,
     turn: (chatId, uid, text, options) => prepare(chatId, uid, text, [inbound(chatId, uid, text, options)]),
     read: (chatId, uid) => relationship.resolveTier(uid, chatId, "", false),
     latest: () => JSON.parse(readFileSync(join(dir, "relations.json"), "utf8")).users,
@@ -136,6 +137,32 @@ test("inactivity drops a tier at each 30 day boundary and the return starts new 
   assert.equal(f.read("private:" + OWNER, OWNER), "L3");
 });
 
+test("legacy and roster tiers decay independently and proactive or unrelated turns do not renew them", (t) => {
+  const legacy = { turns: 9, coolTurns: 2, updatedAt: T0 };
+  const f = fixture(t, {
+    roster: { familiarGroups: ["101"], oldMembers: { "101": [ALICE] } },
+    records: { [`${A}:user:${ALICE}`]: legacy, [`${B}:user:${ALICE}`]: { ...legacy, coolTurns: 0 } },
+  });
+  assert.equal(f.read(A, ALICE), "L2");
+  assert.equal(f.read(B, ALICE), "L1");
+  f.advance(30 * DAY - 1);
+  f.prepare(A, ALICE, "定时开场", [], "speakup");
+  f.turn(B, BOB, "天气不错");
+  assert.equal(f.latest()[`${A}:user:${ALICE}`].updatedAt, T0);
+  assert.equal(f.latest()[`${B}:user:${ALICE}`].updatedAt, T0);
+  f.advance(1);
+  assert.equal(f.read(A, ALICE), "L1");
+  assert.equal(f.read(B, ALICE), "L0");
+  f.advance(30 * DAY - 1);
+  assert.equal(f.read(A, ALICE), "L1");
+  f.advance(1);
+  assert.equal(f.read(A, ALICE), "L0");
+  assert.equal(f.turn(A, ALICE, "回来聊动画", { explicit: true }), "L0");
+  assert.equal(f.latest()[`${A}:user:${ALICE}`].progressTurns, 1);
+  assert.equal(f.latest()[`${A}:user:${ALICE}`].coolTurns, 0);
+  assert.equal(f.read(`private:${OWNER}`, OWNER), "L3");
+});
+
 test("replayed group prompts do not add relationship progress and the switch restores old tier advancement", (t) => {
   const settings = { familiarGroups: ["102"] };
   const f = fixture(t, { settings });
@@ -159,4 +186,22 @@ test("only a list-free private conversation with an actual inbound opener can pr
   assert.equal(f.turn(chat, BOB, "我想问点动漫相关的", { replyId: "old-inbound" }), "L1");
   assert.equal(f.turn(chat, BOB, "梅露露在哪里播"), "L2");
   assert.equal(f.read(A, BOB), "L0");
+});
+
+test("micro-behavior keeps cooldown by member and group, and gives owner-only consultation cues", (t) => {
+  const f = fixture(t, { settings: { microBehaviorEnabled: true }, roster: { familiarGroups: ["101", "102"],
+    oldMembers: { "101": [ALICE, BOB], "102": [ALICE] } } });
+  const praise = "你是田径天才";
+  const submit = (chat, user, text) => f.prepared(chat, user, text, [f.inbound(chat, user, text)]).micro;
+  const first = f.inbound(A, ALICE, praise);
+  assert.match(f.prepared(A, ALICE, praise, [first]).micro, /练出来/);
+  assert.equal(f.prepared(A, ALICE, praise, [first]).micro, "");
+  assert.equal(submit(A, ALICE, praise), "");
+  assert.match(submit(A, BOB, praise), /练出来/);
+  assert.match(submit(B, ALICE, praise), /练出来/);
+  assert.equal(submit(C, ALICE, praise), "");
+  assert.equal(submit(B, ALICE, "你最近有什么烦恼"), "");
+  assert.match(submit(`private:${OWNER}`, OWNER, "你最近有什么烦恼"), /人生咨询/);
+  f.advance(30 * MINUTE);
+  assert.match(submit(A, ALICE, praise), /练出来/);
 });
