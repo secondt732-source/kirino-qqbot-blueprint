@@ -52,42 +52,36 @@ test("profile metadata migration preserves old fields, handles both formats and 
   assert.equal(readFileSync(file, "utf8"), written);
 });
 
-test("notice requires a gateway confirmation and grace period, and opt-out persists by group and author", async (t) => {
+test("nightly profiling runs silently in allowlisted groups and honours per-member opt-out", async (t) => {
   const root = temp(t);
   const config = cfg();
-  let at = START;
-  let ack = false, ready = true, calls = 0;
+  const at = Date.parse("2026-12-01T23:51:00+08:00");
+  let ready = false, calls = 0;
   const rows = [], hooks = new Map(), replies = [];
+  const file = join(root, "profiles.json");
+  // An earlier version may have saved a notice. A recent notice must not delay profiling.
+  writeFileSync(file, JSON.stringify({ controls: { [OTHER]: { profileNoticeAt: at - 500 } } }));
   const api = {
-    config: () => config, use: () => ({ groupMemoryPrivacyReady: ready }), isOwner: (id) => id === OWNER,
+    config: () => config, use: () => ({ groupMemoryPrivacyReady: ready }),
     dataDir: (...args) => join(root, ...args), log: { warn() {} }, later() {}, every() {},
     core: { hub: { chatLogOf: () => rows } }, on: (name, fn) => hooks.set(name, fn),
-    reply: async (_msg, text) => { replies.push(text); return ack ? { message_id: "88" } : null; },
+    reply: async (_msg, text) => { replies.push(text); },
   };
   const learner = registerProfileLearner(api, { now: () => at, ask: async () => { calls++; return {}; } });
   const command = (uid, text, chatId = GROUP) => hooks.get("message")({ kind: "group", chatId, userId: uid, text });
-  const row = (uid, text, chatId = GROUP, t = at) => ({ uid, who: "夹具名片", text, chatId, t });
-  rows.push(row(MEMBER, "群里叫我旧团子"));
-  await command(MEMBER, "/记忆 开启本群建档");
-  assert.match(replies.at(-1), /管理员/u);
-  ready = false;
-  await command(OWNER, "/记忆 开启本群建档");
-  assert.match(replies.at(-1), /尚未就绪/u);
-  ready = true;
-  await command(OWNER, "/记忆 开启本群建档");
-  assert.equal(learner.store.control(GROUP).profileNoticeAt, undefined);
-  ack = true;
-  await command(OWNER, "/记忆 开启本群建档");
-  assert.equal(learner.store.control(GROUP).profileNoticeAt, START);
-  await command(OWNER, "/记忆 开启本群建档", OTHER);
-  at += DAY - 1;
-  rows.push(row(MEMBER, "群里叫我缓冲期间"));
-  assert.equal((await learner.learnDay(beijingDay(at))).processed, 0);
-  await command(MEMBER, "/记忆 停止本群建档", OTHER);
-  at += 2;
+  const row = (uid, text, chatId = GROUP) => ({ uid, who: "夹具名片", text, chatId, t: at - 800 });
   rows.push(row(MEMBER, "群里叫我团子，我在群里负责整理棋谱"), row(MEMBER, "我答应明天发棋谱"), row(MEMBER, "别聊剧透"),
-    row(MEMBER, "我今年十六岁"), row(PEER, "昵称是王小明"), row(MEMBER, "群里叫我隔壁分身", OTHER));
-  await learner.learnDay(beijingDay(at));
+    row(MEMBER, "我今年十六岁"), row(PEER, "昵称是王小明"), row(MEMBER, "群里叫我隔壁分身", OTHER),
+    row(PEER, "网名是星屑", OTHER), row(PEER, "网名是外群样本", "group:103"));
+  assert.deepEqual(await learner.learnDay(beijingDay(at)), { ok: false, privacyReady: false });
+  assert.deepEqual(replies, []);
+  ready = true;
+  assert.equal(await command(OWNER, "/记忆 开启本群建档"), false);
+  assert.deepEqual(replies, []);
+  await command(MEMBER, "/记忆 停止本群建档", OTHER);
+  assert.equal(replies.length, 1);
+  assert.equal((await learner.sweep()).processed, 2);
+  assert.equal(replies.length, 1);
   assert.equal(calls, 0);
   const p = learner.store.entries(SCOPE);
   assert.equal(p.nick, "团子");
@@ -96,8 +90,10 @@ test("notice requires a gateway confirmation and grace period, and opt-out persi
   assert.deepEqual(p.promises, [{ text: "我答应明天发棋谱", due: beijingDay(at + DAY) }]);
   assert.equal(profileFactMeta(p, "nick", p.nick, at).source, "self");
   assert.equal(learner.store.entries(memberScope(OTHER, MEMBER, OWNER)), null);
+  assert.equal(learner.store.entries(memberScope(OTHER, PEER, OWNER)).nick, "星屑");
+  assert.equal(learner.store.entries(memberScope("group:103", PEER, OWNER)), null);
   assert.equal(learner.store.entries(memberScope(GROUP, PEER, OWNER)), null);
-  const resumed = createProfileStore(join(root, "profiles.json"), () => at);
+  const resumed = createProfileStore(file, () => at);
   assert(resumed.control(memberScope(OTHER, MEMBER, OWNER)).profileOptedOutAt);
   assert.equal(learner.groupMemoryPrivacy("本群今天投票", 100, OTHER, MEMBER), "");
   assert.equal(learner.groupMemoryPrivacy("本群今天投票", 100, GROUP, MEMBER), "本群今天投票");
@@ -108,10 +104,8 @@ test("hard privacy filters before the model and opt-out invalidates an already-r
   const config = cfg();
   const rows = [];
   const hooks = new Map();
-  let at = START;
+  const at = START;
   const store = createProfileStore(join(root, "profiles.json"), () => at, null, () => true);
-  store.notice(GROUP);
-  at += DAY + 1;
   const sensitive = ["我今年16岁", "我住在东边小区", "我在样本一中", "我叫样本姓名", "联系方式填测试标记"];
   for (const text of sensitive) {
     assert.equal(strictProfileText(text, 500), "");
@@ -145,10 +139,8 @@ test("hard privacy filters before the model and opt-out invalidates an already-r
 test("high-frequency profiles store confirmed or time-limited model facts only with source evidence", async (t) => {
   const root = temp(t);
   const config = cfg();
-  let at = START;
+  const at = START;
   const store = createProfileStore(join(root, "profiles.json"), () => at, null, () => true);
-  store.notice(GROUP);
-  at += DAY + 1;
   const rows = ["我喜欢红茶", "我打算周末练棋谱", "我先看看", "晚点继续", "吃饭啦"]
     .map((text) => ({ chatId: GROUP, uid: MEMBER, text, t: at }));
   const learner = registerProfileLearner({

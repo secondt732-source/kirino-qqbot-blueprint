@@ -449,7 +449,7 @@ node scripts/migrate-profile-facts.mjs "$profiles_file"
 node scripts/migrate-profile-facts.mjs --write "$profiles_file"
 ```
 
-`profiles_file` 指向现有 `modules-data/kirino-chat/profiles.json`。新安装尚未产生该文件时跳过迁移。补丁与迁移均可重复执行。保存配置中的 `ext.kirino-chat.profileLearningV2Enabled: true`，启动服务后在回环 `/memory/scopes` 验证 `profiles.nativePrivacyReady`。用已授权测试群核对告知确认、24 小时窗口和本人退出。生产群由管理员逐群发出告知，未告知的群暂停个人建档。
+`profiles_file` 指向现有 `modules-data/kirino-chat/profiles.json`。新安装尚未产生该文件时跳过迁移。补丁与迁移均可重复执行。保存配置中的 `ext.kirino-chat.profileLearningV2Enabled: true`，启动服务后在回环 `/memory/scopes` 验证 `profiles.nativePrivacyReady`。就绪后，夜间任务自动处理白名单群，建档期间保持静默。用已授权测试群核对入档和本人退出结果。
 
 完整回退时先停写，再运行 `node scripts/patch-aurabot-profile-memory.mjs --revert "$aurabot_host"`，恢复本批模块和配置。保留现有退出记录。旧宿主无法执行新的退出闸门，若已有成员退出，回退期间应暂停自动记忆整理，直至恢复新版过滤。
 

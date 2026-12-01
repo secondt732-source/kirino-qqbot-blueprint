@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { DAY, normalizedText, scopeType } from "./memory-scope.mjs";
 
 export const profileLearningEnabled = (cfg) => cfg?.ext?.["kirino-chat"]?.profileLearningV2Enabled === true;
-export const PROFILE_NOTICE_WAIT = DAY;
 export const PROFILE_FIELDS = ["nick", "schedule", "role", "likes", "taboos", "threads", "promises", "insideJokes", "milestones", "sampleStyle"];
 const SOURCES = { self: 1, relay: 0.6, inferred: 0.4 };
 const TTL = { schedule: 90, role: 90, likes: 90, threads: 14, sampleStyle: 30 };

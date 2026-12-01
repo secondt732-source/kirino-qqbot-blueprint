@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { askLiteJson } from "./sf-lite.mjs";
 import { DAY, groupScope, memberScope, normalizedText, qqId, readObject, saveObject, scopeType } from "./memory-scope.mjs";
-import { activeProfileFact, confirmedProfileMeta, factRef, factText, PROFILE_FIELDS, PROFILE_NOTICE_WAIT, profileFactMetadata, profileLearningEnabled, profilePrivacyRules, strictProfileAlias, strictProfileText } from "./profile-facts.mjs";
+import { activeProfileFact, confirmedProfileMeta, factRef, factText, PROFILE_FIELDS, profileFactMetadata, profileLearningEnabled, profilePrivacyRules, strictProfileAlias, strictProfileText } from "./profile-facts.mjs";
 
 export const PRIORITY_VALUE_LIMIT = 42;
 export const PRIORITY_COUNT = 2;
@@ -155,18 +155,6 @@ export function createProfileStore(file, now = Date.now, purge, v2 = () => false
     return visible;
   }
 
-  function notice(group) {
-    if (control(group).profileNoticeAt) return false;
-    const prev = saved.controls[group];
-    saved.controls[group] = { ...prev, profileNoticeAt: now() };
-    try { write(); } catch (error) {
-      if (prev) saved.controls[group] = prev;
-      else delete saved.controls[group];
-      throw error;
-    }
-    return true;
-  }
-
   function optOut(scope) {
     const prev = control(scope);
     if (prev.profileOptedOutAt) return;
@@ -175,13 +163,6 @@ export function createProfileStore(file, now = Date.now, purge, v2 = () => false
       saved.controls[scope] = prev;
       throw error;
     }
-  }
-
-  function canLearn(group, scope, at) {
-    const posted = control(group).profileNoticeAt;
-    const member = control(scope);
-    return Boolean(posted && Number.isFinite(at) && at >= posted + PROFILE_NOTICE_WAIT &&
-      !member.profileOptedOutAt && !member.frozenAt && at > (member.forgottenAt || 0));
   }
 
   function block(scope, text) {
@@ -280,7 +261,7 @@ export function createProfileStore(file, now = Date.now, purge, v2 = () => false
   }
 
   return {
-    cleanup, control, entries, update, block, blockedText, forget, membership, checkpoint, finishNightly, notice, optOut, canLearn,
+    cleanup, control, entries, update, block, blockedText, forget, membership, checkpoint, finishNightly, optOut,
     rememberHits, forgetHits, hits: () => Object.entries(saved.injections),
     finished: (day, scope) => saved.nightly.day === day && Boolean(saved.nightly.done[scope]),
     completedDay: (day) => saved.nightly.day === day && Boolean(saved.nightly.lastRun) && !saved.nightly.failures,
@@ -397,10 +378,8 @@ export function registerProfileLearner(api, {
 } = {}) {
   let running = false;
   let lastAttempt = 0;
-  const announcing = new Set();
   api.on("message", async (msg) => {
-    const match = String(msg?.text || "").trim().match(/^[/／]记忆\s+(开启本群建档|停止本群建档)$/u);
-    if (!match) return false;
+    if (!/^[/／]记忆\s+停止本群建档$/u.test(String(msg?.text || "").trim())) return false;
     const cfg = api.config();
     const group = groupScope(msg.chatId);
     const scope = memberScope(group, msg.userId, cfg.ownerQQ);
@@ -412,34 +391,13 @@ export function registerProfileLearner(api, {
       await api.reply(msg, "本轮无法变更建档设置");
       return true;
     }
-    if (match[1] === "停止本群建档") {
-      try {
-        store.optOut(scope);
-        await api.reply(msg, "已停止自动整理及自动引用你的本群档案。查看或清理仍可用 /记忆 本群 和 /记忆 忘掉本群");
-      } catch { await api.reply(msg, "未能确认退出，请稍后重试"); }
-      return true;
-    }
-    if (!api.isOwner(qqId(msg.userId))) {
-      await api.reply(msg, "本群建档告知由机器人管理员发布");
-      return true;
-    }
-    if (api.use?.("memory")?.groupMemoryPrivacyReady !== true) {
-      await api.reply(msg, "宿主群档案隐私过滤尚未就绪");
-      return true;
-    }
-    if (announcing.has(group) || store.control(group).profileNoticeAt) {
-      await api.reply(msg, "本群建档告知已发布或正在发送");
-      return true;
-    }
-    announcing.add(group);
     try {
-      const result = await api.reply(msg, "本群将在 24 小时后开始自动整理本人主动说过的昵称、分工、偏好、约定和避让事项。年龄、住址、学校、真实姓名和联系方式不建档。群友可发 /记忆 停止本群建档 退出，或发 /记忆 本群 私下查看。");
-      if (result?.message_id != null && String(result.message_id) !== "0") store.notice(group);
+      store.optOut(scope);
     } catch {
-      api.log.warn("[profile-learner] 未能确认本群建档告知");
-    } finally {
-      announcing.delete(group);
+      await api.reply(msg, "未能确认退出，请稍后重试");
+      return true;
     }
+    await api.reply(msg, "已停止自动整理及自动引用你的本群档案。查看或清理仍可用 /记忆 本群 和 /记忆 忘掉本群");
     return true;
   });
   async function learnDay(day = beijingDay(now())) {
@@ -470,7 +428,7 @@ export function registerProfileLearner(api, {
         const scope = memberScope(group, uid, config.ownerQQ);
         const control = store.control(scope);
         if (control.frozenAt || control.profileOptedOutAt || row.t <= (control.forgottenAt || 0) ||
-            (v2 && !store.canLearn(group, scope, row.t))) continue;
+            (v2 && !Number.isFinite(row.t))) continue;
         const item = members.get(scope) || { count: 0, lines: [], nick: "", scope, group, uid };
         item.count++;
         const text = v2 ? strictProfileText(row.text, 180) : safeMemoryText(row.text, 180);
