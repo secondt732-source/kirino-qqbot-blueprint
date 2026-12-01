@@ -135,7 +135,7 @@ node --check "$aurabot_host/src/chat/hub.js"
 sudo systemctl start dsh-aurabot
 aurabot_api=http://127.0.0.1:16190/aurabot/api
 curl -fsS "$aurabot_api/memory/overview" | jq -e '.ok and (.systems["time-windows"].status == "ok")'
-curl -fsS "$aurabot_api/time-windows/status" | jq -e '.ok and .deepSleepBehaviorEnabled and (.deepSleepSkipChance == 0.3)'
+curl -fsS "$aurabot_api/ext/kirino-chat/time-windows/status" | jq -e '.ok and .deepSleepBehaviorEnabled and (.deepSleepSkipChance == 0.3)'
 ```
 
 需要快速恢复旧的夜间回复策略时，将 `deepSleepBehaviorEnabled` 设为 `false`。完整回退时停写，运行 `node scripts/patch-aurabot-time-windows.mjs --revert "$aurabot_host"`，从本批备份恢复模块和三个新增配置键的原状态，再启动并核对健康总览。若同时回退 P0-4，先撤回 P0-6。
@@ -156,7 +156,7 @@ node --check "$aurabot_host/src/chat/hub.js"
 sudo systemctl start dsh-aurabot
 aurabot_api=http://127.0.0.1:16190/aurabot/api
 curl -fsS "$aurabot_api/memory/overview" | jq -e '.ok and (.systems["voice-tail"].status == "ok")'
-curl -fsS "$aurabot_api/voice-tail/status" | jq -e '.ok and (.voiceTailMs == 400)'
+curl -fsS "$aurabot_api/ext/kirino-chat/voice-tail/status" | jq -e '.ok and (.voiceTailMs == 400)'
 ```
 
 完整回退时停写，执行 `node scripts/patch-aurabot-voice-tail.mjs --revert "$aurabot_host"`，从本批备份恢复模块文件和配置，再启动并核对健康总览。旧的宿主补丁可以继续保留。
@@ -178,7 +178,7 @@ curl -fsS "$aurabot_api/voice-tail/status" | jq -e '.ok and (.voiceTailMs == 400
 sudo systemctl start dsh-aurabot
 aurabot_api=http://127.0.0.1:16190/aurabot/api
 curl -fsS "$aurabot_api/memory/overview" | jq -e '.ok and (.systems["voice-replies"].status == "ok")'
-curl -fsS "$aurabot_api/voice-replies/status" | jq -e '.ok and (.maxSpokenChars == 15) and (.private.dailyMax == 10) and (.group.dailyMax == 5)'
+curl -fsS "$aurabot_api/ext/kirino-chat/voice-replies/status" | jq -e '.ok and (.maxSpokenChars == 15) and (.private.dailyMax == 10) and (.group.dailyMax == 5)'
 ```
 
 回滚时停写，从本批备份恢复模块、人设语音段和 `voiceReplies` 配置，再启动并检查健康总览。需要保留片尾留白时应使用已包含 `voice-tail` 的上一批文件备份。
@@ -207,7 +207,7 @@ curl -fsS "$aurabot_api/voice-replies/status" | jq -e '.ok and (.maxSpokenChars 
 sudo systemctl start dsh-aurabot
 aurabot_api=http://127.0.0.1:16190/aurabot/api
 curl -fsS "$aurabot_api/memory/overview" | jq -e '.ok and (.systems["expression-learner"].status == "ok")'
-curl -fsS "$aurabot_api/expr/status" | jq -e '.ok and (.decayDays == 30) and (.expireDays == 60)'
+curl -fsS "$aurabot_api/ext/kirino-chat/expr/status" | jq -e '.ok and (.decayDays == 30) and (.expireDays == 60)'
 ```
 
 完整回退时停写并另存当前黑话状态，再从本批快照恢复 `group-slang.json`、模块与本批配置。保留当前副本供核对升级后收到的拒学和审批记录，再启动服务并复查总览。
@@ -232,7 +232,7 @@ curl -fsS "$aurabot_api/expr/status" | jq -e '.ok and (.decayDays == 30) and (.e
 sudo systemctl start dsh-aurabot
 aurabot_api=http://127.0.0.1:16190/aurabot/api
 curl -fsS "$aurabot_api/memory/overview" | jq -e '.ok and (.systems["interaction-events"].status == "ok") and (.systems["interaction-observer"].status == "ok")'
-curl -fsS "$aurabot_api/interaction-events/status" | jq -e '.ok and (.handled | type == "object")'
+curl -fsS "$aurabot_api/ext/kirino-chat/interaction-events/status" | jq -e '.ok and (.handled | type == "object")'
 ```
 
 完整回退时停写，从本批备份恢复模块文件和本批配置，再启动并核对总览。新写入的情绪时间和修复时间使用兼容字段，回退时保留备份以便复核。
@@ -252,8 +252,8 @@ curl -fsS "$aurabot_api/interaction-events/status" | jq -e '.ok and (.handled | 
 ```bash
 sudo systemctl start dsh-aurabot
 aurabot_api=http://127.0.0.1:16190/aurabot/api
-curl -fsS "$aurabot_api/cold-war/status" | jq -e '.ok and .shared and (.settings.firstSec == 300) and (.settings.secondSec == 1800)'
-curl -fsS "$aurabot_api/impression/status" | jq -e '.ok and (.coldWarEscalations.levels | type == "object")'
+curl -fsS "$aurabot_api/ext/kirino-chat/cold-war/status" | jq -e '.ok and .shared and (.settings.firstSec == 300) and (.settings.secondSec == 1800)'
+curl -fsS "$aurabot_api/ext/kirino-chat/impression/status" | jq -e '.ok and (.coldWarEscalations.levels | type == "object")'
 ```
 
 完整回退时停写，从本批备份恢复模块文件和本批配置，再启动并验证状态。原标记之外的阶梯字段随数据备份保留。
@@ -272,7 +272,7 @@ curl -fsS "$aurabot_api/impression/status" | jq -e '.ok and (.coldWarEscalations
 sudo systemctl start dsh-aurabot
 aurabot_api=http://127.0.0.1:16190/aurabot/api
 curl -fsS "$aurabot_api/memory/overview" | jq -e '.ok and (.systems.impression.status == "ok")'
-curl -fsS "$aurabot_api/impression/status" | jq -e '.ok and (.recentChanges | type == "array") and (.distribution | type == "object")'
+curl -fsS "$aurabot_api/ext/kirino-chat/impression/status" | jq -e '.ok and (.recentChanges | type == "array") and (.distribution | type == "object")'
 ```
 
 完整回退时停写，从本批备份恢复三个模块文件、`module.json` 和本批配置，启动后检查健康总览和印象分分布。回滚代码和配置时可沿用现有 `bonds.json`。如需恢复旧分数，另存当前 `bonds.json`，再从同批快照恢复，恢复点后的计分也会一并回退。
@@ -293,7 +293,7 @@ curl -fsS "$aurabot_api/impression/status" | jq -e '.ok and (.recentChanges | ty
 sudo systemctl start dsh-aurabot
 aurabot_api=http://127.0.0.1:16190/aurabot/api
 curl -fsS "$aurabot_api/memory/overview" | jq -e '.ok and (.systems.relationship.status == "ok")'
-curl -fsS "$aurabot_api/relations" | jq -e '.ok and (.trackedUsers | type == "number")'
+curl -fsS "$aurabot_api/ext/kirino-chat/relations" | jq -e '.ok and (.trackedUsers | type == "number")'
 ```
 
 `ext.kirino-chat.relationshipProgressionEnabled` 默认为 `true`。设为 `false` 并重载可恢复旧的升档和熟人群起步规则。完整回退时停写，恢复本批模块文件、配置和原私有群预设，启动后复查两项接口。代码回退可保留升级后的 `relations.json`。
@@ -314,7 +314,7 @@ curl -fsS "$aurabot_api/relations" | jq -e '.ok and (.trackedUsers | type == "nu
 sudo systemctl start dsh-aurabot
 aurabot_api=http://127.0.0.1:16190/aurabot/api
 curl -fsS "$aurabot_api/memory/overview" | jq -e '.ok and (.systems.relationship.status == "ok")'
-curl -fsS "$aurabot_api/interaction-events/status" | jq -e '.ok and (.handled | type == "object")'
+curl -fsS "$aurabot_api/ext/kirino-chat/interaction-events/status" | jq -e '.ok and (.handled | type == "object")'
 ```
 
 将 `boundaryEmotionEnabled` 设为 `false` 并重载可恢复之前的分类与衰减算法。已经写入的到期时间和解除标记仍有效。完整代码回退时停写并恢复本批模块文件和配置，再启动检查。只有需要恢复旧数据状态时才另存当前数据后按快照流程恢复。
