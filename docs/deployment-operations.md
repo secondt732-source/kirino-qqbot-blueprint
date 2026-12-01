@@ -140,6 +140,27 @@ curl -fsS "$aurabot_api/time-windows/status" | jq -e '.ok and .deepSleepBehavior
 
 需要快速恢复旧的夜间回复策略时，将 `deepSleepBehaviorEnabled` 设为 `false`。完整回退时停写，运行 `node scripts/patch-aurabot-time-windows.mjs --revert "$aurabot_host"`，从本批备份恢复模块和三个新增配置键的原状态，再启动并核对健康总览。若同时回退 P0-4，先撤回 P0-6。
 
+## 聊天语音片尾留白
+
+聊天语音合成完成后，在发送前用 FFmpeg 在末尾补入约 400 毫秒静音。支持 WAV、MP3 和 Ogg Opus/Vorbis。字幕、翻唱和直接发送的音频文件走各自原有路径。FFmpeg 不可用、格式不支持或处理失败时发送原音频，`/voice-tail/status` 记录处理与回退次数。
+
+`ext.kirino-chat.voiceTailMs` 默认 `400`，范围 `0` 到 `1000` 毫秒，设为 `0` 即关闭。FFmpeg 路径沿用宿主查找逻辑，配置入口是现有的 `bili.ffmpegPath`，也可由服务的 `PATH` 发现。
+
+在维护窗口停写并校验快照，备份 `src/host.js`、`src/chat/hub.js` 和本批核心模块。将 `voice-tail.mjs`、`index.mjs` 和 `module.json` 按本批提交与生产文件三方合并。使用部署账号确认 FFmpeg 可用，再从蓝图工作区执行以下命令。
+
+```bash
+aurabot_host=~/vendor/dsh-aurabot-qq
+node scripts/patch-aurabot-voice-tail.mjs "$aurabot_host"
+node --check "$aurabot_host/src/host.js"
+node --check "$aurabot_host/src/chat/hub.js"
+sudo systemctl start dsh-aurabot
+aurabot_api=http://127.0.0.1:16190/aurabot/api
+curl -fsS "$aurabot_api/memory/overview" | jq -e '.ok and (.systems["voice-tail"].status == "ok")'
+curl -fsS "$aurabot_api/voice-tail/status" | jq -e '.ok and (.voiceTailMs == 400)'
+```
+
+完整回退时停写，执行 `node scripts/patch-aurabot-voice-tail.mjs --revert "$aurabot_host"`，从本批备份恢复模块文件和配置，再启动并核对健康总览。旧的宿主补丁可以继续保留。
+
 ## 一致性备份
 
 在维护窗口用有权操作 systemd 服务的部署账号运行。先准备一个数据目录之外、仅运维人员可访问的目标目录。脚本短暂停止写入服务，复制同一时点的数据库与模块数据，在复制完成后恢复原先运行的服务，再验证 SQLite 和生成压缩包。
