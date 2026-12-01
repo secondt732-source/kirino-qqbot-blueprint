@@ -1,0 +1,12 @@
+{
+  "version": "1.0.0",
+  "updatedAt": "2026-12-01",
+  "sha256": "0ef5be8d096b00adaad87bdef22933f50ee0c677859f3eef9b1dbeea9f4d0782",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-12-01",
+      "summary": "记录阶段 B、C 人设基线，覆盖群内公开关系、主人私聊称呼和按回复模式区分的格式。"
+    }
+  ]
+}
