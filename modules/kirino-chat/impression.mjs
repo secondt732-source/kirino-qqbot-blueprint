@@ -1,5 +1,6 @@
 import { EFFORT_PRAISE_RE, LANDMINE_RE, REAL_HELP_RE } from "./emotion.mjs";
 import { DAY, groupScope, memberScope, normalizedText, promptSpeaker } from "./memory-scope.mjs";
+import { beijingHour, inTimeWindow, timeWindows } from "./time-windows.mjs";
 
 const BANDS = [0, 15, 35, 55, 80];
 const NAMES = ["avoid", "annoyed", "cool", "normal", "good"];
@@ -11,8 +12,8 @@ const MESSAGES = {
 };
 const HOUR = 3_600_000;
 const day = (time) => Math.floor((time + 8 * HOUR) / DAY);
-export const beijingHour = (time) => new Date(time + 8 * HOUR).getUTCHours();
-export const isDeepNight = (time) => beijingHour(time) >= 2 && beijingHour(time) < 6;
+export { beijingHour };
+export const isDeepNight = (time, windows = timeWindows()) => inTimeWindow(beijingHour(time), windows.deepSleep);
 export const sincereApology = (text) => /(?:对不起|抱歉|我错了|给你道歉).{0,14}(?:刚才|不该|说错|让你)|(?:刚才|不该|说错).{0,14}(?:对不起|抱歉|我错了|不该)/.test(text);
 const HURRY_RE = /^(?:在吗|快点|人呢|回我|怎么不回|[?？]+)[。！!？?\s]*$/u;
 const JOKE_RE = /哈哈|笑死|玩笑|开玩笑|[狗哈]头|友军|串个梗/u;
@@ -65,7 +66,7 @@ export function applyImpression(record, signal, time, owner = false) {
   return state;
 }
 
-export function impressionSignal(text, recent, time, upset = false) {
+export function impressionSignal(text, recent, time, upset = false, windows = timeWindows()) {
   if (sincereApology(text)) return "apology";
   if (REAL_HELP_RE.test(text) && !JOKE_RE.test(text)) return "help";
   if (EFFORT_PRAISE_RE.test(text) && !JOKE_RE.test(text)) return "praise";
@@ -73,7 +74,7 @@ export function impressionSignal(text, recent, time, upset = false) {
   const lastMinutes = recent.filter((row) => time - row.at < 180_000);
   const fast = lastMinutes.filter((row) => time - row.at < 40_000).length;
   if (upset && LANDMINE_RE.test(text) && DOUBLES_RE.test(text)) return "doublesDown";
-  if (fast === 8) return isDeepNight(time) ? "night" : "spam";
+  if (fast === 8) return isDeepNight(time, windows) ? "night" : "spam";
   const key = normalizedText(text);
   if (HURRY_RE.test(text) && lastMinutes.filter((row) => row.hurry).length === 2) return "hurry";
   if (key.length >= 4 && /[?？]|怎么|为什么|什么|吗$/.test(text) && lastMinutes.filter((row) => row.key === key).length === 2) return "repeat";
@@ -105,7 +106,7 @@ export function registerImpression(api, { bond, relationship, replyMode, random 
     if (!scope || bond.harassment(text)) return null;
     for (const [key, rows] of recent) if (time - rows.at(-1)?.at >= 180_000) recent.delete(key);
     const history = recent.get(scope) || [];
-    const signal = impressionSignal(text, history, time, relationship?.getAxes(msg.chatId, msg.userId)?.tailLeft > 0);
+    const signal = impressionSignal(text, history, time, relationship?.getAxes(msg.chatId, msg.userId)?.tailLeft > 0, timeWindows(api.config()));
     if (!JOKE_RE.test(text)) recent.set(scope, [...history, { at: time, key: normalizedText(text), hurry: HURRY_RE.test(text) }].slice(-12));
     return bond.applyImpression(msg.chatId, msg.userId, signal, time);
   }

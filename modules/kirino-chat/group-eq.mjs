@@ -1,5 +1,6 @@
 // 群聊高情商节奏 v2.0：严肃静默 + 晒卡/手办围观 + 分群氛围适配 + 主动搭话防尴尬自适应 + 颜文字/生活彩蛋（零旧表情包冲突）
 import { aurabotPath } from "./runtime.mjs";
+import { inTimeWindow } from "./time-windows.mjs";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const SERIOUS_RE = /吵起来|滚出去|真生气了|别开玩笑|严肃点|报警|去世|住院|抢救|抑郁|不想活|自杀|自残|分手了|裁员|被骗|出车祸|救命啊/i;
@@ -40,12 +41,7 @@ export function registerGroupEq(api) {
     // Respect quietHours & direct messages to other members for proactive interjects
     const policy = info?.policy;
     const nowTs = info?.now || Date.now();
-    let isQuiet = false;
-    if (Array.isArray(policy?.quietHours) && policy.quietHours.length === 2) {
-      const [qs, qe] = policy.quietHours;
-      const h = new Date(nowTs).getHours();
-      isQuiet = qs < qe ? (h >= qs && h < qe) : (qs > qe && (h >= qs || h < qe));
-    }
+    const isQuiet = inTimeWindow(info.timeWindowsHour ?? new Date(nowTs).getHours(), policy?.quietHours);
     const talkingToOther = Boolean(msg.atOthers || msg.replyId);
 
     // Kirino Soul-Topic Radar: Meruru / Oreimo / Kuroneko / Imouto Galgame -> high-priority lively jump-in!

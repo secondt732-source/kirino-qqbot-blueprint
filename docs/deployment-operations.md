@@ -66,7 +66,7 @@ curl -fsS "$aurabot_api/state" | jq -e '.ok and (.config.chatModels.groupDefault
 
 `kirino-chat` 5.2 起，插件只发已读回执。Aurabot 1.2.1 的首个输入状态由宿主发送。部署时停写并同时备份宿主的 `src/chat/hub.js`，然后运行 `node scripts/patch-aurabot-typing.mjs <Aurabot插件目录>`。脚本只接受匹配的 1.2.1 代码，保留宿主按字数计算的气泡间隔。回退时恢复同一批备份里的宿主文件和模块，再重启。更新 Aurabot 后重新验证宿主是否单次发送。
 
-每周真人感报告由 `fidelity-review.mjs` 自动生成，可从回环健康总览读取。报告仅存聚合计数。秒回指两秒内，长文指 40 字以上，上课统计用工作日 08:00–12:00，凌晨用北京时间 02:00–06:00。群里有多个可能提问者的回复对排除在统计外。拒绝、反问和情绪尾巴用词面特征估计。它反映的是观察样本，适合趋势复核。
+每周真人感报告由 `fidelity-review.mjs` 自动生成，可从回环健康总览读取。报告仅存聚合计数。秒回指两秒内，长文指 40 字以上，上课统计用工作日 08:00–12:00，凌晨使用北京时间的 `timeWindows.deepSleep`。群里有多个可能提问者的回复对排除在统计外。拒绝、反问和情绪尾巴用词面特征估计。它反映的是观察样本，适合趋势复核。
 
 ## P0-4 群安静、个人偏好和暂停主动搭话
 
@@ -112,6 +112,33 @@ sudo systemctl start dsh-aurabot
 curl -fsS http://127.0.0.1:16190/aurabot/api/memory/overview \
   | jq -e '.ok and (.systems.deai.status == "ok") and (.systems.relationship.status == "ok")'
 ```
+
+## P0-6 深夜三窗口
+
+`ext.kirino-chat.timeWindows` 使用北京时间和左闭右开区间。跨午夜时将起点写在前面，起止相同表示空窗口。
+
+| 键 | 默认窗口 | 作用 |
+| --- | --- | --- |
+| `quiet` | 23:00–08:00 | 群聊普通插话和免 @ 续聊静默。单群已有 `group.overrides.<gid>.quietHours` 优先生效。缺少新全局键时沿用 `group.quietHours`。 |
+| `noDelay` | 00:00–02:00 | 免首条额外打字等待。 |
+| `deepSleep` | 02:00–06:00 | 只对原本会回复的消息抽样。跳过的私聊在进入输入状态和发送已读回执之前结束。剩余回复首条额外等 3–8 秒，后续气泡沿用宿主节奏。主人私聊和明确 @ 桐乃的群聊轮次均豁免。 |
+
+`deepSleepBehaviorEnabled` 需要显式设为 `true` 才启用，未配置时沿用旧的免等待行为。`deepSleepSkipChance` 默认 `0.3`，允许设置为 `0` 到 `1`。醒后在同一会话与同一人继续聊天时，首个合适的文字回复可顺带说一句「昨晚睡着了……」。该状态在内存中保留到翌日同一时间，并在确认回复后清除。
+
+上线前停写并校验数据快照，另行备份 `src/host.js`、`src/chat/hub.js` 和本批模块文件。三方合并 `kirino-chat` 的本批改动及上述配置键，保留当期单群配置。先应用 P0-4 的宿主补丁，再在蓝图工作区执行以下命令。
+
+```bash
+aurabot_host=~/vendor/dsh-aurabot-qq
+node scripts/patch-aurabot-time-windows.mjs "$aurabot_host"
+node --check "$aurabot_host/src/host.js"
+node --check "$aurabot_host/src/chat/hub.js"
+sudo systemctl start dsh-aurabot
+aurabot_api=http://127.0.0.1:16190/aurabot/api
+curl -fsS "$aurabot_api/memory/overview" | jq -e '.ok and (.systems["time-windows"].status == "ok")'
+curl -fsS "$aurabot_api/time-windows/status" | jq -e '.ok and .deepSleepBehaviorEnabled and (.deepSleepSkipChance == 0.3)'
+```
+
+需要快速恢复旧的夜间回复策略时，将 `deepSleepBehaviorEnabled` 设为 `false`。完整回退时停写，运行 `node scripts/patch-aurabot-time-windows.mjs --revert "$aurabot_host"`，从本批备份恢复模块和三个新增配置键的原状态，再启动并核对健康总览。若同时回退 P0-4，先撤回 P0-6。
 
 ## 一致性备份
 

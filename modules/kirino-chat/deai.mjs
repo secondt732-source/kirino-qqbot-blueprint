@@ -1,4 +1,4 @@
-import { beijingHour } from "./impression.mjs";
+import { beijingHour, deepSleepBehaviorEnabled, inTimeWindow, timeWindows } from "./time-windows.mjs";
 import { matchLoreHybrid } from "./lorebook.mjs";
 import { askLite } from "./sf-lite.mjs";
 // 去 AI 味 + 高坂桐乃保真双守卫 + 8 场景保真自动化验收探针
@@ -190,10 +190,13 @@ export function downshiftBrotherAddress(text) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function replyDelayMs({ chatId, chars, impression = 55, angry = false, idleMs = 0, time = Date.now() }, random = Math.random) {
+export function replyDelayMs({ chatId, chars, impression = 55, angry = false, idleMs = 0, time = Date.now(),
+  windows = timeWindows(), deepSleepEnabled = false, exempt = false }, random = Math.random) {
   const group = chatId.startsWith("group:");
+  if (!group && !chatId.startsWith("private:")) return 0;
   const hour = beijingHour(time);
-  if ((!group && !chatId.startsWith("private:")) || hour < 6) return 0;
+  if (inTimeWindow(hour, windows.deepSleep)) return deepSleepEnabled && !exempt ? Math.round(3000 + random() * 5000) : 0;
+  if (inTimeWindow(hour, windows.noDelay)) return 0;
   const weekday = new Date(time + 8 * 3600_000).getUTCDay();
   const busy = weekday > 0 && weekday < 6 && (hour >= 8 && hour < 12 || hour >= 14 && hour < 18);
   const reading = group ? (idleMs > 20 * 60_000 ? 650 : 300) : 0;
@@ -203,7 +206,7 @@ export function replyDelayMs({ chatId, chars, impression = 55, angry = false, id
   return Math.min(group ? 5200 : 3300, Math.round(structure * (0.82 + random() * 0.36)));
 }
 
-export function registerDeAi(api, { bond, relationship, clock = Date.now } = {}) {
+export function registerDeAi(api, { bond, relationship, clock = Date.now, wait = sleep } = {}) {
   const lastChatAt = new Map();
   const stats = {
     totalReplies: 0,
@@ -441,8 +444,15 @@ async function ensureVoiceCnSubtitle(text, api, ownerPrivate) {
     const uid = turn?.scope ? (turn.scope === "private:owner" ? api.config().ownerQQ : turn.scope.split(":").at(-1)) : "";
     const impression = uid ? bond?.impressionView?.(chatId, uid, time)?.score : undefined;
     const chars = cleaned.replace(SPECIAL_TAG_RE, "").replace(/\s/g, "").length;
-    const delayMs = replyDelayMs({ chatId, chars, impression, angry: turn?.tail || turn?.level === "strong", idleMs: prev ? time - prev : 0, time });
-    if (delayMs > 0) await sleep(delayMs);
+    const inbound = info?.groupTurn;
+    const hasInbound = Number.isFinite(inbound?.receivedAt);
+    const cfg = api.config();
+    const delayMs = replyDelayMs({ chatId, chars, impression, angry: turn?.tail || turn?.level === "strong",
+      idleMs: prev ? time - prev : 0, time: hasInbound ? inbound.receivedAt : time, windows: timeWindows(cfg),
+      deepSleepEnabled: hasInbound && deepSleepBehaviorEnabled(cfg),
+      exempt: ownerPrivate || inbound?.triggers?.some(({ mentioned }) => mentioned === true),
+    });
+    if (delayMs > 0) await wait(delayMs);
 
     return cleaned;
   });

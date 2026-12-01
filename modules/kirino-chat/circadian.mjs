@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "
 import { dirname } from "node:path";
 import { askLiteJson } from "./sf-lite.mjs";
 import { getChibaWeather } from "./weather-chiba.mjs";
+import { inTimeWindow, timeWindows } from "./time-windows.mjs";
 
 const KIRINO_MOOD_FLOOR = 44;
 
@@ -162,8 +163,8 @@ function getBeijingNow(time = Date.now()) {
   return { hour, minute, dow, isWeekend, dayLabel: dayNames[dow], dateKey, hhmm };
 }
 
-export function getSlotId(hour) {
-  if (hour >= 2 && hour < 6) return "deep_sleep";
+export function getSlotId(hour, windows = timeWindows()) {
+  if (inTimeWindow(hour, windows.deepSleep)) return "deep_sleep";
   if (hour >= 6 && hour < 8) return "early_morning";
   if (hour >= 8 && hour < 12) return "morning_class";
   if (hour >= 12 && hour < 14) return "noon_break";
@@ -363,7 +364,7 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now } = {}
   function replyMode(chat, senderId, now = getBeijingNow(clock())) {
     const ownerPrivate = chat?.kind === "private" && api.isOwner(chat.userId) &&
       (!senderId || api.isOwner(senderId));
-    const slot = getSlotId(now.hour);
+    const slot = getSlotId(now.hour, timeWindows(api.config()));
     const plan = ownerPrivate ? getLivePlan(now) : fallbackSlots(now.isWeekend, now.dateKey);
     return replyScene(slot, { isWeekend: now.isWeekend, activity: plan.slots?.[slot]?.activity, ownerPrivate });
   }
@@ -372,7 +373,7 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now } = {}
   api.context(({ chat }) => {
     if (!chat || chat.kind === "system") return "";
     const now = getBeijingNow(clock());
-    const slotId = getSlotId(now.hour);
+    const slotId = getSlotId(now.hour, timeWindows(api.config()));
     const idx = SLOT_ORDER.indexOf(slotId);
     const prevId = SLOT_ORDER[(idx - 1 + SLOT_ORDER.length) % SLOT_ORDER.length];
     const nextId = SLOT_ORDER[(idx + 1) % SLOT_ORDER.length];
@@ -418,7 +419,7 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now } = {}
     if (!Array.isArray(content) || !info?.chat || info.chat.kind === "system") return content;
     const joined = content.filter((c) => c?.type === "text").map((c) => c.text || "").join(" ");
     const now = getBeijingNow(clock());
-    const slotId = getSlotId(now.hour);
+    const slotId = getSlotId(now.hour, timeWindows(api.config()));
     const isPrivateOwner = info.chat.kind === "private" && api.isOwner(info.chat.userId) &&
       (!info.senderId || api.isOwner(info.senderId));
     const plan = isPrivateOwner ? getLivePlan(now) : fallbackSlots(now.isWeekend, now.dateKey);
@@ -513,7 +514,7 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now } = {}
 
   api.route("/circadian/status", () => {
     const now = getBeijingNow(clock());
-    const slotId = getSlotId(now.hour);
+    const slotId = getSlotId(now.hour, timeWindows(api.config()));
     const plan = getLivePlan(now);
     return {
       ok: true,

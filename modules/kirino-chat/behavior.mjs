@@ -1,4 +1,5 @@
 import { askLite } from './sf-lite.mjs';
+import { inTimeWindow } from './time-windows.mjs';
 // Behavior adapted from https://github.com/Vegra85/astrbot_plugin_fatfish_alive/blob/main/core/rhythm.py
 // and https://github.com/OIY916/astrbot_plugin_human_presence/blob/master/core/composer.py.
 // The two source projects target AstrBot. This implementation uses Aurabot hooks.
@@ -138,9 +139,7 @@ export function registerRhythm(api, clock = Date.now) {
       return skip('这句在跟其他群友说');
     }
     if (!text || ONLY_MEDIA.test(text)) return skip('单独媒体留作上下文');
-    const [start, end] = policy.quietHours;
-    const hour = new Date(now).getHours();
-    const quiet = start < end ? hour >= start && hour < end : start > end && (hour >= start || hour < end);
+    const quiet = inTimeWindow(info.timeWindowsHour ?? new Date(now).getHours(), policy.quietHours);
     if (!(policy.interjectChance > 0) || quiet) return skip('群聊插话关闭或处于静默时段');
     const last = state.last;
     if (!last || now < last.at || now - last.at > WINDOW || NEW_TOPIC.test(text)) {

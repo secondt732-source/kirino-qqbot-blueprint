@@ -111,7 +111,7 @@ test("calendar keeps approximate windows and owner-derived daily scenes out of g
   }));
   let context;
   registerCircadian({
-    dataDir, log: { info() {} }, every() {}, later() {}, on() {}, route() {}, use() {},
+    dataDir, config: () => ({}), log: { info() {} }, every() {}, later() {}, on() {}, route() {}, use() {},
     isOwner: (id) => id === "300", context: (callback) => { context = callback; },
   });
   assert.match(context({ chat: { kind: "private", userId: "300" } }), /隔离私聊夹具/);
@@ -124,7 +124,7 @@ test("reply scenes distinguish late night, school, training and filming", (t) =>
   let now = Date.parse("2026-11-30T03:00:00+08:00");
   let hook;
   const api = {
-    dataDir, log: { info() {} }, every() {}, later() {}, route() {}, use() {}, context() {},
+    dataDir, config: () => ({}), log: { info() {} }, every() {}, later() {}, route() {}, use() {}, context() {},
     isOwner: (id) => id === "300", on: (_name, callback) => { hook = callback; },
   };
   registerCircadian(api, null, { clock: () => now });

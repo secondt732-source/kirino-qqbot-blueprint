@@ -146,10 +146,6 @@
     "interjectChance": 0.08,
     "cooldownSec": 60,
     "maxPerHour": 6,
-    "quietHours": [
-      23,
-      8
-    ],
     "minRecentMessages": 1,
     "activeWindowSec": 300,
     "interests": [
@@ -599,7 +595,14 @@
       "gatewayContainer": "kirino-snowluma",
       "onebotStandardOnly": false,
       "textKaomojiChance": 0.14,
-      "quietControlsEnabled": true
+      "quietControlsEnabled": true,
+      "timeWindows": {
+        "quiet": [23, 8],
+        "noDelay": [0, 2],
+        "deepSleep": [2, 6]
+      },
+      "deepSleepBehaviorEnabled": true,
+      "deepSleepSkipChance": 0.3
     },
     "group-daily": {
       "pythonBin": ""

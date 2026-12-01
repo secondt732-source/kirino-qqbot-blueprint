@@ -10,7 +10,7 @@ const files = [
   "reconnect-catchup", "health-cmd", "hippocampus", "essence-like", "typing-presence", "weather-chiba",
   "img-bridge", "cold-war", "social-radar", "emoji-react", "expression-learner", "memory-graph",
   "profile-learner", "memory-pack", "gif-grid", "kirino-expressions", "voice-stt", "bili-parser",
-  "active-poke", "gal-bgm", "media-guard", "forward-reader", "selfie", "impression", "fidelity-review", "quiet-ctl",
+  "active-poke", "gal-bgm", "media-guard", "forward-reader", "selfie", "impression", "fidelity-review", "quiet-ctl", "time-windows",
 ];
 const imports = await Promise.allSettled(files.map((file) => import("./" + file + ".mjs")));
 const modules = new Map(files.map((file, index) => [file, imports[index]]));
@@ -145,7 +145,6 @@ export default {
     add("health-cmd", "health-cmd", "registerHealthCmd");
     add("hippocampus", "hippocampus", "registerHippocampus", { allowTier: (info) => Boolean(pack) && !["L0", "L1"].includes(pack.getTier(info)) });
     add("essence-like", "essence-like", "registerEssenceAndLike");
-    add("typing-presence", "typing-presence", "registerTypingPresence");
     add("weather-chiba", "weather-chiba", "registerChibaWeather");
     add("img-bridge", "img-bridge", "registerImgBridge");
     add("cold-war", "cold-war", "registerColdWar");
@@ -164,9 +163,12 @@ export default {
     add("deai", "deai", "registerDeAi", { bond, relationship: rel });
     add("fidelity-review", "fidelity-review", "registerFidelityReview");
     const quiet = add("quiet-ctl", "quiet-ctl", "registerQuietControls");
+    const windows = add("time-windows", "time-windows", "registerTimeWindows");
+    add("typing-presence", "typing-presence", "registerTypingPresence");
 
     return {
       quiet,
+      timeWindows: windows,
       memoryScopes() {
         const graphHealth = graph?.health();
         return {

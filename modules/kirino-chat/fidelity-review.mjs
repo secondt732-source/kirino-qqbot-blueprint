@@ -5,6 +5,7 @@ import { LANDMINE_RE, APOLOGY_RE, EFFORT_PRAISE_RE, REAL_HELP_RE } from "./emoti
 import { DAY, readObject, saveObject } from "./memory-scope.mjs";
 import { beijingDay } from "./profile-learner.mjs";
 import { aurabotPath } from "./runtime.mjs";
+import { inTimeWindow, timeWindows } from "./time-windows.mjs";
 
 const WEEK = 7 * DAY;
 const MAX_GAP = 2 * 60_000;
@@ -17,7 +18,7 @@ function measure(numerator, denominator) {
   return { numerator, denominator, rate: denominator ? Number((numerator / denominator).toFixed(3)) : null };
 }
 
-export function buildFidelityReview(rows, now = Date.now(), random = Math.random) {
+export function buildFidelityReview(rows, now = Date.now(), random = Math.random, windows = timeWindows()) {
   const pending = new Map();
   const tails = new Map();
   const sample = [];
@@ -44,7 +45,7 @@ export function buildFidelityReview(rows, now = Date.now(), random = Math.random
     const clock = new Date(incoming.t + 8 * 3600_000);
     const hour = clock.getUTCHours();
     const school = clock.getUTCDay() >= 1 && clock.getUTCDay() <= 5 && hour >= 8 && hour < 12;
-    if (school || hour >= 2 && hour < 6) {
+    if (school || inTimeWindow(hour, windows.deepSleep)) {
       timed++;
       if (row.t - incoming.t <= 2000 && [...text.replace(/\s/g, "")].length > 40) instantLong++;
     }
@@ -104,7 +105,7 @@ export function registerFidelityReview(api) {
     const now = Date.now();
     if (report?.generatedAt > now - WEEK) return;
     try {
-      const result = buildFidelityReview(readWeek(aurabotPath(api, "chatlog"), now), now);
+      const result = buildFidelityReview(readWeek(aurabotPath(api, "chatlog"), now), now, Math.random, timeWindows(api.config()));
       saveObject(file, result);
       report = result;
     } catch {
@@ -120,7 +121,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const root = process.argv[2];
   if (!root) throw new Error("用法: node fidelity-review.mjs AURABOT_DATA_DIR");
   const now = Date.now();
-  const report = buildFidelityReview(readWeek(join(root, "chatlog"), now), now);
+  const config = readObject(join(root, "config.json"), {});
+  const report = buildFidelityReview(readWeek(join(root, "chatlog"), now), now, Math.random, timeWindows(config));
   saveObject(join(root, "modules-data/kirino-chat/fidelity-weekly.json"), report);
   console.log(JSON.stringify(report, null, 2));
 }
