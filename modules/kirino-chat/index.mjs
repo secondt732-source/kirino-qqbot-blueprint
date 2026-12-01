@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { memberScope } from "./memory-scope.mjs";
+import { activeProfileFact, profileLearningEnabled, strictProfileAlias } from "./profile-facts.mjs";
 import { familiarOutbound, outboundModeFor, outboundModesEnabled } from "./outbound-mode.mjs";
 
 import { registrationFor } from "./registration.mjs";
@@ -135,8 +136,14 @@ export default {
     });
     const store = learner?.store;
     const lore = add("group-lore", "group-lore", "registerGroupLore", { nameFor: (group, uid) => {
-      const key = memberScope(group, uid, api.config().ownerQQ);
-      return store?.control(key).forgottenAt || store?.control(key).frozenAt ? false : store?.entries(key)?.nick || bond?.view(group, uid)?.name;
+      const config = api.config();
+      const key = memberScope(group, uid, config.ownerQQ);
+      const control = store?.control(key);
+      if (control?.forgottenAt || control?.frozenAt || control?.profileOptedOutAt) return false;
+      const profile = store?.entries(key);
+      if (!profileLearningEnabled(config)) return profile?.nick || bond?.view(group, uid)?.name;
+      const nick = activeProfileFact(profile, "nick", profile?.nick, Date.now(), 20);
+      return nick?.source === "self" ? strictProfileAlias(nick.text) || false : false;
     } });
     const slang = add("expression-learner", "expression-learner", "registerExpressionLearner");
     let circadian;
@@ -153,7 +160,7 @@ export default {
       if (module.status === "rejected") throw module.reason;
       return module.value.registerMemoryControls(child, { store, relationship: rel, bond, pack, slang });
     });
-    const graph = add("memory-graph", "memory-graph", "registerMemoryGraph");
+    const graph = add("memory-graph", "memory-graph", "registerMemoryGraph", { profileStore: store });
     add("group-eq", "group-eq", "registerGroupEq");
     const lifeMem = add("life-memory", "life-memory", "registerLifeMemory");
     circadian = add("circadian", "circadian", "registerCircadian", lifeMem, { experience });
@@ -197,6 +204,7 @@ export default {
     return {
       quiet,
       groupPacing,
+      groupMemoryPrivacy: learner?.groupMemoryPrivacy,
       timeWindows: windows,
       memoryScopes() {
         const graphHealth = graph?.health();

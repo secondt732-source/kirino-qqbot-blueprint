@@ -429,7 +429,7 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
     const ownerSpeakup = isPrivateOwner && !info.senderId && (info.source === "speakup" ||
       content.some((part) => part?.type === "text" && OWNER_SPEAKUP_RE.test(part.text)));
     const followup = ownerSpeakup && slotId !== "deep_sleep" && !scene.filming ?
-      lifeMem?.takeConcernFollowup?.(info.chat, clock()) : "";
+      lifeMem?.takeConcernFollowup?.(info.chat, clock(), info.groupTurn) : "";
     if (followup) {
       hints.push("【续话题】顺口问后来怎样了，用自己的话。「" + followup + "」");
     } else if (!scene.filming && (info.source === "speakup" || (!info.senderId && SPEAKUP_PROMPT_RE.test(joined)))) {

@@ -9,8 +9,26 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "
 import { dirname, join } from "node:path";
 import { askLiteJson } from "./sf-lite.mjs";
 import { DAY, memberScope, normalizedText } from "./memory-scope.mjs";
+import { factRef, profileLearningEnabled, strictProfileText } from "./profile-facts.mjs";
 
 const PEEK_RE = /^[/／]?(?:偷看手[账帐]|看手[账帐]|偷看日记|看日记|桐乃手[账帐]|手[账帐]|生活长线|成长线|我的记忆)(?:\s+(\d+))?$/;
+const CONCERN_QUESTION = /[？?]|怎么样|怎样|咋样|了吗|了没|没呢|后来呢/u;
+const DIRECT_ANSWER = /^(?:还没|没弄完|已经好了|做完了|搞定了|过了|没过|解决了|找到了|没找到|成了|没成)[！!。……\s]*$/u;
+const STOP_FOLLOWUP = /别(?:再)?问|不用再问|先不聊这个|不想说这件事/u;
+const FOLLOWUP_ANSWER_WINDOW = DAY;
+
+function concernKey(topic) {
+  return normalizedText(topic).replace(/(?:的事|进度|进展|情况|怎么样|后来)+$/u, "");
+}
+
+function concernMatches(topic, text) {
+  const key = concernKey(topic);
+  const body = normalizedText(text);
+  const points = [...key];
+  if (points.length < 2) return false;
+  const size = points.length >= 5 ? 3 : 2;
+  return points.some((_, index) => index + size <= points.length && body.includes(points.slice(index, index + size).join("")));
+}
 
 const DEFAULT_ARCS = {
   updatedAt: "",
@@ -131,7 +149,7 @@ function readOwnerPrivateChatForDate(chatlogDir, dateKey, ownerQQ) {
   return out;
 }
 
-export function registerLifeMemory(api) {
+export function registerLifeMemory(api, { clock = Date.now } = {}) {
   const chatlogDir = aurabotPath(api, "chatlog");
   const arcsFile = api.dataDir("life-arcs.json");
   const diaryFile = api.dataDir("kirino-diary.json");
@@ -151,6 +169,7 @@ export function registerLifeMemory(api) {
   if (!existsSync(ownerFile)) saveJson(ownerFile, ownerMem);
 
   let reflecting = false;
+  let offeredFollowup;
 
   function getLatestDiary() {
     return diaryList.length ? diaryList[diaryList.length - 1] : null;
@@ -179,25 +198,93 @@ export function registerLifeMemory(api) {
     return ownerMem.concerns;
   }
 
-  function takeConcernFollowup(chat, time = Date.now()) {
+  function saveConcernChanges(concerns, recent = ownerMem.concernFollowups, stopped = ownerMem.concernStopped) {
+    const updated = { ...ownerMem, concerns, ...(recent ? { concernFollowups: recent } : {}), ...(stopped ? { concernStopped: stopped } : {}) };
+    if (!saveJson(ownerFile, updated)) return false;
+    ownerMem = updated;
+    return true;
+  }
+
+  function finishUnanswered(time) {
+    let changed = false;
+    const stopped = { ...ownerMem.concernStopped };
+    const concerns = ownerMem.concerns.map((item) => {
+      const state = item.followup;
+      if (!state?.askedAt || time < state.askedAt + FOLLOWUP_ANSWER_WINDOW) return item;
+      const misses = (state.misses || 0) + 1;
+      changed = true;
+      if (misses >= 2) stopped[factRef(concernKey(item.topic))] = time;
+      return { ...item, followup: { misses, lastAskedAt: state.askedAt, ...(misses >= 2 ? { stoppedAt: time } : {}) } };
+    });
+    if (changed) saveConcernChanges(concerns, undefined, stopped);
+  }
+
+  function takeConcernFollowup(chat, time = clock(), turn) {
     if (chat?.kind !== "private" || !api.isOwner(chat.userId) ||
         memberScope(chat.chatId, chat.userId, api.config().ownerQQ) !== "private:owner" || api.config().dryRun) return "";
     const dateKey = new Date(time + 8 * 3600_000).toISOString().slice(0, 10);
     const recent = (Array.isArray(ownerMem.concernFollowups) ? ownerMem.concernFollowups : [])
       .filter((at) => Number.isFinite(at) && at > time - 7 * DAY && at <= time);
     if (recent.length >= 2 || recent.some((at) => time - at < 3 * DAY)) return "";
+    const v2 = profileLearningEnabled(api.config());
+    if (v2) {
+      if (turn?.source !== "speakup" || (offeredFollowup && time - offeredFollowup.at < 180_000)) return "";
+      finishUnanswered(time);
+    }
     const concerns = getActiveConcerns(dateKey);
-    const concern = concerns.find((item) => !item.mentioned && typeof item.topic === "string" && normalizedText(item.topic));
+    const concern = concerns.find((item) => (v2 ?
+      ((!item.mentioned || item.followup) && !item.followup?.askedAt && !item.followup?.stoppedAt && !item.followup?.answeredAt &&
+        !ownerMem.concernStopped?.[factRef(concernKey(item.topic))] && concernKey(item.topic).length >= 2 && strictProfileText(item.topic, 36)) :
+      !item.mentioned && typeof item.topic === "string" && normalizedText(item.topic)));
     if (!concern) return "";
     const topic = [...concern.topic.replace(/[<>【】「」\r\n]/g, " ").trim()].slice(0, 36).join("");
     if (!topic) return "";
     const key = normalizedText(concern.topic);
+    if (v2) {
+      offeredFollowup = { turn, at: time, key };
+      return topic;
+    }
     const updated = { ...ownerMem, concernFollowups: [...recent, time], concerns: concerns.map((item) =>
       normalizedText(item.topic) === key ? { ...item, mentioned: true } : item) };
     if (!saveJson(ownerFile, updated)) return "";
     ownerMem = updated;
     return topic;
   }
+
+  api.on("activity", (event) => {
+    const cfg = api.config();
+    const owner = String(cfg.ownerQQ || "");
+    if (!profileLearningEnabled(cfg) || !owner || event?.chatId !== `private:${owner}` || cfg.dryRun) return;
+    const time = clock();
+    if (event.kind === "out") {
+      if (!offeredFollowup || event.groupTurn !== offeredFollowup.turn) return;
+      const { key } = offeredFollowup;
+      offeredFollowup = undefined;
+      const item = ownerMem.concerns.find((row) => normalizedText(row.topic) === key);
+      const text = String(event.confirmedText || "");
+      if (!item || !event.confirmed || !CONCERN_QUESTION.test(text) || !concernMatches(item.topic, text)) return;
+      const recent = (Array.isArray(ownerMem.concernFollowups) ? ownerMem.concernFollowups : [])
+        .filter((at) => Number.isFinite(at) && at > time - 7 * DAY && at <= time);
+      saveConcernChanges(ownerMem.concerns.map((row) => row === item ? {
+        ...item, mentioned: true, followup: { misses: item.followup?.misses || 0, askedAt: time },
+      } : row), [...recent, time]);
+    } else if (event.kind === "in" && String(event.userId) === owner) {
+      finishUnanswered(time);
+      const text = String(event.text || "").trim();
+      const item = ownerMem.concerns.find((row) => !row.followup?.stoppedAt && !row.followup?.answeredAt &&
+        (row.followup?.askedAt ? time >= row.followup.askedAt : row.followup?.lastAskedAt && concernMatches(row.topic, text)));
+      if (!item || !text || /^[/／]/u.test(text)) return;
+      const direct = Boolean(item.followup.askedAt && time - item.followup.askedAt <= 20 * 60_000);
+      const stop = STOP_FOLLOWUP.test(text) && (direct || concernMatches(item.topic, text));
+      if (!stop && !concernMatches(item.topic, text) && !(direct && DIRECT_ANSWER.test(text))) return;
+      saveConcernChanges(ownerMem.concerns.map((row) => row === item ? {
+        ...item, followup: { misses: 0, ...(stop ? { stoppedAt: time } : { answeredAt: time }) },
+      } : row), undefined, stop ? { ...ownerMem.concernStopped, [factRef(concernKey(item.topic))]: time } : undefined);
+    }
+  });
+  api.every(60 * 60_000, () => {
+    if (profileLearningEnabled(api.config())) finishUnanswered(clock());
+  }, "主人私聊续话止损");
 
   async function reflectDate(dateKey, { force = false } = {}) {
     if (reflecting) return { ok: false, reason: "already reflecting" };

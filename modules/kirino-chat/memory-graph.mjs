@@ -1,5 +1,6 @@
 import { askLiteJson } from "./sf-lite.mjs";
 import { safeMemoryText } from "./profile-learner.mjs";
+import { profileLearningEnabled, strictProfileText } from "./profile-facts.mjs";
 import { activeFact, DAY, isMemoryFact, memoryMetadata, normalizedText, qqId, scopeType } from "./memory-scope.mjs";
 
 function metadataEqual(a, b) {
@@ -52,7 +53,7 @@ export function applySupersedes(state, candidates, ops, ownerQQ, now) {
   return { changed: count > 0, count };
 }
 
-export function registerMemoryGraph(api, { now = Date.now, ask = (opts) => askLiteJson(opts, api) } = {}) {
+export function registerMemoryGraph(api, { now = Date.now, ask = (opts) => askLiteJson(opts, api), profileStore } = {}) {
   let running = false;
   let lastRun = null;
   let lastArchiveCheck = null;
@@ -91,9 +92,12 @@ export function registerMemoryGraph(api, { now = Date.now, ask = (opts) => askLi
       for (const list of buckets.values()) {
         if (list.length < 2) continue;
         const scope = list[0].meta.scope;
+        const type = scopeType(scope);
+        if (profileStore?.control(scope).profileOptedOutAt) continue;
+        const gated = profileLearningEnabled(api.config());
         if (localOnly && scopeType(scope) !== "legacy") continue;
         let batch = list.sort((a, b) => a.meta.lastSeenAt - b.meta.lastSeenAt).slice(-40);
-        if (scopeType(scope) === "legacy") {
+        if (type === "legacy") {
           const newest = new Map();
           const exact = [];
           for (const entry of [...batch].reverse()) {
@@ -105,9 +109,11 @@ export function registerMemoryGraph(api, { now = Date.now, ask = (opts) => askLi
           const entries = new Map(batch.map((entry) => [entry.item.id, entry]));
           superseded += memory.editScopedState((state) => applySupersedes(state, entries, exact, owner, now())).count;
           batch = [...newest.values()].reverse();
-          if (localOnly || !qqId(list[0].item.about) || scope === "legacy:" + owner || batch.length < 2) continue;
+          if (localOnly || gated || !qqId(list[0].item.about) || scope === "legacy:" + owner || batch.length < 2) continue;
         }
         if (scope === "private:owner") continue;
+        if (gated && ["group", "member"].includes(type)) batch = batch.filter(({ item }) => strictProfileText(item.text, 120));
+        if (batch.length < 2) continue;
         const candidates = new Map(batch.map((entry) => [entry.item.id, entry]));
         try {
           const result = await ask({
@@ -116,6 +122,7 @@ export function registerMemoryGraph(api, { now = Date.now, ask = (opts) => askLi
             maxTokens: 400, temperature: 0.1, timeoutMs: 12000,
           });
           if (!Array.isArray(result?.supersede)) { failures++; continue; }
+          if (profileStore?.control(scope).profileOptedOutAt || profileLearningEnabled(api.config()) !== gated) continue;
           superseded += memory.editScopedState((state) => applySupersedes(state, candidates, result.supersede, owner, now())).count;
         } catch { failures++; }
       }

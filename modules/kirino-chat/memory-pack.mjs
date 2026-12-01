@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { activeFact, DAY, groupScope, memberScope, memoryMetadata, normalizedText, promptSpeaker, scopeType } from "./memory-scope.mjs";
 import { beijingDay, PRIORITY_COUNT, PRIORITY_VALUE_LIMIT, safeDisplayName, safeMemoryText } from "./profile-learner.mjs";
+import { activeProfileFact, factText, profileLearningEnabled, strictProfileAlias, strictProfileText } from "./profile-facts.mjs";
 
 export const PACK_LIMIT = 320;
 const COOLDOWN = 2 * 3600_000;
@@ -46,25 +47,27 @@ function itemKey(item) {
   return item.scope + "|" + item.kind + "|" + digest;
 }
 
-function profileItems(profile, scope) {
+function profileItems(profile, scope, time, v2) {
   if (!profile) return [];
-  const add = (kind, list) => (list || []).map((value) => ({
-    scope, kind,
-    text: typeof value === "string" ? value : value.topic || value.text || value.title,
-    at: Number(value?.at || profile.updatedAt || 0), due: value?.due, source: value?.source || "self-stated",
-  }));
+  const add = (kind, field, list) => (list || []).flatMap((value) => {
+    const metadata = v2 ? activeProfileFact(profile, field, value, time) : { text: factText(value) };
+    if (!metadata) return [];
+    const at = Number.isFinite(value?.at) ? value.at : Number(profile.updatedAt) || 0;
+    return [{ scope, kind, at: metadata.lastSeenAt ?? at,
+      due: value?.due, source: value?.source || "self-stated", ...metadata }];
+  });
   return [
-    ...add("taboo", profile.taboos),
-    ...add("promise", profile.promises),
-    ...add("thread", profile.threads),
-    ...add("preference", profile.likes),
-    ...add("role", profile.role ? [profile.role] : []),
-    ...add("joke", profile.insideJokes),
-    ...add("milestone", profile.milestones),
+    ...add("taboo", "taboos", profile.taboos),
+    ...add("promise", "promises", profile.promises),
+    ...add("thread", "threads", profile.threads),
+    ...add("preference", "likes", profile.likes),
+    ...add("role", "role", profile.role ? [profile.role] : []),
+    ...add("joke", "insideJokes", profile.insideJokes),
+    ...add("milestone", "milestones", profile.milestones),
   ];
 }
 
-function discoverFacts(rows, scopes, ownerQQ, now, store) {
+function discoverFacts(rows, scopes, ownerQQ, now, store, strict) {
   const shared = [];
   for (const row of rows) {
     const meta = memoryMetadata(row, ownerQQ);
@@ -74,7 +77,7 @@ function discoverFacts(rows, scopes, ownerQQ, now, store) {
     const characterBoundary = meta.kind === "taboo" && row.source === "kirino" && meta.origin === "kirino-boundary";
     if (["taboo", "promise"].includes(meta.kind) && meta.source !== "self-stated" && !characterBoundary) continue;
     if (scopeType(meta.scope) === "owner" && row.about && String(row.about) !== String(ownerQQ)) continue;
-    const text = safeMemoryText(row.text, ["taboo", "promise"].includes(meta.kind) ? PRIORITY_VALUE_LIMIT : 64);
+    const text = (strict ? strictProfileText : safeMemoryText)(row.text, ["taboo", "promise"].includes(meta.kind) ? PRIORITY_VALUE_LIMIT : 64);
     if (!text) continue;
     shared.push({ ...meta, id: row.id, at: meta.lastSeenAt, text });
   }
@@ -187,7 +190,9 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     const group = groupScope(chatId);
     const scope = memberScope(chatId, uid, cfg.ownerQQ);
     const revision = store.control(scope).revision || 0;
-    const profile = scope ? store.entries(scope) : null;
+    const optedOut = group && store.control(scope).profileOptedOutAt;
+    const v2 = profileLearningEnabled(cfg);
+    const profile = scope && !optedOut ? store.entries(scope) : null;
     const frozen = scope && store.control(scope).frozenAt;
     const query = String(info.queryText || "").trim().slice(0, 320);
     const filming = Boolean(replyMode?.(chat, info.senderId)?.filming);
@@ -196,17 +201,18 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     const persona = await relationship.characterHints(query, prepared, filming);
     const memory = api.use("memory");
     if (!memory?.scopedPack || cfg.memory?.enabled === false) return [...persona.map((text) => ({ type: "text", text })), ...content];
-    const scopes = new Set([group, frozen ? "" : scope].filter(Boolean));
+    const scopes = new Set([group, frozen || optedOut ? "" : scope].filter(Boolean));
     const state = memory.scopedState();
     const rows = state.items || [];
-    const fromDb = discoverFacts(rows, scopes, cfg.ownerQQ, time, store);
-    const profileFacts = profileItems(profile, scope);
+    const fromDb = discoverFacts(rows, scopes, cfg.ownerQQ, time, store, Boolean(group && v2));
+    const profileFacts = profileItems(profile, scope, time, v2 && Boolean(group));
     const facts = [...new Map([...fromDb, ...profileFacts].filter((item) =>
       !store.blockedText(item.scope, item.text) && safeMemoryText(item.text)).map((item) => [itemKey(item), item])).values()];
     const priority = [];
     const reminders = [];
     const tabooTopics = [];
     const mandatoryText = new Set();
+    const hedged = (item) => v2 && Number.isFinite(item.confidence) && item.confidence < 0.5 ? "好像" + item.text : item.text;
     for (const kind of ["taboo", "promise"]) {
       const candidates = facts.filter((item) => item.kind === kind && item.scope === scope &&
         (kind === "taboo" || (validDue(item, time) && !(shownAt.get(itemKey(item)) > time) &&
@@ -216,7 +222,8 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
         .slice(0, PRIORITY_COUNT);
       priorityOverflow = Math.max(priorityOverflow, candidates.length - picked.length);
       for (const item of picked) {
-        priority.push(KIND_LABEL[kind] + "：" + item.text);
+        const label = kind === "promise" && hedged(item) !== item.text ? "可能的约定，先核实" : KIND_LABEL[kind];
+        priority.push(label + "：" + hedged(item));
         mandatoryText.add(normalizedText(item.text));
         if (kind === "promise") reminders.push(itemKey(item));
         if (kind === "taboo") {
@@ -239,7 +246,9 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
       if (vectorState === "failed") metrics.vectorFailedRounds++;
       else metrics.vectorTimeoutRounds++;
     }
-    if ((store.control(scope).revision || 0) !== revision) return [...persona.map((text) => ({ type: "text", text })), ...content];
+    if (profileLearningEnabled(api.config()) !== v2 || (store.control(scope).revision || 0) !== revision) {
+      return [...persona.map((text) => ({ type: "text", text })), ...content];
+    }
     const scored = ordinary.map((item) => {
       const semantic = vectors?.get(item.text) || 0;
       const lexical = lexicalSimilarity(query, item.text);
@@ -261,32 +270,44 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     }
     const threads = ranked.filter((item) => item.kind === "thread");
     const regular = ranked.filter((item) => item.kind !== "thread");
-    const display = (item) => (KIND_LABEL[item.kind] || "相关记忆") + "：" + item.text;
+    const display = (item) => (KIND_LABEL[item.kind] || "相关记忆") + "：" + hedged(item);
 
-    const groupBond = !frozen && uid ? bond?.view(chatId, uid) : null;
-    const global = scope && uid ? store.entries("user:" + uid) : null;
+    const groupBond = !frozen && !optedOut && uid ? bond?.view(chatId, uid) : null;
+    const global = scope && !optedOut && uid ? store.entries("user:" + uid) : null;
     const groupHasMemory = Boolean(!frozen && (profile || fromDb.some((item) => item.scope === scope) || groupBond));
-    const coreProfile = group && uid && !frozen && !store.control(scope).forgottenAt && uid !== String(cfg.ownerQQ) ?
+    const coreProfile = group && !v2 && uid && !frozen && !optedOut && !store.control(scope).forgottenAt && uid !== String(cfg.ownerQQ) ?
       state.groupProfiles?.[group]?.[uid] : null;
-    const nick = safeDisplayName(profile?.nick || coreProfile?.alias || global?.nick);
+    const nickFrom = (value) => {
+      if (!v2 || !group) return safeDisplayName(value?.nick);
+      const item = activeProfileFact(value, "nick", value?.nick, time, 20);
+      return item?.source === "self" ? strictProfileAlias(item.text) : "";
+    };
+    const nick = nickFrom(profile) || safeDisplayName(coreProfile?.alias) || nickFrom(global);
+    const globalValue = (field, value, limit) => {
+      if (!v2 || !group) return safeMemoryText(value, limit);
+      const item = activeProfileFact(global, field, value, time, limit);
+      return item?.source === "self" ? item.text : "";
+    };
     const globalExtras = !group || groupHasMemory ? [
-      profile?.schedule ? "" : safeMemoryText(global?.schedule, 32),
+      profile?.schedule ? "" : globalValue("schedule", global?.schedule, 32),
       profile?.likes?.length || fromDb.some((item) => item.scope === scope && item.kind === "preference") ? "" :
-        (global?.likes || []).slice(0, 2).map((like) => safeMemoryText(like, 20)).filter(Boolean).join("、"),
+        (global?.likes || []).slice(0, 2).map((like) => globalValue("likes", like, 20)).filter(Boolean).join("、"),
     ].filter(Boolean) : [];
     const groupProfile = group ? store.entries(group) || state.chats?.[group] : null;
+    const groupText = v2 ? strictProfileText : safeMemoryText;
+    const grudge = v2 && group ? groupText(groupBond?.grudge) : groupBond?.grudge;
 
     const candidates = [
       ...(ranked.length ? [RECALL_STYLE] : []),
       ...threads.map(display),
       "关系 " + prepared.tier + (groupBond ? "｜熟络度 " + groupBond.label : ""),
       ...regular.map(display),
-      ...(!priority.some((line) => line.startsWith(KIND_LABEL.taboo)) && groupBond?.grudge ? ["独立互动印象：" + groupBond.grudge] : []),
+      ...(!priority.some((line) => line.startsWith(KIND_LABEL.taboo)) && grudge ? ["独立互动印象：" + grudge] : []),
       ...((group && query) ? [
-        ...(lore?.query(group, query) || []).map((value) => ["本群纪事", safeMemoryText(value, 90)]),
-        ...(slang?.query(group, query) || []).map((value) => ["本群黑话", safeMemoryText(value)]),
-        ["本群规则", safeMemoryText(groupProfile?.rules)],
-        ["本群氛围", safeMemoryText(groupProfile?.vibe)],
+        ...(lore?.query(group, query) || []).map((value) => ["本群纪事", groupText(value, 90)]),
+        ...(slang?.query(group, query) || []).map((value) => ["本群黑话", groupText(value)]),
+        ["本群规则", groupText(groupProfile?.rules)],
+        ["本群氛围", groupText(groupProfile?.vibe)],
       ].filter(([, value]) => value).map(([key, value]) => key + "：" + value) : []),
       ...(nick ? ["称呼：" + nick] : []),
       ...globalExtras.map((value) => "稳定印象：" + value),
@@ -328,7 +349,8 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     }
     const rate = (count, total) => total ? Number((count / total).toFixed(4)) : 0;
     return {
-      ok: Boolean(memory?.scopedPack), counts, perScope, profiles: store.status(), priorityOverflow,
+      ok: Boolean(memory?.scopedPack), counts, perScope,
+      profiles: { ...store.status(), nativePrivacyReady: memory?.groupMemoryPrivacyReady === true }, priorityOverflow,
       metrics: {
         ...metrics,
         vectorHitRate: rate(metrics.vectorHitRounds, metrics.vectorEligibleRounds),

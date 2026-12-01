@@ -84,8 +84,14 @@ export default {
     const memory = builtin.setup({
       ...api,
       config: memoryConfig,
+      groupMemoryPrivacy: (...args) => api.use("kirino-chat")?.groupMemoryPrivacy?.(...args) || "",
       context: ignored,
       on: (event, fn) => event === "prompt" ? ignored() : api.on(event, fn),
+      tool: (factory) => api.tool((where) => {
+        const tools = factory(where);
+        if (where?.chat?.kind !== "group" || api.config().ext?.["kirino-chat"]?.profileLearningV2Enabled !== true) return tools;
+        return tools.filter((tool) => !["remember", "recall_memory", "lookup_person"].includes(tool.name));
+      }),
     });
     api.onDispose(() => storage.close());
     const scopes = () => api.use("kirino-chat")?.memoryScopes?.() || { ok: false, message: "记忆打包器尚未就绪" };

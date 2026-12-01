@@ -436,6 +436,23 @@ curl -fsS "$aurabot_api/memory/overview" | jq '{system: .systems["group-pacing"]
 
 省略开关或设为 `false` 时关闭群聊节奏对齐逻辑和采样。完整回退时先停写，再执行 `node scripts/patch-aurabot-group-pacing.mjs --revert "$aurabot_host"`，恢复本批模块、人设与配置，随后启动复核。
 
+## P1-12 群成员建档、隐私和续话止损
+
+`profileLearningV2Enabled` 省略或设为 `false` 时保持旧路径。上线前停写并校验数据快照。备份 `kirino-chat`、`memory`、Aurabot 的 `src/chat/hub.js`、`src/modules/memory/index.js`、`src/features/memory.js` 及生产配置。按生产配置三方合并，从蓝图根目录运行：
+
+```bash
+node scripts/patch-aurabot-profile-memory.mjs "$aurabot_host"
+node --check "$aurabot_host/src/chat/hub.js"
+node --check "$aurabot_host/src/modules/memory/index.js"
+node --check "$aurabot_host/src/features/memory.js"
+node scripts/migrate-profile-facts.mjs "$profiles_file"
+node scripts/migrate-profile-facts.mjs --write "$profiles_file"
+```
+
+`profiles_file` 指向现有 `modules-data/kirino-chat/profiles.json`。新安装尚未产生该文件时跳过迁移。补丁与迁移均可重复执行。保存配置中的 `ext.kirino-chat.profileLearningV2Enabled: true`，启动服务后在回环 `/memory/scopes` 验证 `profiles.nativePrivacyReady`。用已授权测试群核对告知确认、24 小时窗口和本人退出。生产群由管理员逐群发出告知，未告知的群暂停个人建档。
+
+完整回退时先停写，再运行 `node scripts/patch-aurabot-profile-memory.mjs --revert "$aurabot_host"`，恢复本批模块和配置。保留现有退出记录。旧宿主无法执行新的退出闸门，若已有成员退出，回退期间应暂停自动记忆整理，直至恢复新版过滤。
+
 ## 一致性备份
 
 在维护窗口用有权操作 systemd 服务的部署账号运行。先准备一个数据目录之外、仅运维人员可访问的目标目录。脚本短暂停止写入服务，复制同一时点的数据库与模块数据，在复制完成后恢复原先运行的服务，再验证 SQLite 和生成压缩包。
