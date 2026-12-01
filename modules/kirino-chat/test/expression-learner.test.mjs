@@ -99,6 +99,31 @@ test('last human use refreshes before cleanup, even outside the last 100 extract
   assert.deepEqual(slang.query(A, '旧茶杯'), []);
 });
 
+test('the per-group TTL report matches retrieval exactly at the decay and expiry boundaries', async (t) => {
+  const f = harness(t);
+  f.seed({
+    [A]: {
+      items: [item('旧茶杯', { lastUsedAt: BASE }), item('新茶杯', { lastUsedAt: BASE + 20 * DAY })],
+      pending: [item('待审茶杯', { lastUsedAt: BASE })],
+    },
+    [B]: { items: [item('旧茶杯', { lastUsedAt: BASE + 45 * DAY })] },
+  });
+  const slang = f.start();
+  const status = () => f.routes.get('/expr/status')().groups;
+  f.time(BASE + 30 * DAY - 1);
+  assert.deepEqual(status()[A].ttl, { active: 2, decayed: 0, expired: 0, pending: 1 });
+  f.time(BASE + 30 * DAY);
+  assert.deepEqual(status()[A].ttl, { active: 1, decayed: 1, expired: 0, pending: 1 });
+  assert.deepEqual(slang.query(A, '旧茶杯 新茶杯'), ['新茶杯＝测试释义', '旧茶杯＝测试释义']);
+  f.time(BASE + 60 * DAY);
+  assert.deepEqual(status()[A].ttl, { active: 0, decayed: 1, expired: 2, pending: 0 });
+  assert.deepEqual(status()[B].ttl, { active: 1, decayed: 0, expired: 0, pending: 0 });
+  assert.deepEqual(slang.query(A, '旧茶杯'), []);
+  assert.deepEqual(slang.pendingFor(A), []);
+  await slang.learnAllGroups();
+  assert.deepEqual(status()[A].ttl, { active: 0, decayed: 1, expired: 0, pending: 0 });
+});
+
 test('the hard blocklist filters evidence, every learned field, and pre-existing recall', async (t) => {
   let prompt;
   const f = harness(t, async (request) => {

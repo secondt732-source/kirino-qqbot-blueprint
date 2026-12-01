@@ -292,13 +292,30 @@ export function registerExpressionLearner(api, { clock = Date.now, extract = ask
   const scheduled = () => learnAllGroups().catch(() => api.log.warn('[expression-learner] 黑话整理未完成'));
   api.later(25_000, scheduled);
   api.every(LEARN_INTERVAL_MS, scheduled, '群聊表达自学习');
-  api.route('/expr/status', () => ({
-    ok: true,
-    groups: Object.fromEntries(Object.entries(store.groups).filter(([group]) => groupScope(group))
-      .map(([group, { updatedAt, items }]) => [group, { updatedAt, items }])),
-    pendingCount: Object.values(store.groups).reduce((total, record) => total + (record?.pending || []).length, 0),
-    ...settings(api.config()),
-  }));
+  api.route('/expr/status', () => {
+    const at = clock();
+    const opts = settings(api.config());
+    const groups = {};
+    for (const [group, record] of Object.entries(store.groups)) {
+      if (!groupScope(group)) continue;
+      const ttl = { active: 0, decayed: 0, expired: 0, pending: 0 };
+      for (const item of record.items) {
+        if (expired(item, at, opts)) ttl.expired++;
+        else if (visible(record, item, at, opts)) ttl[stale(item, at, opts) ? 'decayed' : 'active']++;
+      }
+      for (const item of record.pending || []) {
+        if (expired(item, at, opts)) ttl.expired++;
+        else if (visible(record, item, at, opts)) ttl.pending++;
+      }
+      groups[group] = { updatedAt: record.updatedAt, items: record.items, ttl };
+    }
+    return {
+      ok: true,
+      groups,
+      pendingCount: Object.values(store.groups).reduce((total, record) => total + (record?.pending || []).length, 0),
+      ...opts,
+    };
+  });
   api.route('/expr/learn', async () => learnAllGroups());
 
   return { learnAllGroups, query, optOut, pendingFor, review };
