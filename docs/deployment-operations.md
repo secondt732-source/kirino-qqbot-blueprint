@@ -94,6 +94,25 @@ curl -fsS http://127.0.0.1:16190/aurabot/api/memory/overview \
 
 回滚时先按发布备份恢复这批核心模块文件，再运行 `node scripts/patch-aurabot-quiet.mjs --revert "$aurabot_host"`，重启并核对健康总览。保留 `quiet.json`，便于重新启用时沿用已有偏好。
 
+## P0-5 主人私聊称呼与出站保护
+
+核验通过的主人私聊里，帮了大忙时极少用的「兄贵」改为「老哥」。群聊和其他私聊会改写明确的直接称呼或认亲句，正常的第三人称提及和作品名可以照常使用。补丁无需新增配置或修改宿主。
+
+在蓝图工作区运行以下离线验证。上线前按发布流程停写、备份和校验，再将 `modules/kirino-chat/deai.mjs`、`relationship.mjs`、`module.json` 以及 `personas/kirino-user.md` 与生产文件三方合并。合并时保留生产私有配置、群档位预设和人设占位值。
+
+```bash
+node --test modules/kirino-chat/test/deai.test.mjs modules/kirino-chat/test/fidelity.test.mjs
+node scripts/check-versions.mjs
+```
+
+安装合并后的文件后启动服务并核对健康总览。回滚时在维护窗口停写，从本批经校验的文件备份恢复上述四个文件，再启动服务并运行同样的检查。
+
+```bash
+sudo systemctl start dsh-aurabot
+curl -fsS http://127.0.0.1:16190/aurabot/api/memory/overview \
+  | jq -e '.ok and (.systems.deai.status == "ok") and (.systems.relationship.status == "ok")'
+```
+
 ## 一致性备份
 
 在维护窗口用有权操作 systemd 服务的部署账号运行。先准备一个数据目录之外、仅运维人员可访问的目标目录。脚本短暂停止写入服务，复制同一时点的数据库与模块数据，在复制完成后恢复原先运行的服务，再验证 SQLite 和生成压缩包。
