@@ -613,6 +613,8 @@
       "interactionRoutingEnabled": true,
       "coldWarLadderEnabled": true,
       "impressionTuningEnabled": true,
+      "relationshipProgressionEnabled": true,
+      "relationshipRosterFile": "relationship-roster.json",
       "coldWar": { "strikeWindowSec": 600, "firstSec": 300, "secondSec": 1800, "ownerSec": 120 }
     },
     "group-daily": {

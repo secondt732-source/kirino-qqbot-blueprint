@@ -1,0 +1,7 @@
+{
+  "surfaceGroups": ["<SURFACE_GROUP>"],
+  "familiarGroups": ["<FAMILIAR_GROUP>"],
+  "oldMembers": {
+    "<FAMILIAR_GROUP>": ["<CONFIRMED_OLD_MEMBER_QQ>"]
+  }
+}

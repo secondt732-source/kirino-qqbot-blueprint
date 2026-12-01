@@ -84,6 +84,10 @@ function fixture(t, rows = []) {
   return {
     api, hooks, dir, root, now, memory, routes, sent, config,
     builtinCounts: () => [builtinPrompts, builtinContexts],
+    async incoming(msg) {
+      for (const hook of hooks.get("message") || []) if (await hook(msg)) return true;
+      return false;
+    },
     advance: (ms) => { time += ms; },
   };
 }
@@ -109,7 +113,8 @@ test("same account uses separate relationships and only the safe global nickname
   const f = fixture(t, [fact("a", A, "梅露露动画"), fact("private", "private:" + OWNER, "主人私聊资料", T0 - 100, { about: OWNER })]);
   const { prompt, store, relationship } = register(t, f);
   store.update("user:" + UID, { nick: "团子", likes: ["回合制游戏"], schedule: "晚上在线" });
-  assert.equal(relationship.resolveTier(OWNER, A, ""), "L3");
+  assert.equal(relationship.resolveTier(OWNER, A, "", false), "L0");
+  assert.equal(relationship.resolveTier(OWNER, "private:" + OWNER, "", false), "L3");
   assert.match((await prompt(A, "梅露露动画")).block, /关系 L2|梅露露动画/);
   for (const group of [B, C]) {
     const result = await prompt(group, "今天怎样");
@@ -190,7 +195,7 @@ test("scope commands keep details private, then forget only the authenticated me
     { chatId: A, uid: UID, t: T0 - 4, text: "旧来源" },
     { chatId: B, uid: UID, t: T0 - 4, text: "其他群来源" },
   ].map((r) => JSON.stringify(r)).join("\n"));
-  const send = (text) => f.hooks.get("message")[0]({ chatId: A, kind: "group", userId: UID, text });
+  const send = (text) => f.incoming({ chatId: A, kind: "group", userId: UID, text });
   await send("/记忆 本群");
   assert.equal(f.sent[0][0], "private:" + UID);
   assert.match(f.sent[0][1], /甲群棋谱|本群红茶/);
@@ -251,10 +256,10 @@ test("quoted opt-out validates author and group, redacts evidence, and zeroes ma
   let quotedUser = "777";
   f.api.onebot = async () => ({ message_type: "group", group_id: 101, sender: { user_id: quotedUser }, raw_message: "我喜欢红茶" });
   const request = { chatId: A, kind: "group", userId: UID, text: "/记忆 别记这个", raw: { message: [{ type: "reply", data: { id: "404" } }] } };
-  await f.hooks.get("message")[0](request);
+  await f.incoming(request);
   assert.match(f.sent.at(-1)[1], /只能引用/);
   quotedUser = UID;
-  await f.hooks.get("message")[0](request);
+  await f.incoming(request);
   assert.deepEqual(store.entries(AS).likes, ["咖啡"]);
   assert(store.blockedText(AS, "红茶"));
   assert(!store.blockedText(BS, "红茶"));

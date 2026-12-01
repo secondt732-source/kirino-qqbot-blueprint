@@ -1,11 +1,15 @@
 // 桐乃动态关系分层 (L0 表世界 -> L1 表世界朋友 -> L2 里世界宅友 -> L2+ 老搭档 / L3 哥哥) + 三轴情绪 (Tsun/Dere/Rival) + 踩雷降级 + 按需世界书
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { BASE_AXES, LANDMINE_RE, decayEmotion, emotionHint, nextEmotion, nextJealousy } from "./emotion.mjs";
 import { matchLoreHybrid } from "./lorebook.mjs";
-import { groupScope, memberScope, promptSpeaker, qqId, readObject, saveObject } from "./memory-scope.mjs";
+import { DAY, groupScope, memberScope, normalizedText, promptSpeaker, qqId, readObject, saveObject } from "./memory-scope.mjs";
 
 const OTAKU_TOPIC_RE = /梅露露|妹系|galgame|gal|二游|棕色尘埃|bd2|新番|番剧|动画|动漫|手办|黑猫|五更|声优|秋叶原|搜图|识图|出处|轻小说|妹空/i;
-const DEFAULT_L2_GROUPS = new Set(["<GROUP_ID_CASUAL>", "<GROUP_ID_GAMING>", "<GROUP_ID_FRIENDS>", "<GROUP_ID_CORE_ACG>", "<GROUP_ID_MERCH>"]);
+const LEVELS = ["L0", "L1", "L2", "L2_PARTNER"];
+const ACTIVITY_EXPIRY = 30 * DAY;
+const OPENER_WINDOW = 6 * 60_000;
+const ROSTER_FILE = "relationship-roster.json";
+const RECENT_LIMIT = 2000;
 
 const TIER_PROMPTS = {
   L0: "【当前关系：L0 表世界（陌生人）】保持全校女神完美模特模式：温柔开朗礼貌得体，绝不骂人、不用「喂/笨蛋」、绝不主动提梅露露和妹系游戏。",
@@ -36,6 +40,60 @@ export function migrateRelationshipUsers(users, bonds, ownerQQ, allowedGroups = 
   return { next, legacy };
 }
 
+const ids = (list) => (Array.isArray(list) ? list.map(qqId).filter(Boolean) : []);
+
+function loadRoster(api, settings) {
+  const requested = settings.relationshipRosterFile ?? ROSTER_FILE;
+  let data;
+  try {
+    if (typeof requested !== "string" || !/^[\w-]+\.json$/.test(requested)) throw new Error();
+    data = readObject(api.dataDir(requested), null);
+    if (data && (typeof data !== "object" || Array.isArray(data))) throw new Error();
+  } catch {
+    api.log?.warn?.("[relationship] 名单读取失败，沿用群分类配置，老成员预设为空");
+  }
+  const surface = new Set([...ids(settings.surfaceGroups), ...ids(data?.surfaceGroups)]);
+  const familiar = new Set(ids(data?.familiarGroups ?? settings.familiarGroups).filter((gid) => !surface.has(gid)));
+  const oldMembers = new Map([...familiar].map((gid) => [gid, new Set(ids(data?.oldMembers?.[gid]))]));
+  const salt = randomBytes(32);
+  const label = (value) => createHmac("sha256", salt).update(value).digest("hex").slice(0, 12);
+  const summary = { surfaceGroups: [...surface].map((id) => label(`group:${id}`)),
+    familiarGroups: [...oldMembers].map(([gid, members]) => ({ group: label(`group:${gid}`),
+      oldMembers: [...members].map((uid) => label(`group:${gid}:user:${uid}`)) })) };
+  api.log?.info?.("[relationship] 生效名单（本次启动的脱敏标识） " + JSON.stringify(summary));
+  return { surface, familiar, oldMembers };
+}
+
+function projectTier(rec, initial, time, surface) {
+  const knownTier = LEVELS.indexOf(rec.tier);
+  let level = knownTier < 0 ? Math.max(initial, rec.turns >= 3 ? 1 : 0) : knownTier;
+  const expired = rec.updatedAt > 0 ? Math.floor(Math.max(0, time - rec.updatedAt) / ACTIVITY_EXPIRY) : 0;
+  level = Math.max(0, level - expired);
+  return { level: surface ? Math.min(1, level) : level,
+    progressTurns: expired ? 0 : (rec.progressTurns ?? (initial === 2 ? 0 : Number(rec.turns))) || 0,
+    activeDays: expired ? [] : rec.activeDays || [],
+    initiated: !expired && rec.initiated === true,
+    coolTurns: expired ? 0 : Number(rec.coolTurns) || 0,
+  };
+}
+
+function advanceTier(rec, state, text, time, { initiated, familiar, surface }) {
+  const landmine = LANDMINE_RE.test(text || "");
+  if (landmine) return { ...state, coolTurns: 2 };
+  const { level, progressTurns, activeDays, coolTurns } = state;
+  const day = Math.floor((time + 8 * 3600_000) / DAY);
+  const days = activeDays.includes(day) ? activeDays : [...activeDays, day].slice(-3);
+  const hasInitiated = state.initiated || initiated;
+  const turns = progressTurns + 1;
+  const otakuTopic = OTAKU_TOPIC_RE.test(text || "");
+  let next = level;
+  if (level === 0 && turns >= 3) next = 1;
+  else if (level === 1 && !surface && days.length >= 3 && hasInitiated && (otakuTopic || turns >= 8)) next = 2;
+  else if (level === 2 && !surface && turns >= 12 && (familiar || rec.otaku || otakuTopic)) next = 3;
+  return { level: next, progressTurns: turns, activeDays: days, initiated: hasInitiated,
+    coolTurns: Math.max(0, coolTurns - 1) };
+}
+
 export function registerRelationship(api, { now = Date.now, interactions, readRepair } = {}) {
   const file = api.dataDir("relations.json");
   const chatTurns = new Map();
@@ -53,6 +111,11 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
     movedAxes = true;
   }
   const cfg = api.config();
+  const settings = cfg.ext?.["kirino-chat"] || {};
+  const roster = loadRoster(api, settings);
+  const recentReplies = new Map();
+  const openers = new Map();
+  const progressedEvents = new WeakSet();
   const migrated = migrateRelationshipUsers(store.users, readObject(api.dataDir("bonds.json"), {}), cfg.ownerQQ, cfg.allow?.groups || []);
   const hadLegacy = Object.keys(store.users || {}).some(qqId);
   store.users = migrated.next;
@@ -61,32 +124,81 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
   }
   if (hadLegacy || movedAxes) saveObject(file, store);
 
-  function resolveTier(uid, chatId, text, advance = true, publicView = false) {
+  function resolveTier(uid, chatId, text, advance = true, _publicView = false, { initiated = false, at } = {}) {
     const cfg = api.config();
     const scope = memberScope(chatId, uid, cfg.ownerQQ);
-    if (scope === "private:owner" || (!publicView && qqId(uid) && qqId(uid) === qqId(cfg.ownerQQ))) return "L3";
+    const tuned = cfg.ext?.["kirino-chat"]?.relationshipProgressionEnabled !== false;
+    if (scope === "private:owner") return "L3";
     const gid = groupScope(chatId).slice(6);
-    const surface = new Set((cfg.ext?.["kirino-chat"]?.surfaceGroups || []).map(String));
-    const configured = cfg.ext?.["kirino-chat"]?.familiarGroups;
-    const familiar = Array.isArray(configured) && configured.length ? new Set(configured.map(String)) : DEFAULT_L2_GROUPS;
-    const known = gid && familiar.has(gid) && !surface.has(gid);
+    const surface = roster.surface.has(gid);
+    const known = roster.familiar.has(gid);
     const rec = store.users[scope] || { turns: 0, otaku: false, coolTurns: 0, updatedAt: 0 };
+    const time = now();
+    if (tuned) {
+      const initial = roster.oldMembers.get(gid)?.has(qqId(uid)) ? 2 : known ? 1 : 0;
+      let state = projectTier(rec, initial, time, surface);
+      if (scope && advance) {
+        state = advanceTier(rec, state, text, at ?? time, { initiated, familiar: known, surface });
+        rec.turns = (Number(rec.turns) || 0) + Number(!LANDMINE_RE.test(text || ""));
+        rec.otaku ||= !surface && OTAKU_TOPIC_RE.test(text || "");
+        rec.updatedAt = Math.max(rec.updatedAt || 0, at ?? time);
+        const { level, ...progress } = state;
+        store.users[scope] = Object.assign(rec, progress, { tier: LEVELS[level] });
+      }
+      const maxLevel = state.coolTurns > 0 ? (known ? 2 : 1) : 3;
+      return LEVELS[Math.min(state.level, maxLevel)];
+    }
     if (scope && advance) {
       if (LANDMINE_RE.test(text || "")) rec.coolTurns = 2;
       else {
         rec.turns = (Number(rec.turns) || 0) + 1;
         if (rec.coolTurns > 0) rec.coolTurns--;
       }
-      if (!surface.has(gid) && OTAKU_TOPIC_RE.test(text || "")) rec.otaku = true;
-      rec.updatedAt = now();
+      if (!surface && OTAKU_TOPIC_RE.test(text || "")) rec.otaku = true;
+      rec.updatedAt = time;
       store.users[scope] = rec;
     }
-    if (surface.has(gid)) return rec.turns >= 3 ? "L1" : "L0";
+    if (surface) return rec.turns >= 3 ? "L1" : "L0";
     if (known) return rec.coolTurns > 0 || rec.turns < 12 ? "L2" : "L2_PARTNER";
     if (rec.coolTurns > 0) return rec.turns >= 4 ? "L1" : "L0";
     if (rec.turns >= 12 && rec.otaku) return "L2_PARTNER";
     if (rec.otaku || rec.turns >= 8) return "L2";
     return rec.turns >= 3 ? "L1" : "L0";
+  }
+
+  function rememberRecent(map, key, value) {
+    map.delete(key);
+    map.set(key, value);
+    if (map.size > RECENT_LIMIT) map.delete(map.keys().next().value);
+  }
+
+  function openerText(msg, time) {
+    if (!msg || msg.atOthers || msg.replyId) return "";
+    const scope = memberScope(msg.chatId, msg.userId, api.config().ownerQQ);
+    const last = Math.max(recentReplies.get(msg.chatId) ?? -Infinity, recentReplies.get(scope) ?? -Infinity);
+    if (time - last < OPENER_WINDOW) return "";
+    const text = String(msg.wakeText || msg.text || "").trim();
+    if (/^[\[/／]/u.test(text)) return "";
+    const body = normalizedText(text);
+    return body.length >= 2 ? body : "";
+  }
+
+  function groupOpenerKey(chatId, uid, mid) {
+    return `${chatId}:user:${uid}:message:${mid}`;
+  }
+
+  function takeOpener(info, uid, text, time) {
+    const { chatId, kind } = info.chat;
+    if (kind === "group") {
+      const keys = (info.groupTurn?.triggers || []).filter((row) => String(row.uid) === uid)
+        .map((row) => groupOpenerKey(chatId, uid, row.mid));
+      const found = keys.some((key) => time - (openers.get(key)?.at ?? -Infinity) < OPENER_WINDOW);
+      for (const key of keys) openers.delete(key);
+      return found;
+    }
+    const opener = openers.get(chatId);
+    if (!opener || time - opener.at >= OPENER_WINDOW || !normalizedText(text).includes(opener.body)) return false;
+    return openers.delete(chatId);
   }
 
   function rememberBoundary(chatId, uid, scope, boundary, time) {
@@ -159,7 +271,13 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
     const event = interactions?.forTurn(info, text);
     const protectedEvent = event && event.type !== "ordinary";
     const ownText = interactions ? event?.text || "" : text;
-    const tier = resolveTier(uid, chatId, ownText, advance && !protectedEvent, Boolean(group));
+    const tuned = cfg.ext?.["kirino-chat"]?.relationshipProgressionEnabled !== false;
+    const proactive = info.source === "speakup" || info.groupTurn?.source === "speakup";
+    const ordinaryTurn = Boolean(advance && scope && !protectedEvent);
+    const progress = ordinaryTurn && (!tuned || (Boolean(ownText) && !proactive && (!event || !progressedEvents.has(event))));
+    const initiated = tuned && progress && takeOpener(info, uid, text, time);
+    if (tuned && progress && event) progressedEvents.add(event);
+    const tier = resolveTier(uid, chatId, ownText, progress, Boolean(group), { initiated, at: event?.at });
     const axisKey = group ? scope : chatId;
     const turns = (chatTurns.get(scope || chatId) || 0) + Number(advance);
     let result;
@@ -204,8 +322,40 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
     return { tier, style: TIER_PROMPTS[tier], axes: emotionHint(result, tier, atmosphereAt(group, time)), jealousy, anchor: advance && turns % 10 === 0 };
   }
 
+  api.on?.("group/decide", (decision, info) => {
+    if (api.config().ext?.["kirino-chat"]?.relationshipProgressionEnabled === false) return decision;
+    const msg = info?.msg;
+    const time = now();
+    if (info?.explicit && msg?.messageId && String(msg.messageId) !== "0" && groupScope(msg.chatId) && qqId(msg.userId) && openerText(msg, time)) {
+      const key = groupOpenerKey(msg.chatId, msg.userId, msg.messageId);
+      if (!openers.has(key)) rememberRecent(openers, key, { at: time });
+    }
+    return decision;
+  });
+  api.on?.("message", (msg) => {
+    const config = api.config();
+    if (config.ext?.["kirino-chat"]?.relationshipProgressionEnabled === false) return false;
+    const time = now();
+    const scope = msg?.kind === "private" && memberScope(msg.chatId, msg.userId, config.ownerQQ);
+    if (scope && scope !== "private:owner") {
+      const body = openerText(msg, time);
+      if (body && time - (openers.get(msg.chatId)?.at ?? -Infinity) >= OPENER_WINDOW) {
+        rememberRecent(openers, msg.chatId, { at: time, body });
+      }
+    }
+    return false;
+  });
   api.on?.("activity", (event) => {
     const group = groupScope(event?.chatId);
+    if (event?.kind === "out" && event.confirmed && event.chatId) {
+      const config = api.config();
+      if (config.ext?.["kirino-chat"]?.relationshipProgressionEnabled === false) return;
+      const time = now();
+      const scopes = group ? [...new Set((event.groupTurn?.triggers || [])
+        .map(({ uid }) => memberScope(group, uid, config.ownerQQ)).filter(Boolean))] : [];
+      for (const key of scopes.length ? scopes : [event.chatId]) rememberRecent(recentReplies, key, time);
+      return;
+    }
     const text = String(event?.text || "");
     if (!group || event.kind !== "in" || !text) return;
     const cue = /别吵了|吵起来|别骂了/.test(text) ? -0.55 : /哈哈哈|起哄|笑死/.test(text) ? 0.45 : 0;
@@ -232,6 +382,9 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
   }
 
   function forget(scope) {
+    openers.delete(scope);
+    recentReplies.delete(scope);
+    for (const key of openers.keys()) if (key.startsWith(scope + ":message:")) openers.delete(key);
     if (!Object.hasOwn(store.users, scope) && !Object.hasOwn(store.axes, scope)) return;
     delete store.users[scope];
     delete store.axes[scope];

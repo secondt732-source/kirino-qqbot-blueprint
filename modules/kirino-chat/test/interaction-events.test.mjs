@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -27,6 +27,7 @@ function fixture(t) {
   const now = () => time;
   const cfg = { ownerQQ: "300", allow: { groups: ["401", "402"] },
     ext: { "kirino-chat": { familiarGroups: ["401", "402"] } } };
+  writeFileSync(join(root, "relationship-roster.json"), JSON.stringify({ oldMembers: { "401": [UID] } }));
   const api = {
     dataDir: (...parts) => join(root, ...parts), config: () => cfg,
     settings: () => ({ pythonBin: join(root, "fixture-python") }),

@@ -277,6 +277,27 @@ curl -fsS "$aurabot_api/impression/status" | jq -e '.ok and (.recentChanges | ty
 
 完整回退时停写，从本批备份恢复三个模块文件、`module.json` 和本批配置，启动后检查健康总览和印象分分布。回滚代码和配置时可沿用现有 `bonds.json`。如需恢复旧分数，另存当前 `bonds.json`，再从同批快照恢复，恢复点后的计分也会一并回退。
 
+## P1-4 关系档位与名单
+
+普通群从 L0 开始，累计 3 次有效互动后进入 L1。熟人群普通成员从 L1 起，获准的老成员从 L2 起。按群成员分别累计有效互动。L1 升 L2 要跨至少 3 个北京时间日期，并有一次用户主动开题。在满足这两项后，当前聊到宅话题或已满 8 次有效互动即可升档。开题以用户发来的独立消息为准，群里需明确喊到桐乃。引用回复、机器人主动搭话、同一对象收到确认回复后 6 分钟内的接话不算开题。
+
+每满 30 天无有效互动降一档。重新互动时从降到的档位续算天数、开题和轮数。表世界群优先，最高 L1。L3 只来自核验后的主人私聊。已有 `relations.json` 保留旧字段。未列为老成员的旧档案按累计轮数从 L0 或 L1 接入，三日期和主动开题从上线后累积。已有踩雷情绪仍由原模块处理。
+
+停写并校验 `relations.json` 快照后，用 `config/relationship-roster.example.json` 在生产数据目录 `modules-data/kirino-chat/` 准备私有名单。从现行生产配置或旧版 `relationship.mjs` 的预设抄入已使用的群分类。`oldMembers` 按群填入经确认的老成员。仅配置了熟人群时，该群成员从 L1 起。名单由模块加载时读取，启动日志打印本次启动的脱敏群和老成员标识。
+
+`ext.kirino-chat.relationshipRosterFile` 默认 `relationship-roster.json`，填写模块数据目录中的 JSON 文件名。文件中的 `familiarGroups` 优先于配置，省略时沿用 `ext.kirino-chat.familiarGroups`。`surfaceGroups` 合并文件与现有配置，任一处标为表世界都生效。名单和 `ownerQQ` 使用现行私有数据和配置维护。
+
+将 `relationship.mjs`、`module.json` 和本批配置与生产三方合并。启动后核对健康总览和脱敏名单，确认两种群分类符合预期。
+
+```bash
+sudo systemctl start dsh-aurabot
+aurabot_api=http://127.0.0.1:16190/aurabot/api
+curl -fsS "$aurabot_api/memory/overview" | jq -e '.ok and (.systems.relationship.status == "ok")'
+curl -fsS "$aurabot_api/relations" | jq -e '.ok and (.trackedUsers | type == "number")'
+```
+
+`ext.kirino-chat.relationshipProgressionEnabled` 默认为 `true`。设为 `false` 并重载可恢复旧的升档和熟人群起步规则。完整回退时停写，恢复本批模块文件、配置和原私有群预设，启动后复查两项接口。代码回退可保留升级后的 `relations.json`。
+
 ## 一致性备份
 
 在维护窗口用有权操作 systemd 服务的部署账号运行。先准备一个数据目录之外、仅运维人员可访问的目标目录。脚本短暂停止写入服务，复制同一时点的数据库与模块数据，在复制完成后恢复原先运行的服务，再验证 SQLite 和生成压缩包。

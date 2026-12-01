@@ -24,7 +24,7 @@ Aurabot 1.2.1 的 `memory` 替换扩展保留原有存储、面板接口和整�
 
 记忆块最多 320 字。每个成员同时生效的雷点和约定各至多两条，每条最多 42 字，超限项列入待处理。约定到期当天在相关成员与桐乃继续对话时提醒，确认发出后当天不重复提示。普通事实最多召回三条，向量相似度下限为 0.60，复读冷却为两小时。人物语气规则和角色自己的原作记忆有独立的可见性条件。
 
-`profiles.json` 中的 `profiles` 对象可由管理员按已确认内容维护稳定档案。全局档案只使用 `nick`、`schedule`、`likes`，群成员新增字段按 `group:<gid>:user:<uid>` 保存。管理员可在 `ext.kirino-chat.familiarGroups` 和 `ext.kirino-chat.surfaceGroups` 配置熟人群和表世界群。
+`profiles.json` 中的 `profiles` 对象可由管理员按已确认内容维护稳定档案。全局档案只使用 `nick`、`schedule`、`likes`，群成员新增字段按 `group:<gid>:user:<uid>` 保存。群分类和获准以 L2 起步的老成员在模块的私有 `relationship-roster.json` 中配置。现有 `ext.kirino-chat.familiarGroups` 和 `ext.kirino-chat.surfaceGroups` 仍可作为群分类输入。详见[名单准备与回退](deployment-operations.md#p1-4-关系档位与名单)。
 
 ## 使用与验收
 

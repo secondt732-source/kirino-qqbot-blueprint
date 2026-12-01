@@ -40,6 +40,7 @@ test("reply prompts preserve three angry turns only for the offending member", (
     dataDir, config: () => ({ ownerQQ: "300", ext: { "kirino-chat": { familiarGroups: ["101", "102"] } } }),
     use: () => ({ scopedPack: true, editScopedState: (edit) => edit(db) }), route() {}, on() {},
   };
+  writeFileSync(dataDir("relationship-roster.json"), JSON.stringify({ oldMembers: { "101": [ALICE] } }));
   writeFileSync(dataDir("relations.json"), JSON.stringify({ axes: { [A]: { tsun: 10, dere: 1, rival: 6 }, "private:300": { tsun: 9 } } }));
   let rel = registerRelationship(api, { now: () => now });
   const migrated = JSON.parse(readFileSync(dataDir("relations.json")));
