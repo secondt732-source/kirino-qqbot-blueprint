@@ -94,7 +94,7 @@ test("surface text has no decorations and sticker/voice pairings remain exclusiv
   t.mock.method(Math, "random", () => 0);
   registerKirinoExpressions({
     dataDir: directory(t), on: (key, value) => hooks.set(key, value), route() {},
-    config: () => ({ stickers: { enabled: false } }), settings: () => ({}),
+    config: () => ({ stickers: { enabled: true } }), settings: () => ({}),
   }, ({ chatId }) => ({ tier: chatId === A ? "L0" : "L2" }));
   const reply = hooks.get("reply/items");
   const text = { kind: "text", value: "烦死了 (╬◣д◢) ｗｗｗ" };

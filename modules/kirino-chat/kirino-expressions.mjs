@@ -5,6 +5,7 @@
 
 import { stickerReplySettings } from "./experience-settings.mjs";
 import { aurabotPath, gatewayExtensionsEnabled } from "./runtime.mjs";
+import { voiceAsText } from "./voice-replies.mjs";
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,9 +73,35 @@ export function expressionChance(value) {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(0.15, Math.max(0, value)) : 0.14;
 }
 
-export function registerKirinoExpressions(api, replyContext, { experience } = {}) {
+const MAX_DECORATION_CHANCE = 0.25;
+const PROTECTED_TEXT = /(```[\s\S]*?(?:```|$)|`[^`\n]+`|\[[^\]\n]*\]\([^)]+\)|https?:\/\/[^\s<>()]+)/giu;
+const BARE_FACES = /(?<![\p{Script=Latin}\p{N}_])(?:[TtQqOo][_.﹏][TtQqOo]|[Qq][AaWw][Qq]|\^_\^|>_<|；＿；|ಥ_ಥ|orz)(?![\p{Script=Latin}\p{N}_])/giu;
+const PARENTHESIZED = /[╮ヽヾ٩┐]?[（(][^()（）\n]{2,24}[)）][╭ノ]?/gu;
+const FACE_MARKS = /[◣◢･・ωдД╯╰｡¬≧≦ಠಥ﹏＿ヽ٩☉★☆]|[（(](?:[TtQqOo0^;][_.][TtQqOo0^;]|>_<)[)）]/u;
+
+function decorationChance(config) {
+  const value = config?.ext?.["kirino-chat"]?.decorationMaxChance;
+  return Number.isFinite(value) ? Math.max(0, Math.min(MAX_DECORATION_CHANCE, value)) : MAX_DECORATION_CHANCE;
+}
+
+export function chooseDecoration(weights, ceiling, draw) {
+  const entries = Object.entries(weights).filter(([, weight]) => weight > 0);
+  const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
+  const chance = Math.min(total, ceiling, MAX_DECORATION_CHANCE);
+  if (!(draw < chance)) return "";
+  let point = draw * total / chance;
+  for (const [kind, weight] of entries) {
+    if (point < weight) return kind;
+    point -= weight;
+  }
+  return entries.at(-1)?.[0] || "";
+}
+
+export function registerKirinoExpressions(api, replyContext, { experience, clock = Date.now, random = Math.random } = {}) {
   api.rule?.(() => "【挑表情审美】只有画质清晰、好玩、贴合二次元/动漫/萌系/傲娇吐槽风格的表情包才用 qq_add_sticker 收进库；若图中是《俺妹》角色（桐乃/黑猫/绫濑/沙织/麻奈实/加奈子/京介/梅露露），命名必须标出角色名（如「桐乃炸毛」「黑猫冷笑」）并把角色名放进 tags；糊图、土味图、低俗图、广告截图、陌生真人照一律无视不收（哥哥明确让你收的除外）。");
   const bank = loadBank(api.dir || HERE);
+  const faces = [...new Set(Object.values(bank).flat().filter((word) => typeof word === "string" && word))];
+  const bankFaces = faces.length ? new RegExp(faces.sort((a, b) => b.length - a.length).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "gu") : null;
   const recentByChat = new Map(); // chatId -> string[] (last 8 used)
   const lastTextKaomojiAt = new Map();
 
@@ -356,7 +383,7 @@ export function registerKirinoExpressions(api, replyContext, { experience } = {}
         bestBucket.push(it);
       }
     }
-    const chosen = (bestBucket.length ? bestBucket : pool)[Math.floor(Math.random() * (bestBucket.length || pool.length))];
+    const chosen = (bestBucket.length ? bestBucket : pool)[Math.floor(random() * (bestBucket.length || pool.length))];
     if (chosen?.md5) {
       recentStickersByChat.set(chatId, [chosen.md5, ...recent].slice(0, 8));
     }
@@ -374,18 +401,84 @@ export function registerKirinoExpressions(api, replyContext, { experience } = {}
     return plainItems.length ? plainItems : [{ ...items[0], value: "嗯" }];
   }
 
+  function gatedItems(items, info, cfg) {
+    const chatId = String(info?.chatId || "");
+    const voice = cfg?.voice?.enabled !== false && items.find((item) => item?.kind === "voice");
+    const voices = items.filter((item) => item?.kind === "voice");
+    const sticker = cfg?.stickers?.enabled !== false && items.find((item) => item?.kind === "sticker");
+    const normalized = new Map();
+    const stripped = items.flatMap((item) => {
+      if (!item || item.kind === "voice" || item.kind === "sticker") return [];
+      if (item.kind !== "text") return [item];
+      const value = String(item.value ?? "").split(PROTECTED_TEXT)
+        .map((chunk, i) => {
+          if (i % 2) return chunk;
+          const withoutBank = bankFaces ? chunk.replace(bankFaces, "") : chunk;
+          return withoutBank.replace(PARENTHESIZED, (part) => FACE_MARKS.test(part) ? " " : part)
+            .replace(BARE_FACES, "").replace(NET_SYMBOL_RE, "").replace(/ {2,}/g, " ");
+        }).join("").trim();
+      if (!value) return [];
+      const next = { ...item, value };
+      normalized.set(item, next);
+      return [next];
+    });
+    const captions = stripped.filter((item) => item.kind === "text");
+    const plain = voices.length ? voiceAsText(captions, voices, chatId) : captions;
+    if (stripped.length > captions.length) {
+      if (!voices.length) return stripped;
+      if (!captions.length) return [...plain, ...stripped];
+      let index = 0;
+      return stripped.map((item) => item.kind === "text" ? plain[index++] : item);
+    }
+    const tail = plain.at(-1);
+    const value = String(tail?.value || "");
+    const now = clock();
+    const gap = repliesSinceKm.get(chatId) ?? 99;
+    const tier = replyContext?.(info);
+    const inner = ["L2", "L2_PARTNER", "L3"].includes(tier?.tier);
+    const emotional = inferTextEmotion(value, tier?.state);
+    const canAttach = Boolean(value) && !/https?:\/\/|```/.test(value);
+    const stickerOptions = experience?.read().stickerReplies ?? stickerReplySettings(cfg);
+    const autoSticker = canAttach && cfg?.stickers?.enabled !== false && value.length >= 2 && value.length <= 55 &&
+      now - (lastStickerAt.get(chatId) || 0) >= stickerOptions.cooldownSec * 1000 && loadStickerItems().length > 0;
+    const kaomoji = canAttach && emotional && value.length >= 2 && value.length <= 50 &&
+      (!chatId.startsWith("group:") || inner) && gap >= 4 && now - (lastTextKaomojiAt.get(chatId) || 0) >= 180_000;
+    const picked = chooseDecoration({ voice: voice ? 1 : 0,
+      sticker: sticker ? 1 : autoSticker ? (emotional ? stickerOptions.highEmotionChance : stickerOptions.normalChance) : 0,
+      kaomoji: kaomoji ? expressionChance(api.settings?.()?.textKaomojiChance) : 0,
+    }, decorationChance(cfg), random());
+    repliesSinceKm.set(chatId, gap + 1);
+    if (picked === "voice") return items.flatMap((item) => item === voice ? [voice] : normalized.has(item) ? [normalized.get(item)] : []);
+    if (picked === "sticker") {
+      const item = sticker || { kind: "sticker", value: pickSmartSticker(chatId, value, emotional || "default") };
+      if (item.value) {
+        lastStickerAt.set(chatId, now);
+        return [...plain, item];
+      }
+    }
+    if (picked === "kaomoji") {
+      const net = (chatId.startsWith("private:") || inner) && random() < 0.25;
+      const suffix = net ? ({ shy: "////", excited: "～～" }[emotional] || "ｗｗｗ") : pickKaomoji(chatId, emotional);
+      lastTextKaomojiAt.set(chatId, now);
+      repliesSinceKm.set(chatId, 0);
+      return [...plain.slice(0, -1), { ...tail, value: appendKaomoji(value, suffix) }];
+    }
+    return plain.length ? plain : [{ kind: "text", value: "嗯" }];
+  }
 
   api.on('reply/items', (items, info) => {
     if (!Array.isArray(items) || !items.length) return items;
+    const config = api.config?.();
+    if (config?.ext?.["kirino-chat"]?.decorationGateEnabled !== false) return gatedItems(items, info, config);
     const chatId = String(info?.chatId || '');
     const voiceItem = items.find((i) => i?.kind === 'voice');
 
     // Case 1: Voice reply -> respect kaomoji cooldown so higher voice weight never causes kaomoji spam
     if (voiceItem) {
-      const nowV = Date.now();
+      const nowV = clock();
       const elapsedV = nowV - (lastTextKaomojiAt.get(chatId) || 0);
       const gapV = repliesSinceKm.get(chatId) ?? 99;
-      const allowKm = elapsedV >= 120_000 && gapV >= 2 && Math.random() < 0.35;
+      const allowKm = elapsedV >= 120_000 && gapV >= 2 && random() < 0.35;
       const emo = extractVoiceEmotion(voiceItem.value);
       const km = allowKm ? pickKaomoji(chatId, emo) : '';
       let handled = false;
@@ -432,7 +525,7 @@ export function registerKirinoExpressions(api, replyContext, { experience } = {}
     const val = String(items[textIdx].value || '');
     if (/https?:\/\/|```/.test(val)) return items;
 
-    const now = Date.now();
+    const now = clock();
     const elapsed = now - (lastTextKaomojiAt.get(chatId) || 0);
     const gapTurns = repliesSinceKm.get(chatId) ?? 99;
     const turn = replyContext?.(info);
@@ -449,7 +542,7 @@ export function registerKirinoExpressions(api, replyContext, { experience } = {}
       cfg?.stickers?.enabled !== false &&
       val.length <= 55 &&
       stickerElapsed >= sticker.cooldownSec * 1000 &&
-      Math.random() < stickerChance
+      random() < stickerChance
     ) {
       const pickedSticker = pickSmartSticker(chatId, val, inferredEmo || 'default');
       if (pickedSticker) {
@@ -461,11 +554,11 @@ export function registerKirinoExpressions(api, replyContext, { experience } = {}
 
     const chance = expressionChance(api.settings?.()?.textKaomojiChance);
     if (surfaceGroup || elapsed < 180_000 || gapTurns < 4 || val.length > 50 ||
-        !inferredEmo || Math.random() >= chance) {
+        !inferredEmo || random() >= chance) {
       repliesSinceKm.set(chatId, gapTurns + 1);
       return items;
     }
-    const net = (chatId.startsWith('private:') || inner) && Math.random() < 0.25;
+    const net = (chatId.startsWith('private:') || inner) && random() < 0.25;
     const suffix = net ? ({ shy: '////', excited: '～～' }[inferredEmo] || 'ｗｗｗ') : pickKaomoji(chatId, inferredEmo);
     lastTextKaomojiAt.set(chatId, now);
     repliesSinceKm.set(chatId, 0);

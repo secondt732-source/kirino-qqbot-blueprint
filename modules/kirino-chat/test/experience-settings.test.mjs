@@ -70,7 +70,7 @@ test("all three feature entry points use an audited change immediately and one-s
   writeFileSync(join(f.dir, "stickers", "index.json"), JSON.stringify({ items: [{ file: "fixture.png", tags: ["微笑"] }] }));
   t.mock.method(Math, "random", () => 0.5);
   registerCircadian(f.api, null, { experience, clock: f.clock, random: () => 0.5 });
-  registerKirinoExpressions(f.api, () => ({ tier: "L2" }), { experience });
+  registerKirinoExpressions(f.api, () => ({ tier: "L2" }), { experience, clock: f.clock, random: () => 0.24 });
   const decorate = f.hook("reply/items");
   registerVoiceReplies(f.api, { experience });
   const bond = registerBond(f.api, { experience });

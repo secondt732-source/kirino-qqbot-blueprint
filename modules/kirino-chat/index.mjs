@@ -146,7 +146,6 @@ export default {
     const lifeMem = add("life-memory", "life-memory", "registerLifeMemory");
     circadian = add("circadian", "circadian", "registerCircadian", lifeMem, { experience });
     add("herd-echo", "herd-echo", "registerHerdEcho");
-    add("typo-humanizer", "typo-humanizer", "registerTypoHumanizer");
     add("link-reader", "link-reader", "registerLinkReader");
     add("reconnect-catchup", "reconnect-catchup", "registerReconnectCatchup");
     add("health-cmd", "health-cmd", "registerHealthCmd");
@@ -159,7 +158,6 @@ export default {
     add("social-radar", "social-radar", "registerSocialRadar");
     add("emoji-react", "emoji-react", "registerEmojiReact");
     add("gif-grid", "gif-grid", "registerGifGrid");
-    add("kirino-expressions", "kirino-expressions", "registerKirinoExpressions", rel?.replyContext, { experience });
     add("voice-stt", "voice-stt", "registerVoiceStt");
     add("bili-parser", "bili-parser", "registerBiliParser");
     add("active-poke", "active-poke", "registerActivePoke");
@@ -177,6 +175,8 @@ export default {
     add("typing-presence", "typing-presence", "registerTypingPresence");
     add("voice-tail", "voice-tail", "registerVoiceTail");
     add("voice-replies", "voice-replies", "registerVoiceReplies", { ...deai, experience });
+    add("kirino-expressions", "kirino-expressions", "registerKirinoExpressions", rel?.replyContext, { experience });
+    add("typo-humanizer", "typo-humanizer", "registerTypoHumanizer", { replyContext: rel?.replyContext });
 
     return {
       quiet,

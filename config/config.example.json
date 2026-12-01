@@ -605,6 +605,9 @@
       "deepSleepSkipChance": 0.3,
       "voiceTailMs": 400,
       "experienceSettingsEnabled": true,
+      "decorationGateEnabled": true,
+      "decorationMaxChance": 0.25,
+      "typoHumanizerEnabled": true,
       "voiceReplies": {
         "private": { "normalChance": 0.2, "highEmotionChance": 0.4, "cooldownSec": 120, "dailyMax": 10 },
         "group": { "normalChance": 0.1, "highEmotionChance": 0.2, "cooldownSec": 240, "dailyMax": 5 }

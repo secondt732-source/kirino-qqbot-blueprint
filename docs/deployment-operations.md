@@ -351,6 +351,16 @@ curl -fsS -H 'Content-Type: application/json' -d '{"rollback":true}' "$aurabot_e
 
 上线前停写并校验快照，备份现有 `config.json` 已登记的体验参数。将本批 `experience-settings.mjs`、`index.mjs`、`bond.mjs`、`impression.mjs`、`circadian.mjs`、`voice-replies.mjs`、`kirino-expressions.mjs` 和 `module.json` 与生产三方合并。启动后确认体验参数状态与预期相符。`experienceSettingsEnabled` 默认 `true`，设为 `false` 并加载后采用原表情包概率和印象分增减值，已有 `voiceReplies` 配置仍生效。完整回退时停写并恢复本批代码与配置，保留审计文件供核对。
 
+## P1-7 装饰总闸与手滑更正
+
+对话出站先校验语音内容，再对语音、表情包和颜文字做一次联合抽签。三个候选的总概率最多 25%，每轮选中一项时只发这一项。`voiceReplies`、`stickerReplies` 和原颜文字配置继续决定各自的候选条件或权重。字幕保留为纯文字。明确索要语音后，宿主在聊天回复中产生的语音也参加总闸，未中签时保留文字或字幕。直接发图和专用工具发送仍走原入口。
+
+`ext.kirino-chat.decorationGateEnabled` 默认开启，设为 `false` 可恢复原装饰选择方式，原语音内容检查仍在。`decorationMaxChance` 默认 `0.25`，可向下调整。`ext.kirino-chat.typoHumanizerEnabled` 默认开启，设为 `false` 可关闭手滑。手滑沿用 3.8% 和单会话 30 分钟冷却，仅考虑单条文字回复和 L1 以上关系。攻略、查数据、严肃内容、已核对 A/B 台词、链接、数字、金额、已识别专名以及群里明确 @ 的轮次均跳过。专名用字符、称呼和预设词规则保守识别。
+
+更正窗口从确认原消息送达后开始。在 3 秒内收到原发言人在同一会话的新消息会取消补发。其他群成员或其他会话的消息不会取消。状态接口 `/typo/status` 返回触发、取消和更正计数。群聊需有可信的发言人与 @ 元数据才允许手滑。阶段 B 的安静和深夜补丁已提供所需元数据，本批沿用它们。
+
+上线前停写并校验快照。三方合并 `outbound-mode.mjs`、`typo-humanizer.mjs`、`kirino-expressions.mjs`、`voice-replies.mjs`、`index.mjs`、`module.json` 和本批配置。启动后确认关系模块、装饰和手滑模块都已注册。使用测试会话验收语音中签和回落文字，以及更正取消。完整回退时停写并恢复本批代码与配置，再启动复核。
+
 ## 一致性备份
 
 在维护窗口用有权操作 systemd 服务的部署账号运行。先准备一个数据目录之外、仅运维人员可访问的目标目录。脚本短暂停止写入服务，复制同一时点的数据库与模块数据，在复制完成后恢复原先运行的服务，再验证 SQLite 和生成压缩包。

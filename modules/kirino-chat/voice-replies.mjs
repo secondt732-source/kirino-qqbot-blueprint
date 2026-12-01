@@ -35,7 +35,7 @@ export function eligibleVoiceText(text, ownerPrivate = false) {
   return body;
 }
 
-function asText(items, voices, chatId, sanitizeAddress) {
+export function voiceAsText(items, voices, chatId, sanitizeAddress) {
   const text = items.filter((item) => item.kind === "text" && String(item.value ?? "").trim());
   if (text.length) {
     const replyTo = voices.find((item) => item.replyTo)?.replyTo;
@@ -62,7 +62,7 @@ export function registerVoiceReplies(api, { blocksVoice, sanitizeAddress, experi
     const value = voices.length === 1 && !blocksVoice?.(chatId) ? eligibleVoiceText(voices[0].value, ownerPrivate) : "";
     if (!value) {
       stats.textFallbacks++;
-      return asText(items, voices, chatId, sanitizeAddress);
+      return voiceAsText(items, voices, chatId, sanitizeAddress);
     }
     stats.allowed++;
     return items.map((item) => item === voices[0] ? { ...item, value } : item);
