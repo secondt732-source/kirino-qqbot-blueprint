@@ -378,6 +378,26 @@ sudo systemctl start dsh-aurabot
 
 在测试会话验证 L0–L1 一条、熟人两条及实际间隔，并发送包含表格、加粗、列表和代码的攻略请求。将 `outboundModesEnabled` 设为 `false` 并重载可回退运行时模式。完整回退时先停写，执行 `node scripts/patch-aurabot-outbound-mode.mjs --revert "$aurabot_host"`，恢复模块、人设和本批配置，再启动复核。撤回本批补丁后可按原顺序逆向撤回阶段 B 补丁。
 
+## P1-9 群节奏与自适应合并
+
+免 @ 续聊窗口改为 3 分钟，识别到明显换题即可结束旧续聊，尚未发出的旧续聊也会取消。群内正常对话只在最新一段里有多人发言时允许 QQ 引用。自动引用只在有唯一可确认的发言人时启用。`ext.kirino-chat.groupQuoteWindowSec` 默认 30 秒，用于判断是否多人同时聊天。原有单人续聊上限和普通插话限额仍按生产配置执行。
+
+群消息默认合并 2 秒。同一发言人连续两条相隔不超过 1.5 秒时才延长，整批最多等待 5 秒。合并期间已经通过白名单的同人短句可补入上下文，即使该条消息本身没有触发回复。其他发言人可以进入上下文，原等待期限照常到点。若上一轮仍在生成，宿主按原排队逻辑等待。
+
+每群定时搭话最多 2 次，较低配置继续生效。群活跃时间由白名单内收到的用户群消息更新。定时搭话也不会开启免 @ 续聊窗口。生产阶段 A 记录的配置是 `merge.groupWaitSec: 3`、`merge.groupMaxSec: 8`、`speakUp.groupMaxPerDay: 3`，本批上线时同步为 `2`、`5`、`2`。原有开关、私聊设置及各群覆盖继续按生产配置合并。
+
+停写并校验快照，备份宿主 `src/chat/hub.js`、`src/chat/group-policy.js`、`src/features/companion.js` 和本批配置。三方合并 `behavior.mjs`、`module.json` 与私有配置，从蓝图根目录应用宿主补丁。
+
+```bash
+node scripts/patch-aurabot-group-rhythm.mjs "$aurabot_host"
+node --check "$aurabot_host/src/chat/hub.js"
+node --check "$aurabot_host/src/chat/group-policy.js"
+node --check "$aurabot_host/src/features/companion.js"
+sudo systemctl start dsh-aurabot
+```
+
+用 `/behavior/status` 检查 `followupWindowMs` 为 `180000`，并在获准测试群确认单人不引用、多人引用、换题收住和拆条等待。生产端到端延迟须待上线后采样。`ext.kirino-chat.groupRhythmEnabled` 默认开启。将其设为 `false` 并重载会恢复旧行为，并继续读取当时的宿主配置。完整回退时停写，用 `node scripts/patch-aurabot-group-rhythm.mjs --revert "$aurabot_host"` 撤回补丁，恢复本批模块与原配置，再启动复核。
+
 ## 一致性备份
 
 在维护窗口用有权操作 systemd 服务的部署账号运行。先准备一个数据目录之外、仅运维人员可访问的目标目录。脚本短暂停止写入服务，复制同一时点的数据库与模块数据，在复制完成后恢复原先运行的服务，再验证 SQLite 和生成压缩包。

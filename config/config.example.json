@@ -106,8 +106,8 @@
     "enabled": true,
     "waitSec": 1.5,
     "maxSec": 3.5,
-    "groupWaitSec": 3,
-    "groupMaxSec": 8
+    "groupWaitSec": 2,
+    "groupMaxSec": 5
   },
   "imageGen": {
     "enabled": true,
@@ -610,6 +610,8 @@
       "typoHumanizerEnabled": true,
       "outboundModesEnabled": true,
       "dailyBubbleDelayMs": [800, 2000],
+      "groupRhythmEnabled": true,
+      "groupQuoteWindowSec": 30,
       "voiceReplies": {
         "private": { "normalChance": 0.2, "highEmotionChance": 0.4, "cooldownSec": 120, "dailyMax": 10 },
         "group": { "normalChance": 0.1, "highEmotionChance": 0.2, "cooldownSec": 240, "dailyMax": 5 }

@@ -3,7 +3,8 @@ import { inTimeWindow } from './time-windows.mjs';
 // Behavior adapted from https://github.com/Vegra85/astrbot_plugin_fatfish_alive/blob/main/core/rhythm.py
 // and https://github.com/OIY916/astrbot_plugin_human_presence/blob/master/core/composer.py.
 // The two source projects target AstrBot. This implementation uses Aurabot hooks.
-const WINDOW = 6 * 60_000;
+const LEGACY_WINDOW = 6 * 60_000;
+const FOLLOWUP_WINDOW = 3 * 60_000;
 const MAX_TURNS = 10;
 const JUDGE_GAP = 10_000;
 const JUDGE_LIMIT = 80;
@@ -12,6 +13,7 @@ const CLOSE = /^(?:(?:那就)?算了(?:吧|啦)?|不用(?:回|说)?了|先不聊
 const QUESTION = /[?？]|什么|怎么|为啥|为什么|哪[个一部集款里]|咋|多少|有没有|能不能|是不是|吗$|呢$/u;
 const CONTINUE = /^(?:那[你我还刚就么]|然后|接下来|下一步|刚才|所以|再说说|继续|我问的是|我是说)/u;
 const NEW_TOPIC = /^(?:换个话题|说个别的|先不聊这个|对了[，,])/u;
+const TOPIC_PIVOT = /^(?:换(?:个|个别的)?话题|说(?:个|点)?别的|先不聊这个|对了[，,、：:]|话说[，,、：:]|题外话|另一个问题)/u;
 const ONLY_MEDIA = /^(?:\s*\[(?:图片|表情(?:包)?|语音|文件|合并转发)\]\s*)+$/u;
 
 function bigrams(text) {
@@ -21,6 +23,15 @@ function bigrams(text) {
 
 function overlap(a, b) {
   return [...a].filter((word) => b.has(word)).length;
+}
+
+function changedTopic(msg, history, last) {
+  const text = msg.wakeText.trim();
+  const words = bigrams(text);
+  if (words.size < 6 || QUESTION.test(text) || CONTINUE.test(text) || /你/u.test(text) ||
+      overlap(words, bigrams(last.text + ' ' + last.question))) return false;
+  if (last.answered.has(msg.userId) && !QUESTION.test(String(last.text).trim())) return true;
+  return history.some((entry) => entry.uid !== msg.userId && entry.t > last.at && overlap(words, bigrams(entry.text)) >= 2);
 }
 
 function startsWithOtherName(text, history, uid, botNames) {
@@ -63,13 +74,21 @@ export function registerRhythm(api, clock = Date.now) {
   const recalled = new Map();
   let day = '';
   let judgeCount = 0;
-  const stats = { direct: 0, followup: 0, judge: 0, judgeYes: 0, stopped: 0, cancelled: 0 };
+  const stats = { direct: 0, followup: 0, judge: 0, judgeYes: 0, stopped: 0, topicStops: 0, cancelled: 0 };
+  const tuned = () => api.config().ext?.['kirino-chat']?.groupRhythmEnabled !== false;
+  const followupWindow = () => tuned() ? FOLLOWUP_WINDOW : LEGACY_WINDOW;
 
   function group(chatId) {
     if (!groups.has(chatId)) groups.set(chatId, {
       last: null, turns: new Map(), stops: new Map(), judgeAt: -Infinity, judging: false,
     });
     return groups.get(chatId);
+  }
+
+  function finishTopic(state, at) {
+    state.last = null;
+    state.topicStoppedAt = at;
+    stats.topicStops++;
   }
 
   function isCancelled(chatId, turn) {
@@ -79,7 +98,8 @@ export function registerRhythm(api, clock = Date.now) {
     return turn.triggers.every(({ uid, mid, t }) => {
       const stop = state.stops.get(uid) || 0;
       const recall = mid ? recalled.get(chatId + ':' + mid) : 0;
-      return (stop > t && now - stop <= WINDOW) || Boolean(recall && now - recall <= WINDOW);
+      const topic = tuned() && turn.mode === 'engaged' && state.topicStoppedAt > t && now - state.topicStoppedAt <= FOLLOWUP_WINDOW;
+      return topic || (stop > t && now - stop <= LEGACY_WINDOW) || Boolean(recall && now - recall <= LEGACY_WINDOW);
     });
   }
 
@@ -109,7 +129,8 @@ export function registerRhythm(api, clock = Date.now) {
     const result = await Promise.race([work, new Promise((resolve) => { timer = setTimeout(() => resolve(''), JUDGE_TIMEOUT); })]);
     clearTimeout(timer);
     const accepted = /^(?:是)[。！!\s]*$/u.test(String(result).trim()) &&
-      state.last === last && !isCancelled(msg.chatId, { triggers: [{ uid: msg.userId, mid: msg.messageId, t: info.now }] });
+      state.last === last && (!tuned() || clock() - last.at <= followupWindow()) &&
+      !isCancelled(msg.chatId, { mode: 'engaged', triggers: [{ uid: msg.userId, mid: msg.messageId, t: info.now }] });
     if (accepted) stats.judgeYes++;
     api.log.debug('群聊边缘判断：' + (accepted ? '接' : '跳过') + '，分数 ' + score.toFixed(1));
     return accepted;
@@ -120,14 +141,15 @@ export function registerRhythm(api, clock = Date.now) {
     if (!Array.isArray(history)) return base;
     const state = group(msg.chatId);
     const text = msg.wakeText.trim();
-    for (const [uid, turn] of state.turns) if (now - turn.at > WINDOW) state.turns.delete(uid);
-    for (const [uid, stopped] of state.stops) if (now - stopped > WINDOW) state.stops.delete(uid);
+    const window = followupWindow();
+    for (const [uid, turn] of state.turns) if (now - turn.at > window) state.turns.delete(uid);
+    for (const [uid, stopped] of state.stops) if (now - stopped > LEGACY_WINDOW) state.stops.delete(uid);
     if (CLOSE.test(text) && !msg.atOthers && (!msg.replyId || explicit)) {
       state.stops.set(msg.userId, now);
       state.turns.delete(msg.userId);
       if (state.last?.answered.has(msg.userId)) state.last.answered.delete(msg.userId);
       stats.stopped++;
-      return skip('对方收尾，停止接话');
+      return { ...skip('对方收尾，停止接话'), stopGroupFollowup: true };
     }
     if (explicit) {
       stats.direct++;
@@ -142,7 +164,11 @@ export function registerRhythm(api, clock = Date.now) {
     const quiet = inTimeWindow(info.timeWindowsHour ?? new Date(now).getHours(), policy.quietHours);
     if (!(policy.interjectChance > 0) || quiet) return skip('群聊插话关闭或处于静默时段');
     const last = state.last;
-    if (!last || now < last.at || now - last.at > WINDOW || NEW_TOPIC.test(text)) {
+    if (last && tuned() && now >= last.at && now - last.at <= window && (TOPIC_PIVOT.test(text) || changedTopic(msg, history, last))) {
+      finishTopic(state, now);
+      return { ...skip('当前话题已结束'), stopGroupFollowup: true };
+    }
+    if (!last || now < last.at || now - last.at > window || (!tuned() && NEW_TOPIC.test(text))) {
       return base.mode === 'interject' ? base : skip('当前没有可以直接续接的一轮');
     }
     if ((state.turns.get(msg.userId)?.count || 0) >= Math.min(policy.engagedMax ?? MAX_TURNS, MAX_TURNS)) {
@@ -201,7 +227,8 @@ export function registerRhythm(api, clock = Date.now) {
   api.on('prompt', (value, info) => guard(value, info.chat.chatId, info.groupTurn));
   api.on('reply', (value, info) => guard(value, info.chatId, info.groupTurn));
   api.on('send', (value, info) => guard(value, info.chatId, info.groupTurn));
-  api.route('/behavior/status', () => ({ ok: true, presence: 'light', groupScopes: groups.size, ...stats }));
+  api.route('/behavior/status', () => ({ ok: true, presence: 'light', groupScopes: groups.size,
+    followupWindowMs: followupWindow(), ...stats }));
   return { stats };
 }
 
