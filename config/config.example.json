@@ -619,6 +619,14 @@
       "profileLearningV2Enabled": false,
       "fidelityDailyEnabled": true,
       "fidelityImpressionDrift": { "minMembers": 20, "minIncrease": 5, "minRateDelta": 0.15 },
+      "microBehaviorEnabled": false,
+      "microBehaviorCooldownMinutes": 30,
+      "canonQuoteLimitsEnabled": false,
+      "canonQuoteLimits": { "weeklyMax": 3, "dedupeDays": 7 },
+      "sceneClockEnabled": false,
+      "sceneTransitionMinutes": 20,
+      "selfieEnabled": true,
+      "selfieReferenceVersion": "",
       "voiceReplies": {
         "private": { "normalChance": 0.2, "highEmotionChance": 0.4, "cooldownSec": 120, "dailyMax": 10 },
         "group": { "normalChance": 0.1, "highEmotionChance": 0.2, "cooldownSec": 240, "dailyMax": 5 }
