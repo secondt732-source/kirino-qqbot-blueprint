@@ -161,6 +161,28 @@ curl -fsS "$aurabot_api/voice-tail/status" | jq -e '.ok and (.voiceTailMs == 400
 
 完整回退时停写，执行 `node scripts/patch-aurabot-voice-tail.mjs --revert "$aurabot_host"`，从本批备份恢复模块文件和配置，再启动并核对健康总览。旧的宿主补丁可以继续保留。
 
+## P0-7 聊天语音频率与内容
+
+`ext.kirino-chat.voiceReplies` 控制角色主动语音提示，各键均可单独覆盖。冷却在提示命中后生效，`dailyMax` 统计北京时间当天的提示次数。群聊按群独立累计，主人私聊用自己的计数。将对应 `dailyMax` 设为 `0` 可暂停该类主动提示。
+
+| 范围 | `normalChance` | `highEmotionChance` | `cooldownSec` | `dailyMax` |
+| --- | --- | --- | --- | --- |
+| `private` 主人私聊 | 0.20 | 0.40 | 120 | 10 |
+| `group` 单个群聊 | 0.10 | 0.20 | 240 | 5 |
+
+所有对话语音在合成前检查朗读正文，包含明确索要和宿主自动转换的情况。只放行可识别的情绪短句，最多 15 字。数字、链接、专名和无法确认的文本均转文字。有中文字幕时优先保留字幕，字幕独立于朗读字数。称呼诱导仍按原有防护处理。
+
+上线前停写并校验快照及本批文件备份。三方合并 `modules/kirino-chat/` 的 `voice-replies.mjs`、`circadian.mjs`、`deai.mjs`、`index.mjs`、`module.json`，以及 `personas/kirino-user.md` 的语音段。保留生产现有私有音源、账号和群设置。应用本批模块后启动服务并检查状态。
+
+```bash
+sudo systemctl start dsh-aurabot
+aurabot_api=http://127.0.0.1:16190/aurabot/api
+curl -fsS "$aurabot_api/memory/overview" | jq -e '.ok and (.systems["voice-replies"].status == "ok")'
+curl -fsS "$aurabot_api/voice-replies/status" | jq -e '.ok and (.maxSpokenChars == 15) and (.private.dailyMax == 10) and (.group.dailyMax == 5)'
+```
+
+回滚时停写，从本批备份恢复模块、人设语音段和 `voiceReplies` 配置，再启动并检查健康总览。需要保留片尾留白时应使用已包含 `voice-tail` 的上一批文件备份。
+
 ## 一致性备份
 
 在维护窗口用有权操作 systemd 服务的部署账号运行。先准备一个数据目录之外、仅运维人员可访问的目标目录。脚本短暂停止写入服务，复制同一时点的数据库与模块数据，在复制完成后恢复原先运行的服务，再验证 SQLite 和生成压缩包。

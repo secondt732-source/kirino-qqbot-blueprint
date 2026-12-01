@@ -9,6 +9,7 @@ import { dirname } from "node:path";
 import { askLiteJson } from "./sf-lite.mjs";
 import { getChibaWeather } from "./weather-chiba.mjs";
 import { inTimeWindow, timeWindows } from "./time-windows.mjs";
+import { VOICE_REPLY_HINT, voiceReplySettings } from "./voice-replies.mjs";
 
 const KIRINO_MOOD_FLOOR = 44;
 
@@ -122,11 +123,6 @@ const GREET_OR_SLEEP_RE = /早安|早上好|起床|晚安|睡了|熬夜|睡不�
 const HIGH_EMO_VOICE_RE = /梅露露|妹系|galgame|gal|妹空|黑猫|绫濑|沙织|手办|谷子|出货|十连|歪了|沉船|抽卡|新番|神回|脸圆|圆脸|小fete|打雷|停电|生日|厉害|天才|笨蛋|吵死了|烦死了|好可爱|炫耀|约会/i;
 const ALREADY_VOICE_RE = /发(?:条|个|段)?语音|语音(?:说|聊|骂|夸|哄)|用语音|开口说话|听听你声音|想听你声音|骂(?:我|他|她)|夸(?:我|他|她)|哄(?:我|他|她)|撒娇|说晚安|说早安/;
 const VOICE_SKIP_RE = /https?:\/\/|天气|日报|状态|补漏|提醒|闹钟|搜图|出处|查一下|攻略|配队|贴吧|wiki|代码|报错|吵起来|去世|住院|抑郁|分手|被骗|报警|笔名|网名|外号|跟我念|倒着念|用日语念|爸爸|巴巴|霸霸|义父|干爹|主人|老公|达令/i;
-
-const PRIVATE_VOICE_COOLDOWN_MS = 2 * 60_000;
-const PRIVATE_VOICE_MAX_PER_DAY = 28;
-const GROUP_VOICE_COOLDOWN_MS = 4 * 60_000;
-const GROUP_VOICE_MAX_PER_DAY_PER_GROUP = 12;
 
 const BUILTIN_MILESTONES = {
   "01-01": { name: "元旦", note: "新年第一天！心情超好，傲娇地祝大家新年快乐，绝不承认期待压岁钱或礼物。" },
@@ -249,7 +245,7 @@ export function normalizeSlotObj(raw, fb, isWeekend = false) {
   return fb;
 }
 
-export function registerCircadian(api, lifeMem = null, { clock = Date.now } = {}) {
+export function registerCircadian(api, lifeMem = null, { clock = Date.now, random = Math.random } = {}) {
   const planFile = api.dataDir("daily-life.json");
   const milestoneFile = api.dataDir("milestones.json");
   if (!existsSync(milestoneFile)) {
@@ -418,8 +414,10 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now } = {}
   api.on("prompt", (content, info) => {
     if (!Array.isArray(content) || !info?.chat || info.chat.kind === "system") return content;
     const joined = content.filter((c) => c?.type === "text").map((c) => c.text || "").join(" ");
-    const now = getBeijingNow(clock());
-    const slotId = getSlotId(now.hour, timeWindows(api.config()));
+    const at = clock();
+    const now = getBeijingNow(at);
+    const config = api.config();
+    const slotId = getSlotId(now.hour, timeWindows(config));
     const isPrivateOwner = info.chat.kind === "private" && api.isOwner(info.chat.userId) &&
       (!info.senderId || api.isOwner(info.senderId));
     const plan = isPrivateOwner ? getLivePlan(now) : fallbackSlots(now.isWeekend, now.dateKey);
@@ -476,34 +474,34 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now } = {}
       groupVoiceCount.clear();
     }
 
-    const canSpontaneousVoice = slotId !== "deep_sleep" && !scene.filming && !followup &&
+    const canSpontaneousVoice = config.voice?.enabled !== false && slotId !== "deep_sleep" && !scene.filming && !followup &&
       Boolean(userOnly) && !ALREADY_VOICE_RE.test(userOnly) && !VOICE_SKIP_RE.test(userOnly);
 
     if (isPrivateOwner && canSpontaneousVoice) {
-      const cooled = Date.now() - lastPrivateVoiceAt >= PRIVATE_VOICE_COOLDOWN_MS;
-      if (cooled && voiceCountToday < PRIVATE_VOICE_MAX_PER_DAY) {
+      const settings = voiceReplySettings(config, "private");
+      const cooled = at - lastPrivateVoiceAt >= settings.cooldownSec * 1000;
+      if (cooled && voiceCountToday < settings.dailyMax) {
         const isHot = slotId === "late_night" || slotId === "early_morning" || GREET_OR_SLEEP_RE.test(userOnly) || HIGH_EMO_VOICE_RE.test(userOnly);
-        const prob = isHot ? 0.65 : 0.45;
-        if (Math.random() < prob) {
-          lastPrivateVoiceAt = Date.now();
+        if (random() < (isHot ? settings.highEmotionChance : settings.normalChance)) {
+          lastPrivateVoiceAt = at;
           voiceCountToday++;
           const emoHint = slotId === "late_night" ? "shy 或 nag" : "angry/nag/shy/excited/smug/default 视语气任选";
-          hints.push(`【本轮直接用语音回复（私聊）】请开口说话！回复第一行务必输出 <voice>[情绪] 1-2句地道桐乃日语口语</voice>（情绪选 ${emoHint}），第二行配情绪完全同步的傲娇中文（空格分隔，严禁写「翻译：」）。`);
-          api.log.info(`[circadian v4] 触发私聊语音 (${voiceCountToday}/${PRIVATE_VOICE_MAX_PER_DAY}, hot=${isHot}, slot=${slotId})`);
+          hints.push(`【本轮可用语音（私聊）】第一行用 <voice>[情绪] 日语口语</voice>（${emoHint}），第二行配同情绪中文。${VOICE_REPLY_HINT}`);
+          api.log.info(`[circadian v4] 触发私聊语音 (${voiceCountToday}/${settings.dailyMax}, hot=${isHot}, slot=${slotId})`);
         }
       }
     } else if (info.chat.kind === "group" && canSpontaneousVoice) {
+      const settings = voiceReplySettings(config, "group");
       const cid = String(info.chat.chatId || "");
       const used = groupVoiceCount.get(cid) || 0;
-      const cooled = Date.now() - (groupVoiceLastAt.get(cid) || 0) >= GROUP_VOICE_COOLDOWN_MS;
-      if (cid && cooled && used < GROUP_VOICE_MAX_PER_DAY_PER_GROUP) {
+      const cooled = at - (groupVoiceLastAt.get(cid) || 0) >= settings.cooldownSec * 1000;
+      if (cid && cooled && used < settings.dailyMax) {
         const isHot = HIGH_EMO_VOICE_RE.test(userOnly) || GREET_OR_SLEEP_RE.test(userOnly);
-        const prob = isHot ? 0.38 : 0.22;
-        if (Math.random() < prob) {
-          groupVoiceLastAt.set(cid, Date.now());
+        if (random() < (isHot ? settings.highEmotionChance : settings.normalChance)) {
+          groupVoiceLastAt.set(cid, at);
           groupVoiceCount.set(cid, used + 1);
-          hints.push(`【本轮直接用语音回复（群聊）】这句互动情绪很到位！只要不涉及占便宜/谐音套路，回复第一行务必输出 <voice>[情绪] 1句地道桐乃日语口语</voice>（情绪选 angry/nag/shy/excited/smug/default），第二行配情绪同步的傲娇中文（空格分隔，严禁写「翻译：」）。`);
-          api.log.info(`[circadian v4] 触发群聊语音 (${used + 1}/${GROUP_VOICE_MAX_PER_DAY_PER_GROUP}, hot=${isHot})`);
+          hints.push(`【本轮可用语音（群聊）】第一行用 <voice>[情绪] 日语口语</voice>，第二行配同情绪中文。${VOICE_REPLY_HINT}`);
+          api.log.info(`[circadian v4] 触发群聊语音 (${used + 1}/${settings.dailyMax}, hot=${isHot})`);
         }
       }
     }

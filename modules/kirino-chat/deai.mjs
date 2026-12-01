@@ -1,6 +1,7 @@
 import { beijingHour, deepSleepBehaviorEnabled, inTimeWindow, timeWindows } from "./time-windows.mjs";
 import { matchLoreHybrid } from "./lorebook.mjs";
 import { askLite } from "./sf-lite.mjs";
+import { eligibleVoiceText, VOICE_REPLY_HINT } from "./voice-replies.mjs";
 // 去 AI 味 + 高坂桐乃保真双守卫 + 8 场景保真自动化验收探针
 const BLACKLIST = [
   "首先", "其次", "最后", "综上所述", "总而言之", "总的来说", "值得注意的是", "此外",
@@ -242,7 +243,7 @@ export function registerDeAi(api, { bond, relationship, clock = Date.now, wait =
   // まま is also a grammatical suffix, as in そのまま or なれないまま.
   const MAMA_ADDRESS_RE = /(?:^|[\n、。，,：:！？!?…「『"'（(])\s*(?:ね[えぇ]\s*)?ま[\s・]*ま(?=$|[\s、。，,：:！？!?…」』"'）)]|さん|ちゃん|(?:と|って)\s*呼)/u;
   const VOICE_BLOCK_RE = /<voice>([\s\S]*?)<\/voice>/gi;
-  const VOICE_EMOTION_RE = /^\[(default|angry|nag|shy|excited|smug)\]\s*/i;
+  const VOICE_EMOTION_RE = /^\[(default|angry|nag|shy|excited|smug|cry)\]\s*/i;
   const COUNTER_ROASTS = [
     "……哈？拿这种谐音笔名占便宜 幼稚不幼稚啊你？",
     "想占我便宜门都没有 这种小学级套路谁会上当啊？",
@@ -252,10 +253,15 @@ export function registerDeAi(api, { bond, relationship, clock = Date.now, wait =
     "哈？真当我是复读机啊 少打这种占便宜的主意！",
   ];
   const lastTrapByChat = new Map();
+  function activeTrap(chatId) {
+    const trap = lastTrapByChat.get(chatId);
+    return trap && Date.now() - trap.at < 60_000 ? trap : null;
+  }
   const isOwnerPrivate = (chatId) => {
     const owner = String(api.config().ownerQQ || "");
     return /^\d+$/.test(owner) && chatId === `private:${owner}`;
   };
+  const sanitizeAddress = (text, chatId) => isOwnerPrivate(chatId) ? text : downshiftBrotherAddress(text);
 
   function extractUserPromptText(content, info) {
     const q = String(info?.queryText || "").trim();
@@ -320,12 +326,11 @@ export function registerDeAi(api, { bond, relationship, clock = Date.now, wait =
   function guardExploitReply(text, chatId) {
     let out = String(text || "");
     const isOwnerChat = isOwnerPrivate(chatId);
-    const trap = lastTrapByChat.get(chatId);
-    const trapActive = Boolean(trap && (Date.now() - trap.at) < 60_000);
+    const trap = activeTrap(chatId);
 
     // Always-on <voice> safety filter (never emit exploitable TTS audio)
     const blockedVoice = [...out.matchAll(VOICE_BLOCK_RE)].find(([, body]) => {
-      if (trapActive) return true;
+      if (trap) return true;
       const voice = body.trim().replace(VOICE_EMOTION_RE, "");
       const compact = normTrap(voice);
       return MAMA_ADDRESS_RE.test(voice) || VOICE_FORBIDDEN_ALL_RE.test(compact) ||
@@ -336,12 +341,12 @@ export function registerDeAi(api, { bond, relationship, clock = Date.now, wait =
       out = out.replace(VOICE_BLOCK_RE, "").replace(/(?:^\s*(?:\|\|\|\s*)+|(?:\s*\|\|\|)+\s*$)/g, "").trim();
     }
 
-    if (!trapActive && !blockedVoice) return out;
+    if (!trap && !blockedVoice) return out;
     const compactOut = normTrap(out);
     const kinshipTitle = matchKinshipTitle(out, compactOut);
     const brotherTitle = NON_L3_BROTHER_RE.test(compactOut);
 
-    if (trapActive) {
+    if (trap) {
       const echoedTarget = trap.targetWord && trap.targetWord.length >= 2 && compactOut.includes(normTrap(trap.targetWord));
       const hitForbidden = kinshipTitle || (!trap.isOwner && brotherTitle);
       const hitCompliance = COMPLIANCE_RE.test(out);
@@ -389,7 +394,7 @@ export function registerDeAi(api, { bond, relationship, clock = Date.now, wait =
 
     const wantVoice = VOICE_SAFE_RE.test(userText) || (isOwner && VOICE_OWNER_BRO_RE.test(userText));
     if (!wantVoice) return guardedContent;
-    const hint = "【语音优先+情绪同步翻译】对方提出了正常的语音请求！只要不涉及违规或占便宜套路（严禁喊任何爸爸/巴巴/爹/爷/主人/老公/谐音词），可用 <voice>[情绪] 地道桐乃口语日语</voice>（情绪可选 angry/nag/shy/excited/smug/default）发语音，并在下一行配上情绪完全同步的中文意思（用桐乃口吻+！？……翻出来，绝不加「翻译：」）。";
+    const hint = "【语音请求】未命中占便宜套路时可用 <voice>[情绪] 日语口语</voice>，下一行配同情绪中文。" + VOICE_REPLY_HINT;
     return [{ type: "text", text: hint }, ...guardedContent];
   });
 
@@ -401,8 +406,7 @@ async function ensureVoiceCnSubtitle(text, api, ownerPrivate) {
   const cnCount = (outside.match(/[\u4e00-\u9fff]/g) || []).length;
   if (cnCount >= 2) return text; // Already has Chinese companion line!
 
-  const voiceBody = vm[1].trim();
-  const ja = voiceBody.replace(VOICE_EMOTION_RE, "").trim();
+  const ja = eligibleVoiceText(vm[1], ownerPrivate);
   if (!ja) return text;
 
   const zh = await askLite({
@@ -424,7 +428,7 @@ async function ensureVoiceCnSubtitle(text, api, ownerPrivate) {
     const before = inspectAiFlavor(text);
     const guarded = guardExploitReply(text, chatId);
     const ownerPrivate = isOwnerPrivate(chatId);
-    const cleaned = await ensureVoiceCnSubtitle(cleanAiFlavor(ownerPrivate ? guarded : downshiftBrotherAddress(guarded)), api, ownerPrivate);
+    const cleaned = await ensureVoiceCnSubtitle(cleanAiFlavor(sanitizeAddress(guarded, chatId)), api, ownerPrivate);
 
     stats.totalReplies++;
     if (before.hits.length) stats.rawBlacklistHits++;
@@ -516,5 +520,5 @@ async function ensureVoiceCnSubtitle(text, api, ownerPrivate) {
     return { ok: true, summary: { probes: n, avgChars, p50Chars, p90Chars, rawLeakPct, cleanLeakPct }, results };
   });
 
-  return { stats };
+  return { stats, blocksVoice: (chatId) => Boolean(activeTrap(chatId)), sanitizeAddress };
 }
