@@ -445,4 +445,23 @@ test("the read-only overview denies proxy requests and exposes whitelisted summa
   assert.deepEqual(result.fidelity.groupPacing, result.groupPacing);
   assert.deepEqual(result.fidelity.vectorFallback, { rounds: 1, eligibleRounds: 4, rate: 0.25 });
   assert.doesNotMatch(JSON.stringify(result), /私有|group:101|recentFlags|chronicles/);
+  const health = f.routes.get("/memory/runtime");
+  const fidelity = f.routes.get("/memory/fidelity");
+  assert.equal(health(local).ok, true);
+  assert.equal(health(local).fidelity, undefined);
+  assert.equal(health({ ...local, method: "POST" }).code, 405);
+  assert.equal(fidelity({ ...local, headers: { "x-forwarded-for": "127.0.0.1" } }).code, 403);
+  assert.equal(fidelity(local).status, "ready");
+  assert.equal(fidelity(local).systems, undefined);
+  assert.equal(fidelity(local).manualReview.status, "insufficient");
+  const mode = { reviewed: 1, inCharacter: 1, damaged: 0, flagged: 1, falsePositives: 1, missed: 0 };
+  writeFileSync(f.api.dataDir("fidelity-manual.json"), JSON.stringify({
+    day: "2026-12-01", reviewed: 2, modes: { daily: { ...mode, ignored: "私有样本" }, serious: mode }, note: "私有原句",
+  }));
+  assert.equal(fidelity(local).manualReview.status, "ready");
+  assert.equal(fidelity(local).manualReview.modes.daily.falsePositives, 1);
+  assert.doesNotMatch(JSON.stringify(fidelity(local)), /私有/);
+  statuses["/fidelity/status"].report = null;
+  assert.equal(fidelity(local).status, "insufficient");
+  assert.equal(health(local).ok, true);
 });

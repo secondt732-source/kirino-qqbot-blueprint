@@ -74,6 +74,26 @@ function readOverview(api, scopes) {
   };
 }
 
+function readManualReview(file) {
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8"));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(parsed?.day || "") || !Number.isSafeInteger(parsed.reviewed) ||
+        parsed.reviewed < 1 || parsed.reviewed > 20) return { status: "insufficient" };
+    const modes = {};
+    for (const mode of ["daily", "serious"]) {
+      const row = parsed.modes?.[mode] || {};
+      const fields = ["reviewed", "inCharacter", "damaged", "flagged", "falsePositives", "missed"];
+      if (fields.some((field) => !Number.isSafeInteger(row[field]) || row[field] < 0 || row[field] > parsed.reviewed) ||
+          fields.slice(1).some((field) => row[field] > row.reviewed)) return { status: "invalid" };
+      modes[mode] = Object.fromEntries(fields.map((field) => [field, row[field]]));
+    }
+    if (modes.daily.reviewed + modes.serious.reviewed !== parsed.reviewed) return { status: "invalid" };
+    return { status: "ready", day: parsed.day, reviewed: parsed.reviewed, modes };
+  } catch (error) {
+    return { status: error.code === "ENOENT" ? "insufficient" : "invalid" };
+  }
+}
+
 export default {
   id: "memory",
   name: "记忆（四层作用域）",
@@ -102,10 +122,20 @@ export default {
     api.onDispose(() => storage.close());
     const scopes = () => api.use("kirino-chat")?.memoryScopes?.() || { ok: false, message: "记忆打包器尚未就绪" };
     api.route("/memory/scopes", managerOnly(api, scopes));
-    api.route("/memory/overview", managerOnly(api, () => {
+    const overview = () => {
       let data;
       try { data = scopes(); } catch { data = { ok: false }; }
       return readOverview(api, data);
+    };
+    api.route("/memory/overview", managerOnly(api, overview));
+    api.route("/memory/runtime", managerOnly(api, () => {
+      const { fidelity, groupPacing, ...health } = overview();
+      return health;
+    }));
+    api.route("/memory/fidelity", managerOnly(api, () => {
+      const { fidelity, groupPacing, impression, recall } = overview();
+      const manualReview = readManualReview(api.dataDir("fidelity-manual.json"));
+      return { ok: true, status: fidelity ? "ready" : "insufficient", fidelity, groupPacing, impression, recall, manualReview };
     }));
 
     function editScopedState(edit) {
