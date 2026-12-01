@@ -3,6 +3,7 @@ import { matchLoreHybrid } from "./lorebook.mjs";
 import { askLite } from "./sf-lite.mjs";
 import { eligibleVoiceText, VOICE_REPLY_HINT } from "./voice-replies.mjs";
 import { classifyOutboundMode, dailyBubbleDelay, familiarOutbound, outboundModesEnabled } from "./outbound-mode.mjs";
+import { groupPacingEnabled } from "./group-pacing.mjs";
 // 去 AI 味 + 高坂桐乃保真双守卫 + 8 场景保真自动化验收探针
 const BLACKLIST = [
   "首先", "其次", "最后", "综上所述", "总而言之", "总的来说", "值得注意的是", "此外",
@@ -464,15 +465,16 @@ async function ensureVoiceCnSubtitle(text, api, ownerPrivate, spacePunctuation) 
     const time = clock();
     const prev = lastChatAt.get(chatId) || 0;
     const uid = turn?.scope ? (turn.scope === "private:owner" ? cfg.ownerQQ : turn.scope.split(":").at(-1)) : "";
-    const impression = uid ? bond?.impressionView?.(chatId, uid, time)?.score : undefined;
+    const publicPacing = chatId.startsWith("group:") && groupPacingEnabled(cfg);
+    const impression = uid && !publicPacing ? bond?.impressionView?.(chatId, uid, time)?.score : undefined;
     const chars = cleaned.replace(SPECIAL_TAG_RE, "").replace(/\s/g, "").length;
     const inbound = info?.groupTurn;
     const hasInbound = Number.isFinite(inbound?.receivedAt);
-    const delayMs = replyDelayMs({ chatId, chars, impression, angry: turn?.tail || turn?.level === "strong",
+    const delayMs = replyDelayMs({ chatId, chars, impression, angry: !publicPacing && (turn?.tail || turn?.level === "strong"),
       idleMs: prev ? time - prev : 0, time: hasInbound ? inbound.receivedAt : time, windows: timeWindows(cfg),
       deepSleepEnabled: hasInbound && deepSleepBehaviorEnabled(cfg),
       exempt: ownerPrivate || inbound?.triggers?.some(({ mentioned }) => mentioned === true),
-    });
+    }, random);
     if (delayMs > 0) await wait(delayMs);
 
     return cleaned;

@@ -10,7 +10,7 @@ const files = [
   "life-memory", "bond", "herd-echo", "group-lore", "typo-humanizer", "link-reader",
   "reconnect-catchup", "health-cmd", "hippocampus", "essence-like", "typing-presence", "weather-chiba",
   "img-bridge", "cold-war", "social-radar", "emoji-react", "expression-learner", "memory-graph",
-  "profile-learner", "memory-pack", "gif-grid", "kirino-expressions", "voice-stt", "bili-parser", "private-reasoning",
+  "profile-learner", "memory-pack", "gif-grid", "kirino-expressions", "voice-stt", "bili-parser", "private-reasoning", "group-pacing",
   "active-poke", "gal-bgm", "media-guard", "forward-reader", "selfie", "impression", "fidelity-review", "quiet-ctl", "time-windows", "voice-tail", "voice-replies", "interaction-events", "experience-settings",
 ];
 const imports = await Promise.allSettled(files.map((file) => import("./" + file + ".mjs")));
@@ -119,6 +119,7 @@ export default {
     add("rhythm", "behavior", "registerRhythm");
     add("presence", "behavior", "registerPresence");
     add("private-reasoning", "private-reasoning", "registerPrivateReasoning");
+    const groupPacing = add("group-pacing", "group-pacing", "registerGroupPacing");
     let coldWar;
     let bond;
     const interactions = api.config().ext?.["kirino-chat"]?.interactionRoutingEnabled === false ? undefined :
@@ -195,6 +196,7 @@ export default {
 
     return {
       quiet,
+      groupPacing,
       timeWindows: windows,
       memoryScopes() {
         const graphHealth = graph?.health();

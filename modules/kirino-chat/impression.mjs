@@ -1,5 +1,6 @@
 import { EFFORT_PRAISE_RE, LANDMINE_RE, REAL_HELP_RE } from "./emotion.mjs";
 import { impressionDeltaSettings } from "./experience-settings.mjs";
+import { groupPacingEnabled } from "./group-pacing.mjs";
 import { DAY, groupScope, memberScope, normalizedText, promptSpeaker } from "./memory-scope.mjs";
 import { beijingHour, inTimeWindow, timeWindows } from "./time-windows.mjs";
 
@@ -191,7 +192,7 @@ export function registerImpression(api, { bond, relationship, replyMode, interac
     const uid = promptSpeaker(info);
     const chatId = String(info.chat.chatId);
     const scope = memberScope(chatId, uid, api.config().ownerQQ);
-    if (!scope || api.isOwner(uid)) return content;
+    if (!scope || (api.isOwner(uid) && !groupPacingEnabled(api.config()))) return content;
     const time = now();
     const state = bond.impressionView(chatId, uid, time);
     const intent = MESSAGES[NAMES[state.band]];
@@ -213,7 +214,7 @@ export function registerImpression(api, { bond, relationship, replyMode, interac
     const turn = relationship?.replyContext(info);
     if (!turn?.scope || !info?.chatId?.startsWith("group:")) return text;
     const uid = turn.scope.split(":").at(-1);
-    if (api.isOwner(uid)) return text;
+    if (api.isOwner(uid) && !groupPacingEnabled(api.config())) return text;
     const band = bond.impressionView(info.chatId, uid, now()).band;
     if (band > 1) return text;
     if (band === 1 && permission.get(turn) && /^[^\r\n]{1,20}$/u.test(text) && !/[|<>]/.test(text)) {

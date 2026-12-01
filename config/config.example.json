@@ -612,6 +612,7 @@
       "dailyBubbleDelayMs": [800, 2000],
       "groupRhythmEnabled": true,
       "groupQuoteWindowSec": 30,
+      "groupPacingEnabled": true,
       "privateReasoningEnabled": true,
       "privateReasoningFollowupMinutes": 10,
       "privateReasoningFollowupTurns": 3,

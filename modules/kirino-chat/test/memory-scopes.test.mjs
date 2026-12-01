@@ -422,6 +422,7 @@ test("the read-only overview denies proxy requests and exposes whitelisted summa
       memoryScopes: () => ({ ...pack.status(), legacy: graph.health().legacy }),
       registrationStatus: () => ({ bond: { status: "ok" } }),
       readStatus: (path) => statuses[path],
+      groupPacing: () => ({ ownerSamples: 30, memberSamples: 40, compared: true }),
     };
     if (id === "group-daily") return { autoStatus: () => ({ ok: true, state: { results: [{ gid: "101", action: "archived_only" }] } }) };
     return use(id);
@@ -438,5 +439,6 @@ test("the read-only overview denies proxy requests and exposes whitelisted summa
   assert.equal(result.facts.member, 1);
   assert.equal(result.legacy.archived, 0);
   assert.equal(result.groupDaily.archivedGroups, 1);
+  assert.deepEqual(result.groupPacing, { ownerSamples: 30, memberSamples: 40, compared: true });
   assert.doesNotMatch(JSON.stringify(result), /私有|group:101|recentFlags|chronicles/);
 });

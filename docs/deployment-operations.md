@@ -417,6 +417,25 @@ sudo systemctl start dsh-aurabot
 
 将开关设为 `false` 并重载配置可关闭路由。完整回退时停写，执行 `node scripts/patch-aurabot-private-reasoning.mjs --revert "$aurabot_host"`，恢复本批模块与配置，再启动复核。
 
+## P1-11 主人群内节奏对齐
+
+启用 `ext.kirino-chat.groupPacingEnabled` 后，宿主群聊提示统一引用本群公开关系档位。低印象分的短答策略对群成员统一适用。群聊首条打字等待使用同一套字数、时段和群活跃规则，语音及表情继续走每群共同的配置和冷却。私聊身份、工具权限和明确 @ 的深睡豁免沿用现有规则。
+
+停写并校验快照，备份 Aurabot 的 `src/chat/hub.js`、`kirino-chat` 与 `memory` 模块、生产人设和配置。合并本批改动并保留生产的人设占位值，再将 `groupPacingEnabled` 设为 `true`。在前序宿主补丁之后执行：
+
+```bash
+node scripts/patch-aurabot-group-pacing.mjs "$aurabot_host"
+node --check "$aurabot_host/src/chat/hub.js"
+sudo systemctl start dsh-aurabot
+curl -fsS "$aurabot_api/memory/overview" | jq '{system: .systems["group-pacing"], groupPacing}'
+```
+
+总览中的 `groupPacing` 只统计归属明确、经 QQ 确认送达的单人群聊回复。首响从合并轮次的第一条触发消息起算，到第一条正式回复收到网关确认为止。字数按实际发送的文字段计数，去掉空白。表情按实际发送的表情包、QQ 表情和识别到的 Emoji、颜文字及网聊符号计一次，语音按实际送达的语音段计一次。未确认、试运行、主动搭话和归属不明的轮次排除。持久化只保存最近七个北京时间自然日的聚合计数。
+
+每组满 30 轮后才对比。四项差异分别以普通群友均值或发生率为基准，目标均为 ≤20%。两组均为零视为相同，只有主人侧发生时标为超出目标，百分比留空。离线回归可验证规则和统计口径。生产端到端差异需待上线后收集样本，回复主题和群活跃度会影响观测结果。
+
+省略开关或设为 `false` 时关闭群聊节奏对齐逻辑和采样。完整回退时先停写，再执行 `node scripts/patch-aurabot-group-pacing.mjs --revert "$aurabot_host"`，恢复本批模块、人设与配置，随后启动复核。
+
 ## 一致性备份
 
 在维护窗口用有权操作 systemd 服务的部署账号运行。先准备一个数据目录之外、仅运维人员可访问的目标目录。脚本短暂停止写入服务，复制同一时点的数据库与模块数据，在复制完成后恢复原先运行的服务，再验证 SQLite 和生成压缩包。
