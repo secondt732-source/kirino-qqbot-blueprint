@@ -132,7 +132,7 @@ export default {
       if (!store || !rel || !bond) throw new Error("需要群档案、关系和好感模块");
       const module = modules.get("memory-ctl");
       if (module.status === "rejected") throw module.reason;
-      return module.value.registerMemoryControls(child, { store, relationship: rel, bond, pack });
+      return module.value.registerMemoryControls(child, { store, relationship: rel, bond, pack, slang });
     });
     const graph = add("memory-graph", "memory-graph", "registerMemoryGraph");
     add("group-eq", "group-eq", "registerGroupEq");

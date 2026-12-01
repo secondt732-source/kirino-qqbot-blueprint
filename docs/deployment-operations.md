@@ -183,6 +183,35 @@ curl -fsS "$aurabot_api/voice-replies/status" | jq -e '.ok and (.maxSpokenChars 
 
 回滚时停写，从本批备份恢复模块、人设语音段和 `voiceReplies` 配置，再启动并检查健康总览。需要保留片尾留白时应使用已包含 `voice-tail` 的上一批文件备份。
 
+## P0-8 群黑话学习、保留与审批
+
+学习程序按群读取成员发言。`slang-blocklist.json` 同时过滤来源、候选词及释义。机器人发言与已遗忘的流水会跳过。候选词须在同群的合格发言中出现。配置位于 `ext.kirino-chat`。
+
+| 配置 | 默认值 | 行为 |
+| --- | --- | --- |
+| `slangTTL.decayDays` | 30 | 最后使用时间达到阈值后，召回排在仍活跃的词之后。 |
+| `slangTTL.expireDays` | 60 | 达到阈值后停止召回，每 12 小时整理时从 `group-slang.json` 移除。待审词使用同一时限。 |
+| `slangRequireOwnerApproval` | `false` | 开启后，新词须通过主人审批。目前在待审里的词继续等待审批。 |
+
+旧词条的 `lastUsedAt` 在首次加载时写为迁移时间。以后从同群真人聊天记录更新最后使用时间。整理先核对近三份日流水中的用词，再清理到期词条。
+
+| 群内命令 | 权限和行为 |
+| --- | --- |
+| `/记忆 别学这个` | 引用本人在本群发的文字消息。同群学习会跳过这条来源及其中已匹配的词，拒学状态保存摘要。 |
+| `/记忆 黑话待审` | 主人查看当前群待审词，结果私发。 |
+| `/记忆 通过黑话 <词>`、`/记忆 拒绝黑话 <词>` | 主人审批当前群待审词。拒绝会阻止该词进入下一批学习。 |
+
+上线前停写并校验快照，确认其中含 `modules-data/kirino-chat/group-slang.json`。将 `expression-learner.mjs`、`slang-blocklist.json`、`memory-ctl.mjs`、`index.mjs` 和 `module.json` 与部署文件三方合并。通过健康总览及语词状态接口核对注册与默认阈值。
+
+```bash
+sudo systemctl start dsh-aurabot
+aurabot_api=http://127.0.0.1:16190/aurabot/api
+curl -fsS "$aurabot_api/memory/overview" | jq -e '.ok and (.systems["expression-learner"].status == "ok")'
+curl -fsS "$aurabot_api/expr/status" | jq -e '.ok and (.decayDays == 30) and (.expireDays == 60)'
+```
+
+完整回退时停写并另存当前黑话状态，再从本批快照恢复 `group-slang.json`、模块与本批配置。保留当前副本供核对升级后收到的拒学和审批记录，再启动服务并复查总览。
+
 ## 一致性备份
 
 在维护窗口用有权操作 systemd 服务的部署账号运行。先准备一个数据目录之外、仅运维人员可访问的目标目录。脚本短暂停止写入服务，复制同一时点的数据库与模块数据，在复制完成后恢复原先运行的服务，再验证 SQLite 和生成压缩包。

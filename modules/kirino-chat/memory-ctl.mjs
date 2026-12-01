@@ -90,7 +90,7 @@ async function quotedOwnMessage(api, msg, uid, group) {
   return text.length <= 1000 ? text.trim() : "";
 }
 
-export function registerMemoryControls(api, { store, relationship, bond, pack, now = Date.now }) {
+export function registerMemoryControls(api, { store, relationship, bond, pack, slang, now = Date.now }) {
   const directory = logDir(api);
   api.later(5000, () => cleanupOldChatlogs(api.log, directory));
   api.every(DAY, () => cleanupOldChatlogs(api.log, directory), "chatlog-60d-cleanup");
@@ -108,6 +108,40 @@ export function registerMemoryControls(api, { store, relationship, bond, pack, n
     return true;
   }
 
+  async function slangCommand(msg, arg, group, uid, cfg) {
+    const decision = arg.match(/^(通过黑话|拒绝黑话)(?:\s+(.+))?$/u);
+    if (arg !== "别学这个" && arg !== "黑话待审" && !decision) return false;
+    if (!group) await api.reply(msg, "请在对应的群里操作黑话");
+    else if (!slang) await api.reply(msg, "黑话模块还没准备好");
+    else if (arg === "别学这个") {
+      if (cfg.dryRun) await api.reply(msg, "试运行期间暂停修改黑话");
+      else {
+        const quoted = await quotedOwnMessage(api, msg, uid, group);
+        if (!normalizedText(quoted)) await api.reply(msg, "只能引用你在本群发过的文字消息");
+        else {
+          slang.optOut(group, quoted);
+          await api.reply(msg, "本群已标记这条消息和其中匹配的黑话，后续跳过学习");
+        }
+      }
+    } else if (uid !== qqId(cfg.ownerQQ)) await api.reply(msg, "黑话待审由主人处理");
+    else if (arg === "黑话待审") {
+      const items = slang.pendingFor(group).slice(0, 12);
+      if (!items.length) await api.reply(msg, "本群现在没有待审黑话");
+      else {
+        const lines = items.map((item) => `${item.term}＝${item.meaning}`);
+        await api.sendText("private:" + uid, ["本群待审黑话", ...lines].join("\n"));
+        await api.reply(msg, "待审黑话已私发给你");
+      }
+    } else if (cfg.dryRun) await api.reply(msg, "试运行期间暂停修改黑话");
+    else if (!decision[2]?.trim()) await api.reply(msg, "请在命令后填待审词，例如 /记忆 通过黑话 <词>");
+    else {
+      const approved = decision[1] === "通过黑话";
+      const found = slang.review(group, decision[2].trim(), approved);
+      await api.reply(msg, found ? (approved ? "本群已通过这条黑话" : "本群已拒绝并阻止重新学习") : "本群没有这条待审黑话");
+    }
+    return true;
+  }
+
   api.on("message", async (msg) => {
     const command = String(msg?.text || msg?.wakeText || "").trim().replace(/^@\S+\s+/, "").match(/^[/／]记忆(?:\s+(.*))?$/);
     if (!command) return false;
@@ -116,20 +150,21 @@ export function registerMemoryControls(api, { store, relationship, bond, pack, n
     const group = groupScope(msg.chatId);
     const scope = memberScope(msg.chatId, uid, cfg.ownerQQ);
     if (!scope || (group && !(cfg.allow?.groups || []).map(String).includes(group.slice(6)))) return true;
-    const memory = api.use("memory");
-    if (!memory?.editScopedState) {
-      await api.reply(msg, "记忆模块还没准备好");
-      return true;
-    }
     const arg = String(command[1] || "查看").trim();
-    const rows = () => memory.scopedState().items.filter((row) => {
-      const meta = memoryMetadata(row, cfg.ownerQQ);
-      if (scope === "private:owner") return true;
-      if (group) return meta.scope === scope;
-      return meta.scope === scope || meta.scope === "user:" + uid;
-    });
 
     try {
+      if (await slangCommand(msg, arg, group, uid, cfg)) return true;
+      const memory = api.use("memory");
+      if (!memory?.editScopedState) {
+        await api.reply(msg, "记忆模块还没准备好");
+        return true;
+      }
+      const rows = () => memory.scopedState().items.filter((row) => {
+        const meta = memoryMetadata(row, cfg.ownerQQ);
+        if (scope === "private:owner") return true;
+        if (group) return meta.scope === scope;
+        return meta.scope === scope || meta.scope === "user:" + uid;
+      });
       if (arg === "忘掉本群" || (group && /^(清空|clear)$/i.test(arg))) {
         if (!group) {
           await api.reply(msg, "到想清理的群里发 /记忆 忘掉本群");
@@ -224,7 +259,7 @@ export function registerMemoryControls(api, { store, relationship, bond, pack, n
         await api.reply(msg, "已删除 " + targets.size + " 条记忆");
         return true;
       }
-      await api.reply(msg, "用法：/记忆 查看 | 删除 <编号或关键词> | 清空 | 本群 | 忘掉本群 | 别记这个");
+      await api.reply(msg, "用法：/记忆 查看 | 删除 <编号或关键词> | 清空 | 本群 | 忘掉本群 | 别记这个 | 别学这个");
       return true;
     } catch (error) {
       api.log.warn("[memory-ctl] 记忆操作未完成", error?.code || "error");
