@@ -18,6 +18,50 @@ Python 解释器可在 `ext.kirino-chat.pythonBin` 和 `ext.group-daily.pythonBi
 
 新装示例的群聊推理强度为 `off`，用于缩短日常群聊响应时间并节约开销。私聊为 `high`。模型供应方按支持的档位处理，已有部署可在面板或私有配置中按群覆盖。
 
+### P0-1 让 Aurabot 1.2.1 接受群聊 `off`
+
+Aurabot 1.2.1 会在 `normalizeChatModels()` 中将 `off` 归一化为空值，群聊随后继承全局档。补丁只扩充按聊天选择模型的档位列表。已核对 DSH DeepSeek 适配器声明 `off`，该档在请求里对应 `thinking.type=disabled`。其他供应方仍按宿主能力检测处理。
+
+预计生产配置差异如下，`chatModels.privateDefault.reasoningEffort` 验收值为 `high`。
+
+```diff
+ chatModels.groupDefault
+-  "reasoningEffort": "high"
++  "reasoningEffort": "off"
+```
+
+在生产主机的蓝图检出目录操作。先准备并核验当前数据备份，再备份宿主目标文件。应用和撤回命令可以重复执行。只有操作人员在维护窗口执行以下命令时才会切换生产。
+
+```bash
+umask 077
+aurabot_host=~/vendor/dsh-aurabot-qq
+backup_dir=$(mktemp -d ~/.dsh/backups/kirino-chat-effort.XXXXXXXX)
+cp -p "$aurabot_host/src/chat/chat-model.js" "$backup_dir/chat-model.js"
+cp ~/.dsh/plugins-data/aurabot/config.json "$backup_dir/config.json"
+(cd "$backup_dir" && sha256sum chat-model.js config.json > SHA256SUMS && sha256sum -c SHA256SUMS)
+node scripts/patch-aurabot-chat-effort.mjs "$aurabot_host"
+node --check "$aurabot_host/src/chat/chat-model.js"
+sudo systemctl restart dsh-aurabot
+
+aurabot_api=http://127.0.0.1:16190/aurabot/api
+curl -fsS "$aurabot_api/state" | jq -e '.ok and (.config.chatModels.privateDefault.reasoningEffort == "high")'
+curl -fsS "$aurabot_api/save" -H 'Content-Type: application/json' \
+  --data '{"chatModels":{"groupDefault":{"reasoningEffort":"off"}}}' | jq -e '.ok'
+curl -fsS "$aurabot_api/state" | jq -e '.ok and (.config.chatModels.groupDefault.reasoningEffort == "off") and (.config.chatModels.privateDefault.reasoningEffort == "high")'
+```
+
+回滚时先通过回环接口恢复群默认 `high`，再撤回宿主补丁并重启。最后用 `/state` 核对群聊和私聊都为 `high`。
+
+```bash
+aurabot_host=~/vendor/dsh-aurabot-qq
+aurabot_api=http://127.0.0.1:16190/aurabot/api
+curl -fsS "$aurabot_api/save" -H 'Content-Type: application/json' \
+  --data '{"chatModels":{"groupDefault":{"reasoningEffort":"high"}}}' | jq -e '.ok'
+node scripts/patch-aurabot-chat-effort.mjs --revert "$aurabot_host"
+sudo systemctl restart dsh-aurabot
+curl -fsS "$aurabot_api/state" | jq -e '.ok and (.config.chatModels.groupDefault.reasoningEffort == "high") and (.config.chatModels.privateDefault.reasoningEffort == "high")'
+```
+
 ## 私聊单次输入状态
 
 `kirino-chat` 5.2 起，插件只发已读回执。Aurabot 1.2.1 的首个输入状态由宿主发送。部署时停写并同时备份宿主的 `src/chat/hub.js`，然后运行 `node scripts/patch-aurabot-typing.mjs <Aurabot插件目录>`。脚本只接受匹配的 1.2.1 代码，保留宿主按字数计算的气泡间隔。回退时恢复同一批备份里的宿主文件和模块，再重启。更新 Aurabot 后重新验证宿主是否单次发送。
