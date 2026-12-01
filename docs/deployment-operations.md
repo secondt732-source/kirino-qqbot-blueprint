@@ -66,7 +66,7 @@ curl -fsS "$aurabot_api/state" | jq -e '.ok and (.config.chatModels.groupDefault
 
 `kirino-chat` 5.2 起，插件只发已读回执。Aurabot 1.2.1 的首个输入状态由宿主发送。部署时停写并同时备份宿主的 `src/chat/hub.js`，然后运行 `node scripts/patch-aurabot-typing.mjs <Aurabot插件目录>`。脚本只接受匹配的 1.2.1 代码，保留宿主按字数计算的气泡间隔。回退时恢复同一批备份里的宿主文件和模块，再重启。更新 Aurabot 后重新验证宿主是否单次发送。
 
-每周真人感报告由 `fidelity-review.mjs` 自动生成，可从回环健康总览读取。报告仅存聚合计数。秒回指两秒内，长文指 40 字以上，上课统计用工作日 08:00–12:00，凌晨使用北京时间的 `timeWindows.deepSleep`。群里有多个可能提问者的回复对排除在统计外。拒绝、反问和情绪尾巴用词面特征估计。它反映的是观察样本，适合趋势复核。
+真人感报告从回环健康总览读取。早期版本提供周报，P1-13 起默认按北京时间每日刷新。[日报口径与配置](#p1-13-真人感日报与指标)。
 
 ## P0-4 群安静、个人偏好和暂停主动搭话
 
@@ -452,6 +452,30 @@ node scripts/migrate-profile-facts.mjs --write "$profiles_file"
 `profiles_file` 指向现有 `modules-data/kirino-chat/profiles.json`。新安装尚未产生该文件时跳过迁移。补丁与迁移均可重复执行。保存配置中的 `ext.kirino-chat.profileLearningV2Enabled: true`，启动服务后在回环 `/memory/scopes` 验证 `profiles.nativePrivacyReady`。就绪后，夜间任务自动处理白名单群，建档期间保持静默。用已授权测试群核对入档和本人退出结果。
 
 完整回退时先停写，再运行 `node scripts/patch-aurabot-profile-memory.mjs --revert "$aurabot_host"`，恢复本批模块和配置。保留现有退出记录。旧宿主无法执行新的退出闸门，若已有成员退出，回退期间应暂停自动记忆整理，直至恢复新版过滤。
+
+## P1-13 真人感日报与指标
+
+启用 `ext.kirino-chat.fidelityDailyEnabled` 后，真人感报告按北京时间每天生成一次，默认开启。群活跃度和复读等聊天统计回看最近七天。出站清洗计数按北京时间分日保存，接口汇总最近七个自然日。印象分每分钟对比昨日最后一次快照，今昨两天各至少 20 份本群成员档案、厌烦与回避合计增加至少 5 份且占比上升至少 15 个百分点时，写一条运维告警。同一北京时间日期最多告警一次。`fidelityImpressionDrift` 可调整这三个阈值。
+
+| 总览字段 | 口径 |
+| --- | --- |
+| `fidelity.instantLongByMode` | 日常与严肃分开，攻略排除。工作日 08:00–12:00 及配置的深睡窗内，两秒内收到首条 QQ 确认且实际发送的文字超过 40 字。群聊主体不明确时排除。新流水记录实际模式和时间，历史流水按文本分类和原流水时间估算。 |
+| `fidelity.groupActivity` | 每群挑选互不重叠的样本，比较 QQ 确认发言前后各 5 分钟的群友发言数。未收齐前后窗口的样本留待下一次报告。 |
+| `fidelity.repetition` | 实际完整送达的群聊回复按群计数。重复率为首次之后的出现次数除以总出现次数。同一回复里重复出现的同一句或同一梗只计一次。梗匹配使用本群可用的黑话词库。 |
+| `fidelity.outboundCleaning` | 去 AI 味文本清洗的触发轮次占比，以及清洗后疑似丢失数字、否定、链接、代码或大幅缩短的占比。后者分母为发生清洗的轮次，用规则估计。身份和安全守卫的处理及语音字幕改写不计入这组口径。 |
+| `fidelity.groupPacing` 和 `fidelity.vectorFallback` | 沿用群内主人和群友节奏差及记忆召回指标。向量降级率使用原有失败和超时的词面降级次数及可用检索轮次，阈值仍为 0.60。 |
+
+日报和指标文件只有汇总数据。宿主补丁在现有流水中追加 QQ 确认时间、发送字数和回复模式等元数据。告警记录在服务日志。
+
+上线前停写并校验快照，备份两个模块、配置和宿主 `src/chat/hub.js`。合并本批文件后应用补丁，再启动服务。在回环健康总览读取 `fidelity`，用测试群验证送达和模拟回复的采样区别。
+
+```bash
+node scripts/patch-aurabot-fidelity-audit.mjs "$aurabot_host"
+node --check "$aurabot_host/src/chat/hub.js"
+curl -fsS "$aurabot_api/memory/overview" | jq '.fidelity'
+```
+
+将 `fidelityDailyEnabled` 设为 `false` 可切回周报。完整回退时停写，再运行 `node scripts/patch-aurabot-fidelity-audit.mjs --revert "$aurabot_host"`，恢复本批模块与配置后重启。
 
 ## 一致性备份
 

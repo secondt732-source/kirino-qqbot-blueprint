@@ -36,6 +36,9 @@ function readOverview(api, scopes) {
   try { daily = api.use("group-daily")?.autoStatus?.(); }
   catch { daily = { ok: false }; }
   const profiles = scopes.profiles || {};
+  const recall = scopes.metrics || null;
+  const groupPacing = chat?.groupPacing?.() || null;
+  const fidelity = status("/fidelity/status").report || null;
   const python = (result) => result ? { ok: result.ok, ...(result.error ? { error: result.error } : {}) } : null;
   const dailyResults = Array.isArray(daily?.state?.results) ? daily.state.results : [];
   return {
@@ -50,10 +53,13 @@ function readOverview(api, scopes) {
       successfulGroups: profiles.successfulGroups ?? null, failedGroups: profiles.failedGroups ?? null,
       piiBlocked: profiles.piiBlocked ?? null, pendingPriority: profiles.pendingPriority ?? null,
     },
-    recall: scopes.metrics || null,
+    recall,
     impression: status("/impression/status").distribution || null,
-    fidelity: status("/fidelity/status").report || null,
-    groupPacing: chat?.groupPacing?.() || null,
+    fidelity: fidelity?.cadence === "daily" ? { ...fidelity, groupPacing, vectorFallback: recall ? {
+      rounds: recall.lexicalFallbackRounds ?? null, eligibleRounds: recall.vectorEligibleRounds ?? null,
+      rate: recall.vectorEligibleRounds ? recall.lexicalFallbackRate : null,
+    } : null } : fidelity,
+    groupPacing,
     bond: { ok: bond.ok === true, trackedUsers: bond.trackedUsers ?? null, python: python(bond.python) },
     deai: { ok: deai.ok === true, totalReplies: deai.totalReplies ?? null, leakRatePercent: deai.leakRatePercent ?? null },
     behavior: { ok: behavior.ok === true, groupScopes: behavior.groupScopes ?? null },

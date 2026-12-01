@@ -415,11 +415,13 @@ test("the read-only overview denies proxy requests and exposes whitelisted summa
     "/behavior/status": { ok: true, groupScopes: 1 },
     "/group-lore/status": { ok: true, groupsTracked: 1, chronicles: { [A]: "私有纪事" } },
     "/media-guard/status": { ok: true, python: { ok: true } },
+    "/fidelity/status": { ok: true, report: { cadence: "daily", reportDay: "2026-12-01" } },
   };
   const graph = registerMemoryGraph(f.api, { now: f.now });
   f.api.use = (id) => {
     if (id === "kirino-chat") return {
-      memoryScopes: () => ({ ...pack.status(), legacy: graph.health().legacy }),
+      memoryScopes: () => ({ ...pack.status(), legacy: graph.health().legacy,
+        metrics: { lexicalFallbackRounds: 1, vectorEligibleRounds: 4, lexicalFallbackRate: 0.25 } }),
       registrationStatus: () => ({ bond: { status: "ok" } }),
       readStatus: (path) => statuses[path],
       groupPacing: () => ({ ownerSamples: 30, memberSamples: 40, compared: true }),
@@ -440,5 +442,7 @@ test("the read-only overview denies proxy requests and exposes whitelisted summa
   assert.equal(result.legacy.archived, 0);
   assert.equal(result.groupDaily.archivedGroups, 1);
   assert.deepEqual(result.groupPacing, { ownerSamples: 30, memberSamples: 40, compared: true });
+  assert.deepEqual(result.fidelity.groupPacing, result.groupPacing);
+  assert.deepEqual(result.fidelity.vectorFallback, { rounds: 1, eligibleRounds: 4, rate: 0.25 });
   assert.doesNotMatch(JSON.stringify(result), /私有|group:101|recentFlags|chronicles/);
 });

@@ -184,8 +184,11 @@ export default {
     add("media-guard", "media-guard", "registerMediaGuard");
     add("forward-reader", "forward-reader", "registerForwardReader");
     add("selfie", "selfie", "registerKirinoSelfie");
-    const deai = add("deai", "deai", "registerDeAi", { bond, relationship: rel });
-    add("fidelity-review", "fidelity-review", "registerFidelityReview");
+    const fidelity = add("fidelity-review", "fidelity-review", "registerFidelityReview", {
+      getImpression: bond?.impressionDistribution,
+      findMemes: slang ? (group, text) => slang.query(group, text).map((item) => item.split("＝", 1)[0]) : undefined,
+    });
+    const deai = add("deai", "deai", "registerDeAi", { bond, relationship: rel, noteCleaning: fidelity?.noteCleaning });
     const quiet = add("quiet-ctl", "quiet-ctl", "registerQuietControls");
     const windows = add("time-windows", "time-windows", "registerTimeWindows");
     if (interactions && rel) add("interaction-observer", "interaction-events", "registerInteractionObserver", {

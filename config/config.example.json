@@ -617,6 +617,8 @@
       "privateReasoningFollowupMinutes": 10,
       "privateReasoningFollowupTurns": 3,
       "profileLearningV2Enabled": false,
+      "fidelityDailyEnabled": true,
+      "fidelityImpressionDrift": { "minMembers": 20, "minIncrease": 5, "minRateDelta": 0.15 },
       "voiceReplies": {
         "private": { "normalChance": 0.2, "highEmotionChance": 0.4, "cooldownSec": 120, "dailyMax": 10 },
         "group": { "normalChance": 0.1, "highEmotionChance": 0.2, "cooldownSec": 240, "dailyMax": 5 }

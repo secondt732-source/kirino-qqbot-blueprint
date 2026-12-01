@@ -4,6 +4,7 @@ import { askLite } from "./sf-lite.mjs";
 import { eligibleVoiceText, VOICE_REPLY_HINT } from "./voice-replies.mjs";
 import { classifyOutboundMode, dailyBubbleDelay, familiarOutbound, outboundModesEnabled } from "./outbound-mode.mjs";
 import { groupPacingEnabled } from "./group-pacing.mjs";
+import { fidelityDailyEnabled, observeCleaning } from "./fidelity-metrics.mjs";
 // 去 AI 味 + 高坂桐乃保真双守卫 + 8 场景保真自动化验收探针
 const BLACKLIST = [
   "首先", "其次", "最后", "综上所述", "总而言之", "总的来说", "值得注意的是", "此外",
@@ -210,7 +211,7 @@ export function replyDelayMs({ chatId, chars, impression = 55, angry = false, id
   return Math.min(group ? 5200 : 3300, Math.round(structure * (0.82 + random() * 0.36)));
 }
 
-export function registerDeAi(api, { bond, relationship, clock = Date.now, wait = sleep, random = Math.random } = {}) {
+export function registerDeAi(api, { bond, relationship, noteCleaning, clock = Date.now, wait = sleep, random = Math.random } = {}) {
   const lastChatAt = new Map();
   const stats = {
     totalReplies: 0,
@@ -447,7 +448,9 @@ async function ensureVoiceCnSubtitle(text, api, ownerPrivate, spacePunctuation) 
     const guarded = guardExploitReply(text, chatId);
     const ownerPrivate = isOwnerPrivate(chatId);
     const spacePunctuation = !tuned || familiarOutbound(chatId, turn, cfg.ownerQQ);
-    const shaped = cleanAiFlavor(sanitizeAddress(guarded, chatId), mode, { spacePunctuation });
+    const draft = sanitizeAddress(guarded, chatId);
+    const shaped = cleanAiFlavor(draft, mode, { spacePunctuation });
+    if (noteCleaning && info?.fidelityObserve && fidelityDailyEnabled(cfg)) noteCleaning(mode, observeCleaning(draft, shaped), clock());
     const cleaned = mode === "daily" ? await ensureVoiceCnSubtitle(shaped, api, ownerPrivate, spacePunctuation) : shaped;
 
     stats.totalReplies++;
