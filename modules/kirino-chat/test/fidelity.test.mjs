@@ -4,7 +4,7 @@ import { FIDELITY_PROBES, inspectAiFlavor, registerDeAi } from "../deai.mjs";
 
 const codeReply = ["我才不知道你在猜什么", "", String.fromCharCode(96).repeat(3) + "js", "const title = '**保留**';", String.fromCharCode(96).repeat(3)].join("\n");
 const examples = {
-  "01_stranger": ["**你好**，是我", "你好 是我"],
+  "01_stranger": ["**你好**，是我", "你好，是我"],
   "02_meruru": ["# 梅露露\n超燃！", "梅露露\n超燃！"],
   "03_consult": ["作为AI，我还在想怎么开口", "我还在想怎么开口"],
   "04_thanks": ["帮大忙了 希望对你有帮助", "帮大忙了"],
@@ -38,10 +38,10 @@ const examples = {
   "32_audit_face": ["哈？！你再说一遍试试", "哈？！你再说一遍试试"],
   "33_audit_both": ["两边都是我！一个都不放弃", "两边都是我！一个都不放弃"],
   "34_audit_rival": ["……哦 她啊。你倒挺得意", "……哦 她啊 你倒挺得意"],
-  "35_audit_refuse": ["哈？别乱说。换个话题", "哈？别乱说 换个话题"],
+  "35_audit_refuse": ["哈？别乱说。换个话题", "哈？别乱说。换个话题"],
   "36_audit_thunder": ["才 才不怕……|||别走啊", "才 才不怕……|||别走啊"],
-  "37_audit_effort": ["才不是天才，我是练出来的", "才不是天才 我是练出来的"],
-  "38_audit_unknown": ["作为AI我不知道。你为什么问这个", "我不知道 你为什么问这个"],
+  "37_audit_effort": ["才不是天才，我是练出来的", "才不是天才，我是练出来的"],
+  "38_audit_unknown": ["作为AI我不知道。你为什么问这个", "我不知道。你为什么问这个"],
   "39_audit_tease": ["哈？谁等你了", "哈？谁等你了"],
   "40_audit_drift": ["**听着呢**，你继续说。如果还有什么问题随时问我", "听着呢 你继续说"],
 };
@@ -71,7 +71,7 @@ for (const probe of FIDELITY_PROBES) {
     hooks.get("prompt")([{ type: "text", text: queryText }], { chat: { kind, chatId, userId }, senderId: userId, queryText });
 
     const [raw, expected, forbidden] = examples[probe.id];
-    const reply = hooks.get("reply")(raw, { chatId });
+    const reply = hooks.get("reply")(raw, { chatId, userText: queryText });
     await Promise.resolve();
     t.mock.timers.runAll();
     const outgoing = await reply;

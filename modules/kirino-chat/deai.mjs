@@ -2,6 +2,7 @@ import { beijingHour, deepSleepBehaviorEnabled, inTimeWindow, timeWindows } from
 import { matchLoreHybrid } from "./lorebook.mjs";
 import { askLite } from "./sf-lite.mjs";
 import { eligibleVoiceText, VOICE_REPLY_HINT } from "./voice-replies.mjs";
+import { classifyOutboundMode, dailyBubbleDelay, familiarOutbound, outboundModesEnabled } from "./outbound-mode.mjs";
 // 去 AI 味 + 高坂桐乃保真双守卫 + 8 场景保真自动化验收探针
 const BLACKLIST = [
   "首先", "其次", "最后", "综上所述", "总而言之", "总的来说", "值得注意的是", "此外",
@@ -87,9 +88,10 @@ export function inspectAiFlavor(text) {
   return { chars, sents, hits, hasMd, hasUrl, hasCode, hasVoice, hasDoubleBubble };
 }
 
-export function cleanAiFlavor(text) {
+export function cleanAiFlavor(text, mode = "daily", { spacePunctuation = true } = {}) {
   const original = String(text || "");
   if (!original.trim()) return original;
+  if (mode === "guide" || mode === "serious") return original.trim();
 
   const kept = [];
   let work = original.replace(SPECIAL_TAG_RE, (m) => {
@@ -146,8 +148,8 @@ export function cleanAiFlavor(text) {
   }
 
   // 4. QQ-style punctuation: replace Chinese comma/period (，/。) with spaces in plain text (preserves <voice>, URLs, code, ！？……)
+  if (spacePunctuation) work = work.replace(/[，。]+/g, " ");
   work = work
-    .replace(/[，。]+/g, " ")
     .replace(/ +([！？!?…])/g, "$1")
     .replace(/[ \t]{2,}/g, " ")
     .replace(/ *\n */g, "\n")
@@ -207,7 +209,7 @@ export function replyDelayMs({ chatId, chars, impression = 55, angry = false, id
   return Math.min(group ? 5200 : 3300, Math.round(structure * (0.82 + random() * 0.36)));
 }
 
-export function registerDeAi(api, { bond, relationship, clock = Date.now, wait = sleep } = {}) {
+export function registerDeAi(api, { bond, relationship, clock = Date.now, wait = sleep, random = Math.random } = {}) {
   const lastChatAt = new Map();
   const stats = {
     totalReplies: 0,
@@ -226,7 +228,7 @@ export function registerDeAi(api, { bond, relationship, clock = Date.now, wait =
     const habit = S3_POOL[Math.floor(Math.random() * S3_POOL.length)];
     return [
       "【桐乃内核】先辨关系档位(L0/L2/L3)；查生僻梗静默调用工具绝不提「查了/梗库」；遇接龙造梗顺手反套不扫兴。",
-      `【本轮语感提醒】${habit}`,
+      `【日常语感提醒】${habit}`,
     ];
   });
 
@@ -392,6 +394,12 @@ export function registerDeAi(api, { bond, relationship, clock = Date.now, wait =
       return [{ type: "text", text: alertHint }, ...guardedContent];
     }
 
+    if (outboundModesEnabled(api.config())) {
+      const mode = classifyOutboundMode(userText);
+      if (mode === "guide") return [{ type: "text", text: "【本轮】用完整文字回答，可保留步骤、表格、列表、加粗和代码。" }, ...guardedContent];
+      if (mode === "serious") return [{ type: "text", text: "【本轮】用完整文字认真回应，可保留必要细节和正常标点。" }, ...guardedContent];
+    }
+
     const wantVoice = VOICE_SAFE_RE.test(userText) || (isOwner && VOICE_OWNER_BRO_RE.test(userText));
     if (!wantVoice) return guardedContent;
     const hint = "【语音请求】未命中占便宜套路时可用 <voice>[情绪] 日语口语</voice>，下一行配同情绪中文。" + VOICE_REPLY_HINT;
@@ -399,7 +407,7 @@ export function registerDeAi(api, { bond, relationship, clock = Date.now, wait =
   });
 
 const VOICE_EXTRACT_RE = /<voice>([\s\S]*?)<\/voice>/i;
-async function ensureVoiceCnSubtitle(text, api, ownerPrivate) {
+async function ensureVoiceCnSubtitle(text, api, ownerPrivate, spacePunctuation) {
   const vm = String(text || "").match(VOICE_EXTRACT_RE);
   if (!vm) return text;
   const outside = String(text).replace(/<voice>[\s\S]*?<\/voice>/gi, "").replace(/\|\|\|/g, "").trim();
@@ -410,7 +418,7 @@ async function ensureVoiceCnSubtitle(text, api, ownerPrivate) {
   if (!ja) return text;
 
   const zh = await askLite({
-    system: `直接把日语忠实意译成高坂桐乃傲娇口语中文，同步保留原句情绪和！？……语气（不用逗号句号改用空格，严禁出现「翻译：」、旁白或任何情绪标签字样）。\n例1：うるさい！バカ！ -> 吵死了！！笨蛋！\n例2：べ、別に心配してたわけじゃないんだからね… -> 才 才不是在担心你呢……`,
+    system: `直接把日语忠实意译成高坂桐乃傲娇口语中文，同步保留原句情绪和！？……语气（${spacePunctuation ? "用空格断句，" : "用自然中文标点，"}严禁出现「翻译：」、旁白或任何情绪标签字样）。\n例1：うるさい！バカ！ -> 吵死了！！笨蛋！\n例2：べ、別に心配してたわけじゃないんだからね… -> 才 才不是在担心你呢……`,
     prompt: ja,
     maxTokens: 60,
     temperature: 0.4,
@@ -418,22 +426,33 @@ async function ensureVoiceCnSubtitle(text, api, ownerPrivate) {
   }, api);
   if (!zh) return text;
   const translated = zh.replace(/^翻译[:：]\s*/, "");
-  const cleanZh = (ownerPrivate ? translated : downshiftBrotherAddress(translated)).replace(/[，。]/g, " ").replace(/\s{2,}/g, " ").trim();
+  const address = ownerPrivate ? translated : downshiftBrotherAddress(translated);
+  const cleanZh = (spacePunctuation ? address.replace(/[，。]/g, " ") : address).replace(/\s{2,}/g, " ").trim();
   return cleanZh ? `${text.trim()}\n${cleanZh}` : text;
 }
 
   api.on("reply", async (text, info) => {
     if (!text || typeof text !== "string") return text;
     const chatId = info?.chatId || "";
+    const cfg = api.config();
+    const turn = relationship?.replyContext(info);
+    const tuned = outboundModesEnabled(cfg);
+    const mode = tuned ? classifyOutboundMode(info?.userText, text) : "daily";
+    if (tuned && info) {
+      info.outboundMode = mode;
+      if (mode === "daily") info.dailyBubbleDelayMs = dailyBubbleDelay(cfg, random);
+    }
     const before = inspectAiFlavor(text);
     const guarded = guardExploitReply(text, chatId);
     const ownerPrivate = isOwnerPrivate(chatId);
-    const cleaned = await ensureVoiceCnSubtitle(cleanAiFlavor(sanitizeAddress(guarded, chatId)), api, ownerPrivate);
+    const spacePunctuation = !tuned || familiarOutbound(chatId, turn, cfg.ownerQQ);
+    const shaped = cleanAiFlavor(sanitizeAddress(guarded, chatId), mode, { spacePunctuation });
+    const cleaned = mode === "daily" ? await ensureVoiceCnSubtitle(shaped, api, ownerPrivate, spacePunctuation) : shaped;
 
     stats.totalReplies++;
     if (before.hits.length) stats.rawBlacklistHits++;
     if (before.hasMd) stats.rawMdHits++;
-    if (!before.hasUrl && !before.hasCode && !before.hasVoice && (before.chars > 150 || before.sents > 3)) stats.rawOverLenHits++;
+    if (mode === "daily" && !before.hasUrl && !before.hasCode && !before.hasVoice && (before.chars > 150 || before.sents > 3)) stats.rawOverLenHits++;
     if (cleaned !== text.trim()) {
       stats.cleanedCount++;
       stats.recentFlags = [
@@ -444,13 +463,11 @@ async function ensureVoiceCnSubtitle(text, api, ownerPrivate) {
 
     const time = clock();
     const prev = lastChatAt.get(chatId) || 0;
-    const turn = relationship?.replyContext(info);
-    const uid = turn?.scope ? (turn.scope === "private:owner" ? api.config().ownerQQ : turn.scope.split(":").at(-1)) : "";
+    const uid = turn?.scope ? (turn.scope === "private:owner" ? cfg.ownerQQ : turn.scope.split(":").at(-1)) : "";
     const impression = uid ? bond?.impressionView?.(chatId, uid, time)?.score : undefined;
     const chars = cleaned.replace(SPECIAL_TAG_RE, "").replace(/\s/g, "").length;
     const inbound = info?.groupTurn;
     const hasInbound = Number.isFinite(inbound?.receivedAt);
-    const cfg = api.config();
     const delayMs = replyDelayMs({ chatId, chars, impression, angry: turn?.tail || turn?.level === "strong",
       idleMs: prev ? time - prev : 0, time: hasInbound ? inbound.receivedAt : time, windows: timeWindows(cfg),
       deepSleepEnabled: hasInbound && deepSleepBehaviorEnabled(cfg),
@@ -462,13 +479,18 @@ async function ensureVoiceCnSubtitle(text, api, ownerPrivate) {
   });
 
   // scrub-leaked-tags: ensure no plugin/LLM ever leaks raw <face:...> or <sticker:...> text into QQ
-  api.on("send", (segments) => {
+  api.on("send", (segments, info) => {
     if (!Array.isArray(segments)) return segments;
     let changed = false;
     const out = segments.map((seg) => {
       if (seg?.type === "text" && typeof seg.data?.text === "string" && /<(?:face|sticker):[^>]+>/i.test(seg.data.text)) {
+        const scrub = (text) => text.replace(/<(?:face|sticker):[^>]+>/gi, "");
+        const preserve = info?.outboundMode === "guide" || info?.outboundMode === "serious";
+        const value = preserve ? seg.data.text.split(/(```[\s\S]*?```|`[^`\n]+`)/g)
+          .map((part, index) => index % 2 ? part : scrub(part)).join("") : scrub(seg.data.text);
+        if (value === seg.data.text) return seg;
         changed = true;
-        return { ...seg, data: { ...seg.data, text: seg.data.text.replace(/<(?:face|sticker):[^>]+>/gi, "").trim() } };
+        return { ...seg, data: { ...seg.data, text: value.trim() } };
       }
       return seg;
     }).filter((seg) => !(seg?.type === "text" && !seg.data?.text));
@@ -492,7 +514,8 @@ async function ensureVoiceCnSubtitle(text, api, ownerPrivate) {
       } catch (err) {
         raw = "[ERR:" + err.message + "]";
       }
-      const cleaned = cleanAiFlavor(raw);
+      const mode = outboundModesEnabled(api.config()) ? classifyOutboundMode(p.prompt, raw) : "daily";
+      const cleaned = cleanAiFlavor(raw, mode);
       const b = inspectAiFlavor(raw);
       const a = inspectAiFlavor(cleaned);
       const voiceMatch = cleaned.match(/<voice>([\s\S]*?)<\/voice>/);

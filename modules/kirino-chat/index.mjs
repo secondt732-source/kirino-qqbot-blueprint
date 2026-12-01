@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { memberScope } from "./memory-scope.mjs";
+import { familiarOutbound, outboundModeFor, outboundModesEnabled } from "./outbound-mode.mjs";
 
 import { registrationFor } from "./registration.mjs";
 
@@ -19,19 +20,27 @@ const DAY = 24 * 60 * 60 * 1000;
 const INTERVAL = 3 * DAY;
 const RETRY = 15 * 60 * 1000;
 
-// 允许傲娇反差/炸毛场景拆成最多 2 条极短气泡，3 条以上或长内容合并为 1 条防刷屏
-export function smartBubbleLimit(items) {
-  if (items.length < 2 || items.some((item) => item.kind !== "text")) return items;
-  const targets = new Set(items.filter((item) => item.replyTo).map((item) => item.replyTo));
-  if (targets.size > 1) return items;
-  if (items.length === 2) {
-    const len0 = String(items[0].value || "").trim().length;
-    const len1 = String(items[1].value || "").trim().length;
+export function smartBubbleLimit(items, info, turn, ownerQQ) {
+  if (!Array.isArray(items) || items.length < 2 || (info && outboundModeFor(info) !== "daily")) return items;
+  const texts = items.filter((item) => item.kind === "text");
+  if (texts.length < 2) return items;
+  const targets = new Set(texts.filter((item) => item.replyTo).map((item) => item.replyTo));
+  if (!info && (texts.length !== items.length || targets.size > 1)) return items;
+  if (texts.length === 2 && (!info || familiarOutbound(info.chatId, turn, ownerQQ))) {
+    const len0 = String(texts[0].value || "").trim().length;
+    const len1 = String(texts[1].value || "").trim().length;
     if ((len0 <= 28 && len1 <= 28) || (len0 <= 12 && len1 <= 40)) {
       return items;
     }
   }
-  return [{ ...items[0], replyTo: targets.values().next().value, value: items.map((item) => item.value).join(" ") }];
+  const merged = { ...texts[0], replyTo: targets.values().next().value, value: texts.map((item) => item.value).join(" ") };
+  let placed = false;
+  return items.flatMap((item) => {
+    if (item.kind !== "text") return [item];
+    if (placed) return [];
+    placed = true;
+    return [merged];
+  });
 }
 
 export function registerMemoryCycle(api, now = Date.now) {
@@ -100,9 +109,10 @@ export default {
     registry.start("dialogue-rules", (child) => {
       child.on("rules", (rules) => rules.replace(
         /- 像真人打字一样，一句一行[^\n]*/,
-        "- 随口回复以 4–14 字短句为主，吐槽/安利/拌嘴可自然说到 12–28 字；傲娇反差或炸毛时可用一次 ||| 拆成最多两条短气泡，极少用颜文字。认真查资料时可写清楚。"
+        outboundModesEnabled(child.config())
+          ? "- 日常闲聊以 4–14 字为主，吐槽/安利/拌嘴可用 12–28 字。L0–L1 一条，熟人才可用 ||| 拆成两条。查攻略、查数据和严肃回复按事实写完整，可保留格式。"
+          : "- 随口回复以 4–14 字短句为主，吐槽/安利/拌嘴可自然说到 12–28 字；傲娇反差或炸毛时可用一次 ||| 拆成最多两条短气泡，极少用颜文字。认真查资料时可写清楚。"
       ));
-      child.on("reply/items", smartBubbleLimit);
     });
     registry.start("memory-cycle", registerMemoryCycle);
     const experience = add("experience-settings", "experience-settings", "registerExperienceSettings");
@@ -176,6 +186,10 @@ export default {
     add("voice-tail", "voice-tail", "registerVoiceTail");
     add("voice-replies", "voice-replies", "registerVoiceReplies", { ...deai, experience });
     add("kirino-expressions", "kirino-expressions", "registerKirinoExpressions", rel?.replyContext, { experience });
+    registry.start("dialogue-bubbles", (child) => child.on("reply/items", (items, info) => {
+      const config = child.config();
+      return outboundModesEnabled(config) ? smartBubbleLimit(items, info, rel?.replyContext(info), config.ownerQQ) : smartBubbleLimit(items);
+    }));
     add("typo-humanizer", "typo-humanizer", "registerTypoHumanizer", { replyContext: rel?.replyContext });
 
     return {

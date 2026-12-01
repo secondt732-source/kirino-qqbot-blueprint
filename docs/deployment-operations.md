@@ -361,6 +361,23 @@ curl -fsS -H 'Content-Type: application/json' -d '{"rollback":true}' "$aurabot_e
 
 上线前停写并校验快照。三方合并 `outbound-mode.mjs`、`typo-humanizer.mjs`、`kirino-expressions.mjs`、`voice-replies.mjs`、`index.mjs`、`module.json` 和本批配置。启动后确认关系模块、装饰和手滑模块都已注册。使用测试会话验收语音中签和回落文字，以及更正取消。完整回退时停写并恢复本批代码与配置，再启动复核。
 
+## P1-8 出站模式和文字气泡
+
+回复清洗、文字气泡和手滑共用模式判定。日常 `daily` 沿用去 AI 味和短句规则。表世界保留自然标点，里世界和主人私聊可用空格断句。日常陌生和 L0–L1 合并为一条文字，已核验熟人最多两条短文字，两条之间随机等待 0.8–2 秒。攻略和查数据 `guide`、严肃 `serious` 走完整文字，保留 Markdown 标记、表格、代码和自然标点。QQ 收到的是原格式文字，是否渲染 Markdown 取决于客户端。
+
+`ext.kirino-chat.outboundModesEnabled` 默认开启。`dailyBubbleDelayMs` 默认 `[800, 2000]`，可在这个范围内收窄。宿主补丁替换两条日常文字之间的原等待，第一条依然遵循已有时段策略。启用攻略和严肃模式后，宿主以完整文字发送内容，引用信息和原有出站安全过滤继续生效。
+
+停写并校验快照，另备份 `src/chat/hub.js`、`src/chat/reply.js` 和生产私有人设。将 `outbound-mode.mjs`、`index.mjs`、`deai.mjs`、`kirino-expressions.mjs`、`typo-humanizer.mjs`、`module.json`、人设及本批配置三方合并。在 Aurabot 1.2.1 完成阶段 B 宿主补丁后应用本批补丁。
+
+```bash
+node scripts/patch-aurabot-outbound-mode.mjs "$aurabot_host"
+node --check "$aurabot_host/src/chat/hub.js"
+node --check "$aurabot_host/src/chat/reply.js"
+sudo systemctl start dsh-aurabot
+```
+
+在测试会话验证 L0–L1 一条、熟人两条及实际间隔，并发送包含表格、加粗、列表和代码的攻略请求。将 `outboundModesEnabled` 设为 `false` 并重载可回退运行时模式。完整回退时先停写，执行 `node scripts/patch-aurabot-outbound-mode.mjs --revert "$aurabot_host"`，恢复模块、人设和本批配置，再启动复核。撤回本批补丁后可按原顺序逆向撤回阶段 B 补丁。
+
 ## 一致性备份
 
 在维护窗口用有权操作 systemd 服务的部署账号运行。先准备一个数据目录之外、仅运维人员可访问的目标目录。脚本短暂停止写入服务，复制同一时点的数据库与模块数据，在复制完成后恢复原先运行的服务，再验证 SQLite 和生成压缩包。

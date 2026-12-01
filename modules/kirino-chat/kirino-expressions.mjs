@@ -4,6 +4,7 @@
 // 3. 按配置和冷却自动附发表情包；保留 `/颜文字 [情绪]` 查看词库指令
 
 import { stickerReplySettings } from "./experience-settings.mjs";
+import { outboundModesEnabled } from "./outbound-mode.mjs";
 import { aurabotPath, gatewayExtensionsEnabled } from "./runtime.mjs";
 import { voiceAsText } from "./voice-replies.mjs";
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -469,6 +470,7 @@ export function registerKirinoExpressions(api, replyContext, { experience, clock
   api.on('reply/items', (items, info) => {
     if (!Array.isArray(items) || !items.length) return items;
     const config = api.config?.();
+    if (outboundModesEnabled(config) && ["guide", "serious"].includes(info?.outboundMode) && items.every((item) => item.kind === "text")) return items;
     if (config?.ext?.["kirino-chat"]?.decorationGateEnabled !== false) return gatedItems(items, info, config);
     const chatId = String(info?.chatId || '');
     const voiceItem = items.find((i) => i?.kind === 'voice');

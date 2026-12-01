@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { memberScope, normalizedText, qqId } from "./memory-scope.mjs";
-import { classifyOutboundMode } from "./outbound-mode.mjs";
+import { classifyOutboundMode, outboundModeFor } from "./outbound-mode.mjs";
 
 const TYPO_PROB = 0.038;
 const CHAT_COOLDOWN_MS = 30 * 60_000;
@@ -127,7 +127,7 @@ export function registerTypoHumanizer(api, { replyContext, clock = Date.now, ran
     const uid = target(info || {}, chatId, at);
     const input = String(info?.userText || "");
     const original = String(items[0].value || "").trim();
-    if (!uid || !input.trim() || protectedText(input) || classifyOutboundMode(input, original) !== "daily" || random() >= TYPO_PROB) return items;
+    if (!uid || !input.trim() || protectedText(input) || outboundModeFor(info, info?.text || original) !== "daily" || random() >= TYPO_PROB) return items;
     const res = tryInjectTypo(original, random);
     if (!res) return items;
     remember(pending, chatId, { uid, at, mutated: res.mutated, fix: res.fix });
