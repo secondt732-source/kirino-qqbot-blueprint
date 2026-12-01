@@ -615,6 +615,8 @@
       "impressionTuningEnabled": true,
       "relationshipProgressionEnabled": true,
       "relationshipRosterFile": "relationship-roster.json",
+      "boundaryEmotionEnabled": true,
+      "boundaryEmotion": { "idleHalfHours": 8, "preferenceDays": 14, "apologyDays": 1, "jealousyHalfHours": 6, "jealousyDailyGain": 5 },
       "coldWar": { "strikeWindowSec": 600, "firstSec": 300, "secondSec": 1800, "ownerSec": 120 }
     },
     "group-daily": {

@@ -1,6 +1,7 @@
 // 桐乃动态关系分层 (L0 表世界 -> L1 表世界朋友 -> L2 里世界宅友 -> L2+ 老搭档 / L3 哥哥) + 三轴情绪 (Tsun/Dere/Rival) + 踩雷降级 + 按需世界书
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { BASE_AXES, LANDMINE_RE, decayEmotion, emotionHint, nextEmotion, nextJealousy } from "./emotion.mjs";
+import { BASE_AXES, LANDMINE_RE, apologizesForComment, boundaryEmotionEnabled, boundaryEmotionRules, decayEmotion, emotionHint, nextEmotion, nextJealousy } from "./emotion.mjs";
+import { sincereApology } from "./impression.mjs";
 import { matchLoreHybrid } from "./lorebook.mjs";
 import { DAY, groupScope, memberScope, normalizedText, promptSpeaker, qqId, readObject, saveObject } from "./memory-scope.mjs";
 
@@ -10,6 +11,8 @@ const ACTIVITY_EXPIRY = 30 * DAY;
 const OPENER_WINDOW = 6 * 60_000;
 const ROSTER_FILE = "relationship-roster.json";
 const RECENT_LIMIT = 2000;
+const PREFERENCE_BOUNDARY = "preference-conflict";
+const BOUNDARY_KEYS = { 羞辱: "mocked-interest", 二选一: "forced-choice", 偏好: PREFERENCE_BOUNDARY };
 
 const TIER_PROMPTS = {
   L0: "【当前关系：L0 表世界（陌生人）】保持全校女神完美模特模式：温柔开朗礼貌得体，绝不骂人、不用「喂/笨蛋」、绝不主动提梅露露和妹系游戏。",
@@ -201,36 +204,72 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
     return openers.delete(chatId);
   }
 
-  function rememberBoundary(chatId, uid, scope, boundary, time) {
+  function editBoundary(scope, key, edit) {
     const cfg = api.config();
     const memory = api.use?.("memory");
-    if (!boundary || !memory?.scopedPack || !memory.editScopedState || cfg.dryRun || cfg.memory?.enabled === false) return;
-    const id = "kirino-boundary-" + createHash("sha256").update(scope + ":" + boundary.key).digest("hex").slice(0, 20);
+    if (!memory?.scopedPack || !memory.editScopedState || cfg.dryRun || cfg.memory?.enabled === false) return false;
+    const id = "kirino-boundary-" + createHash("sha256").update(scope + ":" + key).digest("hex").slice(0, 20);
     try {
+      let changed = false;
       memory.editScopedState((state) => {
         state.items ||= [];
-        if (state.items.some((item) => item.id === id)) return { changed: false };
-        state.items.push({
-          id, chatId, about: uid, at: time, saidAt: time, text: boundary.text, source: "kirino",
-          importance: 1, tier: 0, status: "fact",
-          memoryV2: { scope, kind: "taboo", source: "observed", confidence: 1, lastSeenAt: time, origin: "kirino-boundary" },
-        });
-        return { changed: true };
+        const item = state.items.find((item) => item.id === id);
+        if (!item || (item.source === "kirino" && item.memoryV2?.origin === "kirino-boundary")) {
+          changed = edit(item, id, state.items);
+        }
+        return { changed };
       });
+      return changed;
     } catch {
-      api.log?.warn?.("[relationship] 雷点记录暂未保存");
+      api.log?.warn?.("[relationship] 边界状态暂未保存");
+      return false;
     }
+  }
+
+  function rememberBoundary(chatId, uid, scope, boundary, time, tuned, rules) {
+    if (!boundary) return;
+    editBoundary(scope, boundary.key, (item, id, items) => {
+      const expiresAt = tuned && boundary.type === "preference" ? time + rules.preferenceDays * DAY : null;
+      if (item) {
+        const previous = item.memoryV2;
+        if (!tuned || previous.confidence === 0 || time <= previous.lastSeenAt) return false;
+        if (item.invalidAt && (!previous.releasedAt || time <= previous.releasedAt)) return false;
+        if (!item.invalidAt && expiresAt === null && previous.boundaryType) return false;
+        delete item.invalidAt;
+      }
+      const row = { id, chatId, about: uid, at: time, saidAt: time, text: boundary.text, source: "kirino",
+        importance: 1, tier: 0, status: "fact",
+        memoryV2: { scope, kind: "taboo", source: "observed", confidence: 1, lastSeenAt: time, origin: "kirino-boundary",
+          ...(tuned ? { boundaryType: boundary.type, expiresAt } : {}) } };
+      if (item) Object.assign(item, row);
+      else items.push(row);
+      return true;
+    });
+  }
+
+  function shortenPreference(scope, time, days) {
+    const expiresAt = time + days * DAY;
+    editBoundary(scope, PREFERENCE_BOUNDARY, (item) => {
+      const meta = item?.memoryV2;
+      if (!meta || item.invalidAt || !Number.isFinite(meta.expiresAt) || time < meta.lastSeenAt || meta.expiresAt <= expiresAt) return false;
+      meta.expiresAt = expiresAt;
+      return true;
+    });
   }
 
   function recordInteraction(msg, event) {
     const { chatId, userId: uid } = msg;
     const { scope, at, type } = event;
+    const config = api.config();
+    const tuned = boundaryEmotionEnabled(config);
+    const rules = boundaryEmotionRules(config);
     if (type === "boundary") {
-      rememberBoundary(chatId, uid, scope, event.boundary, at);
-      event.reaction = { level: "strong", cue: "一句短回复划清这条边界 对事不辱骂" };
+      rememberBoundary(chatId, uid, scope, event.boundary, at, tuned, rules);
+      event.reaction = event.boundary.type === "preference" ? { level: "light", cue: "作品口味不同 简短带过" } :
+        { level: "strong", cue: "一句短回复划清这条边界 对事不辱骂" };
     } else if (type === "landmine") {
       const axisKey = groupScope(chatId) ? scope : chatId;
-      const reaction = nextEmotion(store.axes[axisKey], "", at, { mode: "landmine" });
+      const reaction = nextEmotion(store.axes[axisKey], "", at, { mode: "landmine", tuned, rules });
       store.axes[axisKey] = reaction.state;
       saveObject(file, store);
       event.reaction = reaction;
@@ -272,11 +311,14 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
     const protectedEvent = event && event.type !== "ordinary";
     const ownText = interactions ? event?.text || "" : text;
     const tuned = cfg.ext?.["kirino-chat"]?.relationshipProgressionEnabled !== false;
+    const emotionTuned = boundaryEmotionEnabled(cfg);
+    const emotionRules = boundaryEmotionRules(cfg);
     const proactive = info.source === "speakup" || info.groupTurn?.source === "speakup";
     const ordinaryTurn = Boolean(advance && scope && !protectedEvent);
-    const progress = ordinaryTurn && (!tuned || (Boolean(ownText) && !proactive && (!event || !progressedEvents.has(event))));
+    const freshOrdinaryTurn = ordinaryTurn && Boolean(ownText) && !proactive && (!event || !progressedEvents.has(event));
+    const progress = ordinaryTurn && (!tuned || freshOrdinaryTurn);
     const initiated = tuned && progress && takeOpener(info, uid, text, time);
-    if (tuned && progress && event) progressedEvents.add(event);
+    if ((tuned || emotionTuned) && freshOrdinaryTurn && event) progressedEvents.add(event);
     const tier = resolveTier(uid, chatId, ownText, progress, Boolean(group), { initiated, at: event?.at });
     const axisKey = group ? scope : chatId;
     const turns = (chatTurns.get(scope || chatId) || 0) + Number(advance);
@@ -288,26 +330,43 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
       if (protectedEvent) {
         const repair = readRepair?.(chatId, uid);
         const repairTurn = repair?.at === event.at && event.type === "impression";
+        if (emotionTuned && repairTurn && repair.signal === "apology" && !event.boundaryApologyApplied) {
+          shortenPreference(scope, event.at, emotionRules.apologyDays);
+          event.boundaryApologyApplied = true;
+        }
+        const last = storedAxes?.lastInteractionAt ?? storedAxes?.updatedAt ?? -1;
+        if (emotionTuned && event.at > last && ["boundary", "impression", "coldApology"].includes(event.type)) {
+          store.axes[axisKey] = decayEmotion(storedAxes, event.at, { interactionAt: event.at, rules: emotionRules });
+          saveObject(file, store);
+        }
         const repairedTail = axes !== storedAxes;
         const canSoften = repairTurn && !event.repairShown && (repairedTail ||
           (repair.signal === "help" && repair.at - repair.previous >= 6 * 3600_000));
         if (canSoften) event.repairShown = true;
         const reaction = event.type === "landmine" && repairedTail ? null : event.reaction;
-        result = { ...reaction, state: decayEmotion(axes, time) };
+        result = { ...reaction, state: decayEmotion(axes, time, { tuned: emotionTuned, rules: emotionRules }) };
         if (canSoften) Object.assign(result, { level: "repair", cue: "别扭地缓和一次 留一点嘴硬 随后自然回落" });
       } else {
-        result = nextEmotion(axes, ownText, time, interactions ? { mode: "ordinary" } : undefined);
+        const interactionAt = emotionTuned ? (freshOrdinaryTurn ? event?.at ?? time : null) : time;
+        result = nextEmotion(axes, ownText, time, { mode: interactions ? "ordinary" : undefined, tuned: emotionTuned, interactionAt, rules: emotionRules });
       }
-      if (!protectedEvent && scope === "private:owner" && qqId(info.senderId) === qqId(cfg.ownerQQ)) {
-        const axis = nextJealousy(result.state, ownText, time);
+      if (ordinaryTurn && (!emotionTuned || freshOrdinaryTurn) && scope === "private:owner" && qqId(info.senderId) === qqId(cfg.ownerQQ)) {
+        const axis = nextJealousy(result.state, ownText, event?.at ?? time, emotionTuned, emotionRules);
         Object.assign(result.state, axis);
         if (axis.jealous >= 2 && !result.tail && !["strong", "repair"].includes(result.level)) {
           jealousy = "【兄妹拌嘴】可阴阳怪气两句，再把话头拉回自己";
         }
       }
-      if (!protectedEvent) {
+      if (ordinaryTurn && (!emotionTuned || freshOrdinaryTurn)) {
         store.axes[axisKey] = result.state;
-        if (!interactions) rememberBoundary(chatId, uid, scope, result.boundary, time);
+        if (!interactions) {
+          rememberBoundary(chatId, uid, scope, result.boundary, time, emotionTuned, emotionRules);
+          if (emotionTuned && !result.boundary && (sincereApology(ownText) || apologizesForComment(ownText))) {
+            shortenPreference(scope, time, emotionRules.apologyDays);
+          }
+        }
+        saveObject(file, store);
+      } else if (progress) {
         saveObject(file, store);
       }
       chatTurns.set(scope, turns);
@@ -344,6 +403,30 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
       }
     }
     return false;
+  });
+  api.on?.("message", async (msg) => {
+    const cfg = api.config();
+    if (!boundaryEmotionEnabled(cfg)) return false;
+    const command = String(msg?.wakeText || msg?.text || "").trim();
+    if (!/^[/／]边界(?:\s|$)/u.test(command)) return false;
+    if (msg.kind !== "private" || memberScope(msg.chatId, msg.userId, cfg.ownerQQ) !== "private:owner") return true;
+    const action = command.match(/^[/／]边界\s+解除\s+(本私聊|private:owner|private:\d+|group:\d+:user:\d+)\s+(羞辱|二选一|偏好)$/u);
+    if (!action) {
+      await api.reply(msg, "用法：/边界 解除 本私聊|group:<群号>:user:<成员号>|private:<对方号> 羞辱|二选一|偏好");
+      return true;
+    }
+    const target = action[1];
+    const scope = target === "本私聊" || target === "private:owner" ? "private:owner" :
+      target.startsWith("private:") ? memberScope(target, target.slice(8), cfg.ownerQQ) : target;
+    const time = now();
+    const changed = editBoundary(scope, BOUNDARY_KEYS[action[2]], (item) => {
+      if (!item || item.invalidAt || (Number.isFinite(item.memoryV2.expiresAt) && item.memoryV2.expiresAt <= time)) return false;
+      item.invalidAt = time;
+      item.memoryV2.releasedAt = time;
+      return true;
+    });
+    await api.reply(msg, changed ? "已解除指定边界" : "没有可解除的边界，或记忆暂不可写");
+    return true;
   });
   api.on?.("activity", (event) => {
     const group = groupScope(event?.chatId);
@@ -402,10 +485,14 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
   return {
     resolveTier, prepare, characterHints, forget, replyContext, recordInteraction,
     getAxes(chatId, uid) {
-      const scope = groupScope(chatId) ? memberScope(chatId, uid, api.config().ownerQQ) : chatId;
+      const cfg = api.config();
+      const scope = memberScope(chatId, uid, cfg.ownerQQ);
+      const axisKey = scope && (groupScope(chatId) ? scope : chatId);
       const time = now();
-      const axes = decayEmotion(projectedAxes(chatId, uid, store.axes[scope]), time);
-      if (memberScope(chatId, uid, api.config().ownerQQ) === "private:owner") Object.assign(axes, nextJealousy(axes, "", time));
+      const tuned = boundaryEmotionEnabled(cfg);
+      const rules = boundaryEmotionRules(cfg);
+      const axes = decayEmotion(projectedAxes(chatId, uid, store.axes[axisKey]), time, { tuned, rules });
+      if (scope === "private:owner") Object.assign(axes, nextJealousy(axes, "", time, tuned, rules));
       return axes;
     },
   };

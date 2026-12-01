@@ -4,7 +4,7 @@ const DAY = 24 * 60 * MINUTE;
 const LIGHT = 30 * MINUTE;
 const STRONG = 6 * 60 * MINUTE;
 const TAIL_LIFE = STRONG;
-const JEALOUS_HALF_LIFE = 2 * 60 * MINUTE;
+const DEFAULT_RULES = Object.freeze({ idleHalfHours: 8, preferenceDays: 14, apologyDays: 1, jealousyHalfHours: 6, jealousyDailyGain: 5 });
 const clamp = (value) => Math.max(0, Math.min(10, value));
 const localDay = (time) => Math.floor((time + 8 * 60 * MINUTE) / DAY);
 
@@ -16,37 +16,75 @@ export const EFFORT_PRAISE_RE = /(?:真|很|挺|好|这么|特别|超).{0,5}(?:�
 const CHILDHOOD_FRIEND_RE = /青梅竹马|真奈美|田村(?:同学|学姐)/;
 const OTHER_GIRL_RE = /(?:其他|别的|那个|一个|有个|这位|跟|和)(?:女孩子?|女生|女同学)|女同学|绫濑|綾瀬|加奈子|黑猫|五更琉璃|沙织/;
 const KIRINO_RE = /(?:高坂)?桐乃|小桐桐|(?:只|就)(?:聊|说|看|问)你|你(?:今天|最近|现在|昨晚|明天)/;
+const OTHER_PERSON = `(${CHILDHOOD_FRIEND_RE.source}|${OTHER_GIRL_RE.source}|那位(?:女孩子?|女生))`;
+const KIRINO = "(?:你|(?:高坂)?桐乃|小桐桐)";
+const QUALITY = /(?:好看|漂亮|可爱|厉害|强(?!度)|温柔|重要|受欢迎|懂我|关心我|有意思|会关心|好[。！!？，,\s]|好$)/;
+const PERSONAL_COMPARISON = new RegExp(`${OTHER_PERSON}(?:她)?(?:其实|确实|真的|明明)?\\s*比${KIRINO}(?:还|更|要)?${QUALITY.source}|${KIRINO}(?:还|真|就)?(?:不如|比不上)(?:人家)?${OTHER_PERSON}`, "u");
+const EXCLUSION = /(?:不想|懒得|没空|不再|不用|不)(?:陪|理|管|等|见|找|回|跟|和)(?:你|桐乃|小桐桐)/;
+const PRIORITIZE_OTHER = new RegExp(`(?:只(?:想|要)?|就(?:想|要)?|先|要|打算|更想|更愿意|改)(?:去)?(?:陪|找|见|跟|和|约|理|回|去)${OTHER_PERSON}`, "u");
 
-export function nextJealousy(record, text, time) {
-  const previous = Number.isFinite(record?.jealousAt) ? Math.min(record.jealousAt, time) : time;
-  const current = (Number(record?.jealous) || 0) * 2 ** (-(time - previous) / JEALOUS_HALF_LIFE);
-  const delta = CHILDHOOD_FRIEND_RE.test(text) ? 3 : OTHER_GIRL_RE.test(text) ? 2 : KIRINO_RE.test(text) ? -1 : 0;
-  return { jealous: clamp(current + delta), jealousAt: time };
+export const boundaryEmotionEnabled = (config) => config?.ext?.["kirino-chat"]?.boundaryEmotionEnabled !== false;
+export function boundaryEmotionRules(config) {
+  const values = config?.ext?.["kirino-chat"]?.boundaryEmotion;
+  if (!values) return DEFAULT_RULES;
+  const read = (key, max) => Number.isSafeInteger(values[key]) && values[key] >= 1 && values[key] <= max ? values[key] : DEFAULT_RULES[key];
+  return { idleHalfHours: read("idleHalfHours", 48), preferenceDays: read("preferenceDays", 90), apologyDays: read("apologyDays", 14),
+    jealousyHalfHours: read("jealousyHalfHours", 48), jealousyDailyGain: read("jealousyDailyGain", 10) };
 }
 
-export function lastingBoundary(text) {
+export const apologizesForComment = (text) => !/(?:但(?:是)?|不过|可是|凭什么|不道歉)/u.test(text) &&
+  /^(?:(?:对不起|抱歉|我错了)[，,。\s]*(?:我)?(?:刚才|刚刚|之前)?不该(?:说|讲|评价|嘲笑|骂|逼)|(?:我)?(?:刚才|刚刚|之前)?不该(?:说|讲|评价|嘲笑|骂|逼).{1,32}(?:对不起|抱歉|我错了)[。！!\s]*$)/u.test(text);
+
+export function nextJealousy(record, text, time, tuned = true, rules = DEFAULT_RULES) {
+  const previous = Number.isFinite(record?.jealousAt) ? Math.min(record.jealousAt, time) : time;
+  const halfLife = (tuned ? rules.jealousyHalfHours : 2) * 60 * MINUTE;
+  const current = (Number(record?.jealous) || 0) * 2 ** (-(time - previous) / halfLife);
+  const other = CHILDHOOD_FRIEND_RE.test(text) ? 3 : OTHER_GIRL_RE.test(text) ? 2 : 0;
+  if (!tuned) return { jealous: clamp(current + (other || (KIRINO_RE.test(text) ? -1 : 0))), jealousAt: time };
+  const day = localDay(time);
+  const earned = record?.jealousDay === day ? Number(record.jealousEarned) || 0 : 0;
+  const comparison = PERSONAL_COMPARISON.exec(text);
+  const excludedFor = EXCLUSION.test(text) ? PRIORITIZE_OTHER.exec(text)?.[1] : null;
+  const comparedWith = comparison?.[1] || comparison?.[2] || excludedFor;
+  const points = comparedWith ? (CHILDHOOD_FRIEND_RE.test(comparedWith) ? 3 : 2) : 0;
+  const gain = Math.min(points, Math.max(0, rules.jealousyDailyGain - earned));
+  const loss = !other && KIRINO_RE.test(text) ? 1 : 0;
+  return { jealous: clamp(current + gain - loss), jealousAt: time, jealousDay: day, jealousEarned: earned + gain };
+}
+
+export function lastingBoundary(text, tuned = true) {
+  if (tuned && apologizesForComment(text)) return null;
   if (/(?:朋友|兴趣|爱好|梅露露|黑猫).{0,28}(?:二选一|只能选一个)|(?:二选一|只能选一个).{0,20}(?:朋友|兴趣|爱好|梅露露|黑猫)/.test(text)) {
-    return { key: "forced-choice", text: "别逼我在朋友和兴趣之间选边" };
+    return { key: "forced-choice", type: "coercion", text: "别逼我在朋友和兴趣之间选边" };
   }
-  if (/宅.{0,12}丢人|梅露露.{0,12}垃圾|儿童动画.{0,6}幼稚|你.{0,10}喜欢的.{0,8}游戏.{0,8}恶心/.test(text)) {
-    return { key: "mocked-interest", text: "别当众嘲笑我喜欢的作品" };
+  if (/宅.{0,12}丢人|梅露露.{0,12}垃圾|你.{0,10}喜欢的.{0,8}游戏.{0,8}恶心/.test(text) ||
+      (tuned ? /(?:你|看(?:梅露露|儿童动画)的人).{0,12}(?:活该被笑|真丢人|没品|脑子有病)|(?:笑你|嘲笑你).{0,10}(?:宅|幼稚|看动画)|你(?:就是|真是|是个)(?:废物|没教养的东西)/.test(text) : /儿童动画.{0,6}幼稚/.test(text))) {
+    return { key: "mocked-interest", type: "humiliation", text: "别当众嘲笑我喜欢的作品" };
+  }
+  if (tuned && /(?:不喜欢|没兴趣看|看不惯)(?:梅露露|妹[☆星]?空|儿童动画)|(?:梅露露|妹[☆星]?空|儿童动画).{0,8}(?:不好看|不怎么样|没意思|幼稚|不对我胃口)/.test(text)) {
+    return { key: "preference-conflict", type: "preference", text: "遇到作品口味分歧就简短带过" };
   }
   return null;
 }
 
-export function decayEmotion(record, time) {
-  if (!record) return { ...BASE_AXES, updatedAt: time, halfLife: LIGHT, tailLeft: 0, tailUntil: 0 };
+export function decayEmotion(record, time, { tuned = true, interactionAt = null, rules = DEFAULT_RULES } = {}) {
+  if (!record) return { ...BASE_AXES, updatedAt: time, halfLife: LIGHT, tailLeft: 0, tailUntil: 0, lastInteractionAt: interactionAt };
   const started = Number.isFinite(record.updatedAt) ? Math.min(time, record.updatedAt) : time;
-  const overnight = localDay(started) < localDay(time) ? 0.5 : 1;
-  const factor = overnight * 2 ** (-(time - started) / (record.halfLife || LIGHT));
+  const last = Object.hasOwn(record, "lastInteractionAt") ? record.lastInteractionAt : started;
+  const advances = Number.isFinite(interactionAt) && (!Number.isFinite(last) || interactionAt >= last);
+  const idle = Number.isFinite(last) && (advances ? interactionAt : time) - last > rules.idleHalfHours * 60 * MINUTE;
+  const halve = tuned ? idle && !record.idleHalved : localDay(started) < localDay(time);
+  const factor = (halve ? 0.5 : 1) * 2 ** (-(time - started) / (record.halfLife || LIGHT));
   const axes = Object.fromEntries(Object.entries(BASE_AXES).map(([name, baseline]) => [
     name, baseline + ((Number.isFinite(record[name]) ? clamp(record[name]) : baseline) - baseline) * factor,
   ]));
-  return { ...record, ...axes, updatedAt: time, tailLeft: record.tailUntil > time ? record.tailLeft || 0 : 0 };
+  return { ...record, ...axes, updatedAt: time, tailLeft: record.tailUntil > time ? record.tailLeft || 0 : 0,
+    lastInteractionAt: advances ? interactionAt : last,
+    idleHalved: !advances && Boolean(record.idleHalved || (tuned && idle)) };
 }
 
-export function nextEmotion(record, text, time, { mode } = {}) {
-  const state = decayEmotion(record, time);
+export function nextEmotion(record, text, time, { mode, tuned = true, interactionAt = time, rules } = {}) {
+  const state = decayEmotion(record, time, { tuned, interactionAt, rules });
   let cue = "";
   let tail = false;
   let level = "neutral";
@@ -57,7 +95,7 @@ export function nextEmotion(record, text, time, { mode } = {}) {
     state.halfLife = halfLife;
   };
   const legacy = mode === undefined;
-  const boundary = legacy ? lastingBoundary(text) : null;
+  const boundary = legacy ? lastingBoundary(text, tuned) : null;
   const help = legacy && REAL_HELP_RE.test(text);
   const praise = EFFORT_PRAISE_RE.test(text);
   const apology = legacy && APOLOGY_RE.test(text);
@@ -66,7 +104,9 @@ export function nextEmotion(record, text, time, { mode } = {}) {
     alter(-2, 2, -1);
     cue = "别扭地缓和一次 留一点嘴硬 随后自然回落";
     level = "repair";
-  } else if (mode === "landmine" || (legacy && (LANDMINE_RE.test(text) || boundary))) {
+  } else if (boundary?.type === "preference") {
+    cue = "作品口味不同 简短带过";
+  } else if (mode === "landmine" || (legacy && (boundary || (LANDMINE_RE.test(text) && !(tuned && apologizesForComment(text)))))) {
     alter(3, -1, 2, STRONG);
     state.tailLeft = 3;
     state.tailUntil = time + TAIL_LIFE;

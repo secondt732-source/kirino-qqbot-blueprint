@@ -298,6 +298,27 @@ curl -fsS "$aurabot_api/relations" | jq -e '.ok and (.trackedUsers | type == "nu
 
 `ext.kirino-chat.relationshipProgressionEnabled` 默认为 `true`。设为 `false` 并重载可恢复旧的升档和熟人群起步规则。完整回退时停写，恢复本批模块文件、配置和原私有群预设，启动后复查两项接口。代码回退可保留升级后的 `relations.json`。
 
+## P1-5 边界与情绪
+
+明确羞辱和强迫二选一属于长期边界。普通作品口味冲突按同一会话和成员保留 14 天，新的冲突从本次重新计时。符合条件的认真道歉会把剩余时间缩短到至多 1 天。旧版长期边界沿用原作用域和记录 ID。过期或解除的边界停止召回，历史条目继续留存。
+
+在核验后的主人私聊使用 `/边界 解除 本私聊 羞辱` 解除本私聊的羞辱边界。目标也支持 `group:<群号>:user:<成员号>` 和 `private:<对方号>`，类型可填 `羞辱`、`二选一` 或 `偏好`。命令结果只在核验后的主人私聊回复。同一作用域出现新的同型事件时，可重新建立边界。
+
+情绪偏离基线的幅度在超过 8 小时没有真实互动后额外减半一次。喜好冲突与羞辱仍遵循单条消息归口。吃醋轴仅在核验后的主人私聊遇到明确比较或冷落时增加，半衰期 6 小时，北京时间每天累计最多加 5 分。一般角色提及和攻略提问不会加分。
+
+`ext.kirino-chat.boundaryEmotionEnabled` 默认 `true`。`ext.kirino-chat.boundaryEmotion` 下可配置 `idleHalfHours`（8）、`preferenceDays`（14）、`apologyDays`（1）、`jealousyHalfHours`（6）、`jealousyDailyGain`（5）。时长参数按整数读取，旧记录使用已经写入的到期时间。
+
+停写后校验含 `relations.json` 和 `memory.sqlite` 的快照。三方合并 `emotion.mjs`、`relationship.mjs`、`interaction-events.mjs`、`module.json` 和本批配置。启动后核对关系和事件归口模块。
+
+```bash
+sudo systemctl start dsh-aurabot
+aurabot_api=http://127.0.0.1:16190/aurabot/api
+curl -fsS "$aurabot_api/memory/overview" | jq -e '.ok and (.systems.relationship.status == "ok")'
+curl -fsS "$aurabot_api/interaction-events/status" | jq -e '.ok and (.handled | type == "object")'
+```
+
+将 `boundaryEmotionEnabled` 设为 `false` 并重载可恢复之前的分类与衰减算法。已经写入的到期时间和解除标记仍有效。完整代码回退时停写并恢复本批模块文件和配置，再启动检查。只有需要恢复旧数据状态时才另存当前数据后按快照流程恢复。
+
 ## 一致性备份
 
 在维护窗口用有权操作 systemd 服务的部署账号运行。先准备一个数据目录之外、仅运维人员可访问的目标目录。脚本短暂停止写入服务，复制同一时点的数据库与模块数据，在复制完成后恢复原先运行的服务，再验证 SQLite 和生成压缩包。

@@ -14,7 +14,7 @@ const HOUR = 60 * 60_000;
 const T0 = Date.parse("2026-11-30T10:00:00+08:00");
 const prompt = (chatId, userId) => ({ chat: { kind: "group", chatId }, senderId: userId });
 
-test("axes use different half lives, with an additional midnight decrease", () => {
+test("axes use separate half lives and halve once when an interaction gap exceeds eight hours", () => {
   const light = nextEmotion(undefined, "你可真会吹", T0).state;
   assert.equal(light.tsun, 8);
   assert.equal(decayEmotion(light, T0 + HOUR / 2).tsun, 7.5);
@@ -22,8 +22,19 @@ test("axes use different half lives, with an additional midnight decrease", () =
   assert.equal(decayEmotion(strong, T0 + 6 * HOUR).tsun, 8.5);
   const midnight = Date.parse("2026-11-30T23:30:00+08:00");
   const across = nextEmotion(undefined, "你脸圆", midnight).state;
-  assert.equal(decayEmotion(across, midnight + 6 * HOUR).tsun, 7.75);
+  assert.equal(decayEmotion(across, midnight + 6 * HOUR).tsun, 8.5);
+  assert.equal(decayEmotion(across, midnight + 6 * HOUR, { tuned: false }).tsun, 7.75);
   assert.equal(decayEmotion(across, midnight + 6 * HOUR).tailLeft, 0);
+  const exactly = midnight + 8 * HOUR;
+  const near = (a, b) => assert(Math.abs(a - b) < 1e-10);
+  near(decayEmotion(across, exactly).tsun, 7 + 3 * 2 ** (-8 / 6));
+  near(decayEmotion(across, exactly + 1).tsun, 7 + 1.5 * 2 ** (-(exactly + 1 - midnight) / (6 * HOUR)));
+  const projected = decayEmotion(across, midnight + 9 * HOUR);
+  const later = midnight + 10 * HOUR;
+  near(decayEmotion(projected, later).tsun, decayEmotion(across, later).tsun);
+  const interaction = nextEmotion(across, "今天有点冷", midnight + 7 * HOUR).state;
+  near(decayEmotion(interaction, later).tsun, 7 + 3 * 2 ** (-10 / 6));
+  near(decayEmotion(nextEmotion(projected, "今天有点冷", later).state, later + HOUR).tsun, decayEmotion(across, later + HOUR).tsun);
 });
 
 function directory(t) {
@@ -144,25 +155,40 @@ test("reply scenes distinguish late night, school, training and filming", (t) =>
   assert.ok([...filming.hint].length <= 60);
 });
 
-test("jealousy decays independently and only a verified owner private turn updates it", async (t) => {
+test("jealousy requires clear comparison or exclusion, with a six-hour half-life and Beijing daily gain cap", () => {
+  for (const neutral of ["和那个女生一起跑步", "真奈美是谁", "黑猫攻略怎么打", "真奈美比你推荐的角色好用", "绫濑和桐乃的攻略",
+    "真奈美说你不如以前有精神", "不陪你了我要去跑步，绫濑在哪儿"])
+    assert.equal(nextJealousy(null, neutral, T0).jealous, 0, neutral);
+  const p = nextJealousy(null, "真奈美比你更懂我", T0);
+  assert.equal(p.jealous, 3);
+  assert.equal(nextJealousy(p, "天气不错", T0 + 6 * HOUR).jealous, 1.5);
+  assert.equal(nextJealousy(p, "你今天在做什么", T0).jealous, 2);
+  const capped = nextJealousy(p, "我不陪你了，我要去找真奈美", T0);
+  assert.deepEqual([capped.jealous, capped.jealousEarned], [5, 5]);
+  assert.equal(nextJealousy(capped, "黑猫比你厉害", T0 + 6 * HOUR).jealous, 2.5);
+  const midnight = Date.parse("2026-12-01T00:00:00+08:00");
+  assert.equal(nextJealousy(capped, "黑猫比你厉害", midnight).jealousEarned, 2);
+  assert.equal(nextJealousy(null, "真奈美", T0, false).jealous, 3);
+  assert.equal(nextJealousy({ jealous: 4, jealousAt: T0 }, "天气不错", T0 + 2 * HOUR, false).jealous, 2);
+});
+
+test("only a verified owner private turn updates jealousy and proactive turns are ignored", async (t) => {
   const dataDir = directory(t);
   const cfg = { ownerQQ: "300" };
   const api = { dataDir, config: () => cfg, use() {}, route() {}, on() {} };
-  const p = nextJealousy(null, "刚才和那个女生一起跑步", T0);
-  assert.equal(p.jealous, 2);
-  assert.equal(nextJealousy(p, "真奈美", T0).jealous, 5);
-  assert.equal(nextJealousy(p, "天气不错", T0 + 2 * HOUR).jealous, 1);
-  assert.equal(nextJealousy(p, "你今天在做什么", T0).jealous, 1);
   const rel = registerRelationship(api, { now: () => T0 });
   const owner = { kind: "private", chatId: "private:300", userId: "300" };
-  const groupTurn = rel.prepare(prompt(A, "300"), "真奈美");
+  const comparison = "真奈美比你更懂我";
+  const groupTurn = rel.prepare(prompt(A, "300"), comparison);
   assert.equal(groupTurn.jealousy, "");
-  assert.equal(rel.prepare({ chat: owner }, "真奈美").jealousy, "");
-  const ownerTurn = rel.prepare({ chat: owner, senderId: "300" }, "真奈美");
+  assert.equal(rel.prepare({ chat: owner }, comparison).jealousy, "");
+  assert.equal(rel.prepare({ chat: owner, senderId: "300", source: "speakup" }, comparison).jealousy, "");
+  const ownerTurn = rel.prepare({ chat: owner, senderId: "300" }, comparison);
   assert.match(ownerTurn.jealousy, /兄妹拌嘴/);
   assert.equal(rel.getAxes(owner.chatId, "300").jealous, 3);
+  assert.equal(rel.getAxes(owner.chatId, BOB).jealous, undefined);
   assert.equal(rel.getAxes(A, "300").jealous, undefined);
-  assert.deepEqual(await rel.characterHints("真奈美", ownerTurn, true), []);
+  assert.deepEqual(await rel.characterHints(comparison, ownerTurn, true), []);
 });
 
 test("existing proactive hook only follows up with the owner, capped across restarts", (t) => {

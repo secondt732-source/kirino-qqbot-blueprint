@@ -1,5 +1,5 @@
 import { isHarassment } from "./cold-war.mjs";
-import { LANDMINE_RE, lastingBoundary } from "./emotion.mjs";
+import { LANDMINE_RE, apologizesForComment, boundaryEmotionEnabled, lastingBoundary } from "./emotion.mjs";
 import { IMPRESSION_REPEAT_WINDOW, impressionSignal, advanceImpressionHistory, impressionTuningEnabled } from "./impression.mjs";
 import { memberScope, normalizedText, promptSpeaker } from "./memory-scope.mjs";
 import { timeWindows } from "./time-windows.mjs";
@@ -28,13 +28,15 @@ export function registerInteractionEvents(api, { coldWar, now = Date.now } = {})
     const tuned = impressionTuningEnabled(cfg);
     if (old && at - old.at < (tuned && old.question ? IMPRESSION_REPEAT_WINDOW : REPLY_LOOKBACK_MS)) return old;
     const text = String(msg.wakeText ?? msg.text ?? "").replace(/^(?:@\S+\s+)+/, "").trim();
-    const signal = impressionSignal(text, history.get(scope) || [], at, false, timeWindows(cfg), tuned);
-    const boundary = lastingBoundary(text);
+    const boundaryTuned = boundaryEmotionEnabled(cfg);
+    const boundaryRepair = boundaryTuned && apologizesForComment(text);
+    const signal = boundaryRepair ? "apology" : impressionSignal(text, history.get(scope) || [], at, false, timeWindows(cfg), tuned);
+    const boundary = lastingBoundary(text, boundaryTuned);
     let type = "ordinary";
     if (isHarassment(text)) type = "harassment";
     else if (kind === "group" && coldWar?.()?.canForgive?.(msg, text)) type = "coldApology";
     else if (boundary) type = "boundary";
-    else if (LANDMINE_RE.test(text)) type = "landmine";
+    else if (LANDMINE_RE.test(text) && !boundaryRepair) type = "landmine";
     else if (signal && signal !== "normal") type = "impression";
     const event = { scope, at, text, type, signal, boundary, tuned };
     byObject.set(msg, event);

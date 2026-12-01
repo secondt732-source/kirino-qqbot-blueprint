@@ -8,6 +8,7 @@ import { registerColdWar } from "../cold-war.mjs";
 import { BASE_AXES } from "../emotion.mjs";
 import { registerImpression } from "../impression.mjs";
 import { registerInteractionEvents, registerInteractionObserver } from "../interaction-events.mjs";
+import { DAY, activeFact, memoryMetadata } from "../memory-scope.mjs";
 import { registerRelationship } from "../relationship.mjs";
 
 const A = "group:401";
@@ -17,7 +18,7 @@ const OTHER = "302";
 const PRIVATE = "private:300";
 const SCOPE = `${A}:user:${UID}`;
 
-function fixture(t) {
+function fixture(t, settings = {}) {
   const root = mkdtempSync(join(tmpdir(), "kirino-interaction-events-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const hooks = new Map(), routes = new Map(), dispose = [], replies = [];
@@ -26,7 +27,7 @@ function fixture(t) {
   let time = localDay.setUTCHours(12, 0, 0, 0) - 8 * 3600_000;
   const now = () => time;
   const cfg = { ownerQQ: "300", allow: { groups: ["401", "402"] },
-    ext: { "kirino-chat": { familiarGroups: ["401", "402"] } } };
+    ext: { "kirino-chat": { familiarGroups: ["401", "402"], ...settings } } };
   writeFileSync(join(root, "relationship-roster.json"), JSON.stringify({ oldMembers: { "401": [UID] } }));
   const api = {
     dataDir: (...parts) => join(root, ...parts), config: () => cfg,
@@ -65,7 +66,7 @@ function fixture(t) {
     return rel.prepare({ chat: { chatId, kind, userId }, senderId: userId, groupTurn }, queryText);
   }
 
-  return { interactions, incoming, prepare, memory, rel, bond, replies, json, frozen,
+  return { interactions, incoming, prepare, memory, rel, bond, replies, json, frozen, now, config: cfg,
     advance: (ms) => { time += ms; },
     status: () => routes.get("/interaction-events/status")().handled,
     impression: () => routes.get("/impression/status")(),
@@ -141,11 +142,97 @@ test("a merged turn uses original speakers and cannot duplicate a landmine or ch
   assert.equal(f.bonds()[SCOPE].impression, 50);
   f.advance(1000);
   const repair = await f.incoming("刚才不该这么说 对不起");
-  const before = f.json("relations.json");
   assert.match(f.prepare(repair).axes, /缓和一次/);
-  assert.deepEqual(f.json("relations.json"), before);
+  const repaired = f.json("relations.json");
+  assert.equal(repaired.axes[SCOPE].lastInteractionAt, f.now());
+  f.prepare(repair);
+  assert.deepEqual(f.json("relations.json"), repaired);
   assert.equal(f.rel.getAxes(A, UID).tailLeft, 0);
   assert.equal(f.bonds()[SCOPE].impression, 58);
+});
+
+test("preferences expire normally or after a recognized apology while long boundaries stay scoped", async (t) => {
+  const f = fixture(t);
+  const start = f.now();
+  const opinion = await f.incoming("梅露露不好看");
+  assert.match(f.prepare(opinion).axes, /口味不同 简短带过/);
+  await f.incoming("梅露露真垃圾");
+  const across = await f.incoming(opinion.msg.text, { chatId: B });
+  const inScope = (scope, type) => f.memory.items.find((item) => item.memoryV2.scope === scope && item.memoryV2.boundaryType === type);
+  const local = inScope(SCOPE, "preference");
+  const other = inScope(`${B}:user:${UID}`, "preference");
+  const humiliation = inScope(SCOPE, "humiliation");
+  assert.equal(local.memoryV2.expiresAt, start + 14 * DAY);
+  assert.equal(other.memoryV2.expiresAt, start + 14 * DAY);
+  assert.equal(humiliation.memoryV2.expiresAt, null);
+  assert.equal(f.bonds()[SCOPE].impression, 50);
+  const active = (item, at) => activeFact(item, memoryMetadata(item, "300"), at);
+  assert.equal(active(other, start + 14 * DAY - 1), true);
+  assert.equal(active(other, start + 14 * DAY), false);
+  assert.equal(active(humiliation, start + 40 * DAY), true);
+  await f.incoming(across.msg.text, { chatId: B, mid: across.msg.messageId });
+  assert.equal(f.memory.items.length, 3);
+  f.advance(60_000);
+  const excuse = await f.incoming("对不起但梅露露不好看");
+  f.prepare(excuse);
+  assert.equal(local.memoryV2.expiresAt, f.now() + 14 * DAY);
+  f.advance(60_000);
+  const apology = await f.incoming("对不起，我刚才不该说梅露露不好看");
+  f.prepare(apology);
+  assert.equal(f.impression().recentChanges[0].reason, "apology");
+  assert.equal(local.memoryV2.expiresAt, f.now() + DAY);
+  assert.equal(active(local, f.now() + DAY), false);
+  assert.equal(other.memoryV2.expiresAt, start + 14 * DAY);
+  assert.equal(humiliation.memoryV2.expiresAt, null);
+});
+
+test("only the owner private command releases a scoped boundary, including legacy rows", async (t) => {
+  const f = fixture(t, { boundaryEmotionEnabled: false });
+  await f.incoming("梅露露真垃圾");
+  await f.incoming("梅露露真垃圾", { chatId: B });
+  const [old, other] = f.memory.items;
+  const cmd = `/边界 解除 ${SCOPE} 羞辱`;
+  assert.equal(old.memoryV2.boundaryType, undefined);
+  assert.equal((await f.incoming(cmd, { chatId: PRIVATE, userId: "300" })).claimed, undefined);
+  f.config.ext["kirino-chat"].boundaryEmotionEnabled = true;
+  f.advance(1000);
+  assert.equal((await f.incoming(cmd, { chatId: "private:" + UID })).claimed, true);
+  assert.equal((await f.incoming(cmd, { userId: "300" })).claimed, true);
+  assert.equal(old.invalidAt, undefined);
+  assert.equal(f.replies.length, 0);
+  assert.equal((await f.incoming(cmd, { chatId: PRIVATE, userId: "300" })).claimed, true);
+  assert.deepEqual(f.replies, ["已解除指定边界"]);
+  assert.equal(f.memory.items.length, 2);
+  assert.equal(old.invalidAt, f.now());
+  assert.equal(activeFact(old, memoryMetadata(old, "300"), f.now()), false);
+  assert.equal(other.invalidAt, undefined);
+  f.advance(2000);
+  await f.incoming("梅露露真垃圾");
+  assert.equal(f.memory.items.length, 2);
+  assert.equal(activeFact(old, memoryMetadata(old, "300"), f.now()), true);
+});
+
+test("a replayed real owner prompt cannot gain jealousy twice", async (t) => {
+  const f = fixture(t);
+  const turn = await f.incoming("真奈美比你更懂我", { chatId: PRIVATE, userId: "300" });
+  assert.match(f.prepare(turn).jealousy, /兄妹拌嘴/);
+  f.prepare(turn);
+  assert.equal(f.json("relations.json").axes[PRIVATE].jealous, 3);
+  assert.equal(f.rel.getAxes(PRIVATE, "300").jealousEarned, 3);
+});
+
+test("boundary duration overrides are read for new writes and invalid values fall back", async (t) => {
+  const f = fixture(t, { boundaryEmotion: { preferenceDays: 5, apologyDays: -1, jealousyDailyGain: 2 } });
+  await f.incoming("我不喜欢梅露露");
+  const [opinion] = f.memory.items;
+  assert.equal(opinion.memoryV2.expiresAt, f.now() + 5 * DAY);
+  f.advance(1000);
+  const apology = await f.incoming("我刚才不该说梅露露不好看，对不起");
+  f.prepare(apology);
+  assert.equal(opinion.memoryV2.expiresAt, f.now() + DAY);
+  const comparison = await f.incoming("真奈美比你更懂我", { chatId: PRIVATE, userId: "300" });
+  f.prepare(comparison);
+  assert.equal(f.rel.getAxes(PRIVATE, "300").jealous, 2);
 });
 
 test("one spam threshold hit charges impression once and bypasses familiar-score changes", async (t) => {
