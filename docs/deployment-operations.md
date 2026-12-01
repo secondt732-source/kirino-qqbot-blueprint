@@ -68,6 +68,32 @@ curl -fsS "$aurabot_api/state" | jq -e '.ok and (.config.chatModels.groupDefault
 
 每周真人感报告由 `fidelity-review.mjs` 自动生成，可从回环健康总览读取。报告仅存聚合计数。秒回指两秒内，长文指 40 字以上，上课统计用工作日 08:00–12:00，凌晨用北京时间 02:00–06:00。群里有多个可能提问者的回复对排除在统计外。拒绝、反问和情绪尾巴用词面特征估计。它反映的是观察样本，适合趋势复核。
 
+## P0-4 群安静、个人偏好和暂停主动搭话
+
+| 命令 | 生效范围 |
+| --- | --- |
+| `/安静 1h`、`/取消安静` | 本群。暂停普通插话、免 @ 接话和定时搭话，明确 @、引用或呼叫仍走原有回复判定。时长支持分钟和小时，默认 1 小时。 |
+| `/别理我`、`/可以理我` | 本人。暂停收到的主动私聊及群内非明确呼叫的接话。明确请求仍可得到文字回复，语音和表情包在此偏好持续期间抑制。 |
+| `/别语音`、`/可以语音` | 本人的对话轮次。语音优先用已有字幕，只有语音时回退为文字。 |
+| `/别发表情`、`/可以发表情` | 本人的对话轮次。移除表情包，正文照常。 |
+| `/停止主动`、`/恢复主动` | 只接受主人账号。暂停或恢复群聊普通插话和当前线上使用的内置主动搭话调度。 |
+
+前三类个人命令的偏好彼此独立。状态保存于 `modules-data/kirino-chat/quiet.json`，试运行模式拒绝写入。`ext.kirino-chat.quietControlsEnabled` 默认为 `true`，用于群安静和个人偏好。主人暂停主动的授权与状态是独立的代码规则。本方案针对对话出站和内置 `speakup`，群日报、视频或贴吧推送、已设置提醒各走现有入口。
+
+上线需一起发布 `quiet-ctl.mjs`、核心 `index.mjs` 和 `module.json`。按发布流程先备份生产数据根及两个宿主文件，校验备份，并将蓝图变更与生产文件三方合并。以下命令由部署人员在维护窗口执行。
+
+```bash
+aurabot_host=~/vendor/dsh-aurabot-qq
+node scripts/patch-aurabot-quiet.mjs "$aurabot_host"
+node --check "$aurabot_host/src/chat/hub.js"
+node --check "$aurabot_host/src/modules/speakup/index.js"
+sudo systemctl restart dsh-aurabot
+curl -fsS http://127.0.0.1:16190/aurabot/api/memory/overview \
+  | jq -e '.ok and (.systems["quiet-ctl"].status == "ok")'
+```
+
+回滚时先按发布备份恢复这批核心模块文件，再运行 `node scripts/patch-aurabot-quiet.mjs --revert "$aurabot_host"`，重启并核对健康总览。保留 `quiet.json`，便于重新启用时沿用已有偏好。
+
 ## 一致性备份
 
 在维护窗口用有权操作 systemd 服务的部署账号运行。先准备一个数据目录之外、仅运维人员可访问的目标目录。脚本短暂停止写入服务，复制同一时点的数据库与模块数据，在复制完成后恢复原先运行的服务，再验证 SQLite 和生成压缩包。

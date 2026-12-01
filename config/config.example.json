@@ -598,7 +598,8 @@
       "pythonBin": "",
       "gatewayContainer": "kirino-snowluma",
       "onebotStandardOnly": false,
-      "textKaomojiChance": 0.14
+      "textKaomojiChance": 0.14,
+      "quietControlsEnabled": true
     },
     "group-daily": {
       "pythonBin": ""

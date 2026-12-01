@@ -10,7 +10,7 @@ const files = [
   "reconnect-catchup", "health-cmd", "hippocampus", "essence-like", "typing-presence", "weather-chiba",
   "img-bridge", "cold-war", "social-radar", "emoji-react", "expression-learner", "memory-graph",
   "profile-learner", "memory-pack", "gif-grid", "kirino-expressions", "voice-stt", "bili-parser",
-  "active-poke", "gal-bgm", "media-guard", "forward-reader", "selfie", "impression", "fidelity-review",
+  "active-poke", "gal-bgm", "media-guard", "forward-reader", "selfie", "impression", "fidelity-review", "quiet-ctl",
 ];
 const imports = await Promise.allSettled(files.map((file) => import("./" + file + ".mjs")));
 const modules = new Map(files.map((file, index) => [file, imports[index]]));
@@ -163,8 +163,10 @@ export default {
     add("selfie", "selfie", "registerKirinoSelfie");
     add("deai", "deai", "registerDeAi", { bond, relationship: rel });
     add("fidelity-review", "fidelity-review", "registerFidelityReview");
+    const quiet = add("quiet-ctl", "quiet-ctl", "registerQuietControls");
 
     return {
+      quiet,
       memoryScopes() {
         const graphHealth = graph?.health();
         return {
