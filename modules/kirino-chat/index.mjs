@@ -10,7 +10,7 @@ const files = [
   "reconnect-catchup", "health-cmd", "hippocampus", "essence-like", "typing-presence", "weather-chiba",
   "img-bridge", "cold-war", "social-radar", "emoji-react", "expression-learner", "memory-graph",
   "profile-learner", "memory-pack", "gif-grid", "kirino-expressions", "voice-stt", "bili-parser",
-  "active-poke", "gal-bgm", "media-guard", "forward-reader", "selfie", "impression", "fidelity-review", "quiet-ctl", "time-windows", "voice-tail", "voice-replies", "interaction-events",
+  "active-poke", "gal-bgm", "media-guard", "forward-reader", "selfie", "impression", "fidelity-review", "quiet-ctl", "time-windows", "voice-tail", "voice-replies", "interaction-events", "experience-settings",
 ];
 const imports = await Promise.allSettled(files.map((file) => import("./" + file + ".mjs")));
 const modules = new Map(files.map((file, index) => [file, imports[index]]));
@@ -105,6 +105,7 @@ export default {
       child.on("reply/items", smartBubbleLimit);
     });
     registry.start("memory-cycle", registerMemoryCycle);
+    const experience = add("experience-settings", "experience-settings", "registerExperienceSettings");
     add("rhythm", "behavior", "registerRhythm");
     add("presence", "behavior", "registerPresence");
     let coldWar;
@@ -114,7 +115,7 @@ export default {
     const rel = add("relationship", "relationship", "registerRelationship", {
       interactions, readRepair: interactions ? (chatId, uid) => bond?.repairView(chatId, uid) : undefined,
     });
-    bond = add("bond", "bond", "registerBond", { interactions });
+    bond = add("bond", "bond", "registerBond", { interactions, experience });
     let controls;
     const learner = add("profile-learner", "profile-learner", "registerProfileLearner", {
       bond: bond?.view,
@@ -143,7 +144,7 @@ export default {
     const graph = add("memory-graph", "memory-graph", "registerMemoryGraph");
     add("group-eq", "group-eq", "registerGroupEq");
     const lifeMem = add("life-memory", "life-memory", "registerLifeMemory");
-    circadian = add("circadian", "circadian", "registerCircadian", lifeMem);
+    circadian = add("circadian", "circadian", "registerCircadian", lifeMem, { experience });
     add("herd-echo", "herd-echo", "registerHerdEcho");
     add("typo-humanizer", "typo-humanizer", "registerTypoHumanizer");
     add("link-reader", "link-reader", "registerLinkReader");
@@ -158,7 +159,7 @@ export default {
     add("social-radar", "social-radar", "registerSocialRadar");
     add("emoji-react", "emoji-react", "registerEmojiReact");
     add("gif-grid", "gif-grid", "registerGifGrid");
-    add("kirino-expressions", "kirino-expressions", "registerKirinoExpressions", rel?.replyContext);
+    add("kirino-expressions", "kirino-expressions", "registerKirinoExpressions", rel?.replyContext, { experience });
     add("voice-stt", "voice-stt", "registerVoiceStt");
     add("bili-parser", "bili-parser", "registerBiliParser");
     add("active-poke", "active-poke", "registerActivePoke");
@@ -175,7 +176,7 @@ export default {
     });
     add("typing-presence", "typing-presence", "registerTypingPresence");
     add("voice-tail", "voice-tail", "registerVoiceTail");
-    add("voice-replies", "voice-replies", "registerVoiceReplies", deai);
+    add("voice-replies", "voice-replies", "registerVoiceReplies", { ...deai, experience });
 
     return {
       quiet,

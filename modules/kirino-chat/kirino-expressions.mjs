@@ -1,8 +1,9 @@
 // 高坂桐乃二次元颜文字情绪同步引擎（基于 GitHub kaomojikan/kaomoji-data 精选 315 条）
 // 1. 语音回复（<voice>[emo]</voice>）后的中文情绪意译，100% 同步配上对应情绪的日式二次元颜文字（自动替换系统 Emoji 💢😳 等）
 // 2. 纯文字的颜文字和网聊符号共用低概率、冷却及最少轮次间隔
-// 3. 停用自动附发图片表情包；保留 `/颜文字 [情绪]` 查看词库指令
+// 3. 按配置和冷却自动附发表情包；保留 `/颜文字 [情绪]` 查看词库指令
 
+import { stickerReplySettings } from "./experience-settings.mjs";
 import { aurabotPath, gatewayExtensionsEnabled } from "./runtime.mjs";
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -71,7 +72,7 @@ export function expressionChance(value) {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(0.15, Math.max(0, value)) : 0.14;
 }
 
-export function registerKirinoExpressions(api, replyContext) {
+export function registerKirinoExpressions(api, replyContext, { experience } = {}) {
   api.rule?.(() => "【挑表情审美】只有画质清晰、好玩、贴合二次元/动漫/萌系/傲娇吐槽风格的表情包才用 qq_add_sticker 收进库；若图中是《俺妹》角色（桐乃/黑猫/绫濑/沙织/麻奈实/加奈子/京介/梅露露），命名必须标出角色名（如「桐乃炸毛」「黑猫冷笑」）并把角色名放进 tags；糊图、土味图、低俗图、广告截图、陌生真人照一律无视不收（哥哥明确让你收的除外）。");
   const bank = loadBank(api.dir || HERE);
   const recentByChat = new Map(); // chatId -> string[] (last 8 used)
@@ -438,14 +439,16 @@ export function registerKirinoExpressions(api, replyContext) {
     const inner = ["L2", "L2_PARTNER", "L3"].includes(turn?.tier);
     const surfaceGroup = chatId.startsWith('group:') && !inner;
 
-    // Case 2-Sticker: Pure text reply without sticker -> contextually attach an emotion-matched sticker (~36% on expressive short replies, 45s cooldown) and strip kaomoji (strict 二选一!)
+    // Case 2-Sticker: keep automatic stickers on short plain-text replies.
     const inferredEmo = inferTextEmotion(val, turn?.state || {});
     const stickerElapsed = now - (lastStickerAt.get(chatId) || 0);
-    const stickerChance = inferredEmo ? 0.38 : 0.22;
+    const cfg = api.config?.();
+    const sticker = experience?.read().stickerReplies ?? stickerReplySettings(cfg);
+    const stickerChance = inferredEmo ? sticker.highEmotionChance : sticker.normalChance;
     if (
-      api.config?.()?.stickers?.enabled !== false &&
+      cfg?.stickers?.enabled !== false &&
       val.length <= 55 &&
-      stickerElapsed >= 45_000 &&
+      stickerElapsed >= sticker.cooldownSec * 1000 &&
       Math.random() < stickerChance
     ) {
       const pickedSticker = pickSmartSticker(chatId, val, inferredEmo || 'default');

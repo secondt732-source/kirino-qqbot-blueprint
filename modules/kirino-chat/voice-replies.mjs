@@ -1,24 +1,7 @@
 import { qqId } from "./memory-scope.mjs";
+import { voiceReplySettings } from "./experience-settings.mjs";
 
-const DEFAULTS = {
-  private: { normalChance: 0.20, highEmotionChance: 0.40, cooldownSec: 120, dailyMax: 10 },
-  group: { normalChance: 0.10, highEmotionChance: 0.20, cooldownSec: 240, dailyMax: 5 },
-};
-
-export function voiceReplySettings(config, kind) {
-  const defaults = DEFAULTS[kind];
-  const custom = config?.ext?.["kirino-chat"]?.voiceReplies?.[kind];
-  const get = (key, maximum = Infinity) => {
-    const value = custom?.[key];
-    return Number.isFinite(value) ? Math.max(0, Math.min(maximum, value)) : defaults[key];
-  };
-  return {
-    normalChance: get("normalChance", 1),
-    highEmotionChance: get("highEmotionChance", 1),
-    cooldownSec: get("cooldownSec"),
-    dailyMax: Math.floor(get("dailyMax")),
-  };
-}
+export { voiceReplySettings };
 
 export const VOICE_REPLY_HINT = "只念不超过15字的情绪短句，如「もう！」「うるさいな！」「ありがとうね」。别念数字、链接和专名，拿不准就用文字。";
 const MAX_SPOKEN_CHARS = 15;
@@ -66,7 +49,7 @@ function asText(items, voices, chatId, sanitizeAddress) {
   return restored.length ? restored : [{ kind: "text", value: "这句我先不说了" }];
 }
 
-export function registerVoiceReplies(api, { blocksVoice, sanitizeAddress } = {}) {
+export function registerVoiceReplies(api, { blocksVoice, sanitizeAddress, experience } = {}) {
   const stats = { allowed: 0, textFallbacks: 0 };
   // The host reaches this hook after both explicit-request and automatic text-to-voice conversion.
   api.on("reply/items", (items, info) => {
@@ -86,6 +69,7 @@ export function registerVoiceReplies(api, { blocksVoice, sanitizeAddress } = {})
   });
   api.route("/voice-replies/status", () => ({
     ok: true, maxSpokenChars: MAX_SPOKEN_CHARS, ...stats,
-    private: voiceReplySettings(api.config(), "private"), group: voiceReplySettings(api.config(), "group"),
+    private: experience?.read().voiceReplies.private ?? voiceReplySettings(api.config(), "private"),
+    group: experience?.read().voiceReplies.group ?? voiceReplySettings(api.config(), "group"),
   }));
 }

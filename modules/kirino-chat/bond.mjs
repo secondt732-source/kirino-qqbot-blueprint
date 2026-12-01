@@ -13,6 +13,7 @@ import { promisify } from "node:util";
 import { askLiteJson } from "./sf-lite.mjs";
 import { memberScope } from "./memory-scope.mjs";
 import { applyImpression, impressionTuningEnabled, recoverImpression } from "./impression.mjs";
+import { impressionDeltaSettings } from "./experience-settings.mjs";
 import { isHarassment } from "./cold-war.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -82,7 +83,7 @@ export function initialBondImpression(record, time) {
   };
 }
 
-export function registerBond(api, { interactions } = {}) {
+export function registerBond(api, { interactions, experience } = {}) {
   const python = probePython(api, "印象卡", ["PIL", "typst"]);
   const avatarCache = join(tmpdir(), "kirino-meme-avatars");
   const outputDir = join(tmpdir(), "kirino-bond-out");
@@ -365,9 +366,11 @@ export function registerBond(api, { interactions } = {}) {
     const { key, rec } = getOrCreate(chatId, uid, "", time);
     const initial = initialBondImpression(rec, time);
     const owner = api.isOwner(uid);
-    const tuned = impressionTuningEnabled(api.config());
+    const config = api.config();
+    const tuned = impressionTuningEnabled(config);
+    const deltas = experience?.read().impressionDeltas ?? impressionDeltaSettings(config);
     const recovered = recoverImpression(initial, time, owner, tuned);
-    const next = applyImpression(recovered, signal, time, owner, tuned);
+    const next = applyImpression(recovered, signal, time, owner, tuned, deltas);
     recordImpressionChange(key, "recovery", initial.score, recovered.score, time);
     recordImpressionChange(key, signal, recovered.score, next.score, time, { messageId, text });
     if (managed && ["apology", "help", "praise"].includes(signal)) {

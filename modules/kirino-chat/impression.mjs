@@ -1,10 +1,11 @@
 import { EFFORT_PRAISE_RE, LANDMINE_RE, REAL_HELP_RE } from "./emotion.mjs";
+import { impressionDeltaSettings } from "./experience-settings.mjs";
 import { DAY, groupScope, memberScope, normalizedText, promptSpeaker } from "./memory-scope.mjs";
 import { beijingHour, inTimeWindow, timeWindows } from "./time-windows.mjs";
 
 const BANDS = [0, 15, 35, 55, 80];
 const NAMES = ["avoid", "annoyed", "cool", "normal", "good"];
-const DELTAS = { spam: -8, night: -10, repeat: -6, doublesDown: -12, hurry: -5, help: 10, praise: 4, apology: 8, normal: 2 };
+const DEFAULT_DELTAS = impressionDeltaSettings();
 const MESSAGES = {
   annoyed: "只回一句极短的话 不连骂 不翻旧账",
   cool: "有内容才接 简短直说 不主动延伸",
@@ -58,9 +59,10 @@ export function recoverImpression(record, time, owner = false, tuned = true) {
     used: passed ? 0 : record?.used || 0, counts: passed ? {} : { ...(record?.counts || {}) } };
 }
 
-export function applyImpression(record, signal, time, owner = false, tuned = true) {
+export function applyImpression(record, signal, time, owner = false, tuned = true, deltas = DEFAULT_DELTAS) {
   const state = recoverImpression(record, time, owner, tuned);
-  let delta = DELTAS[signal] || 0;
+  const amount = Object.hasOwn(deltas, signal) ? deltas[signal] : 0;
+  let delta = amount;
   if (signal === "apology" && state.score >= 55) return state;
   if (state.band === 0 && delta > 0 && !["help", "apology"].includes(signal)) return state;
   if (delta > 0) {
@@ -72,7 +74,7 @@ export function applyImpression(record, signal, time, owner = false, tuned = tru
   }
   if (delta < 0 && time - state.first < 3 * DAY) delta /= 2;
   const next = Math.max(owner ? 20 : 0, Math.min(100, state.score + delta));
-  if (!tuned && DELTAS[signal] < 0 && DELTAS[signal] >= -6) state.smallLoss += state.score - next;
+  if (!tuned && amount < 0 && amount >= -6) state.smallLoss += state.score - next;
   state.band = nextBand(state.band, next);
   state.score = next;
   return state;

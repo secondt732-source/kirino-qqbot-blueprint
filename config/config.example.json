@@ -604,10 +604,13 @@
       "deepSleepBehaviorEnabled": true,
       "deepSleepSkipChance": 0.3,
       "voiceTailMs": 400,
+      "experienceSettingsEnabled": true,
       "voiceReplies": {
         "private": { "normalChance": 0.2, "highEmotionChance": 0.4, "cooldownSec": 120, "dailyMax": 10 },
         "group": { "normalChance": 0.1, "highEmotionChance": 0.2, "cooldownSec": 240, "dailyMax": 5 }
       },
+      "stickerReplies": { "normalChance": 0.22, "highEmotionChance": 0.38, "cooldownSec": 45 },
+      "impressionDeltas": { "spam": -8, "night": -10, "repeat": -6, "doublesDown": -12, "hurry": -5, "help": 10, "praise": 4, "apology": 8, "normal": 2 },
       "slangTTL": { "decayDays": 30, "expireDays": 60 },
       "slangRequireOwnerApproval": false,
       "interactionRoutingEnabled": true,

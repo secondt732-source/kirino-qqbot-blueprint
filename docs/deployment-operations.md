@@ -319,6 +319,38 @@ curl -fsS "$aurabot_api/interaction-events/status" | jq -e '.ok and (.handled | 
 
 将 `boundaryEmotionEnabled` 设为 `false` 并重载可恢复之前的分类与衰减算法。已经写入的到期时间和解除标记仍有效。完整代码回退时停写并恢复本批模块文件和配置，再启动检查。只有需要恢复旧数据状态时才另存当前数据后按快照流程恢复。
 
+## P1-6 体验参数热更新与回滚
+
+管理接口只接受本机回环。变更通过 Aurabot 的配置写入接口保存到 `config.json`，常驻进程即可读取。宿主面板保存也会触发审计。手工编辑磁盘文件的内容在宿主下次加载配置时生效。三个参数组均在 `ext.kirino-chat` 下。
+
+| 配置 | 默认值与适用范围 |
+| --- | --- |
+| `voiceReplies` | 主人私聊普通 20%、高情绪 40%、冷却 120 秒、每天 10 次。群聊普通 10%、高情绪 20%、冷却 240 秒、每群每天 5 次。计数用于主动语音提示。 |
+| `stickerReplies` | 自动附加表情包普通 22%、高情绪 38%、冷却 45 秒，沿用宿主表情总开关。 |
+| `impressionDeltas` | `spam` −8、`night` −10、`repeat` −6、`doublesDown` −12、`hurry` −5、`help` +10、`praise` +4、`apology` +8、`normal` +2。原有每日上限、新人折扣和权限限制继续作用。 |
+
+有效值变更写入 `modules-data/kirino-chat/experience-audit.json`，保留最近 100 条，含时间戳、来源、改前值和改后值。应用以审计写入成功为准。审计写失败时继续用上次有效值，状态中的 `pending` 表示宿主配置和生效值不同。审计文件无法读取时，模块使用代码默认值并保留该文件以便恢复。
+
+先用状态接口确认模块路由。标准 Aurabot 1.2.1 在 `/ext/kirino-chat` 下注册，沿用全局短路径的部署用第二个地址。
+
+```bash
+aurabot_api=http://127.0.0.1:16190/aurabot/api
+aurabot_experience="$aurabot_api/ext/kirino-chat/experience"
+if ! curl -fsS "$aurabot_experience/status" | jq -e 'has("current") and has("recentChanges")' >/dev/null; then
+  aurabot_experience="$aurabot_api/experience"
+fi
+curl -fsS "$aurabot_experience/status" | jq -e '.ok and (.pending == false)'
+```
+
+按需更新字段。概率为 `0–1`，印象分扣分为 `-20–0`、加分为 `0–20`。`dailyMax` 填非负整数。回滚命令恢复最近一次有效变更的改前值，同时追加审计记录。再次回滚要等下一次有效变更。
+
+```bash
+curl -fsS -H 'Content-Type: application/json' -d '{"patch":{"stickerReplies":{"normalChance":0.18}}}' "$aurabot_experience/config" | jq -e '.ok and (.current.stickerReplies.normalChance == 0.18)'
+curl -fsS -H 'Content-Type: application/json' -d '{"rollback":true}' "$aurabot_experience/config" | jq -e '.ok and (.recentChanges[0].source == "rollback")'
+```
+
+上线前停写并校验快照，备份现有 `config.json` 已登记的体验参数。将本批 `experience-settings.mjs`、`index.mjs`、`bond.mjs`、`impression.mjs`、`circadian.mjs`、`voice-replies.mjs`、`kirino-expressions.mjs` 和 `module.json` 与生产三方合并。启动后确认体验参数状态与预期相符。`experienceSettingsEnabled` 默认 `true`，设为 `false` 并加载后采用原表情包概率和印象分增减值，已有 `voiceReplies` 配置仍生效。完整回退时停写并恢复本批代码与配置，保留审计文件供核对。
+
 ## 一致性备份
 
 在维护窗口用有权操作 systemd 服务的部署账号运行。先准备一个数据目录之外、仅运维人员可访问的目标目录。脚本短暂停止写入服务，复制同一时点的数据库与模块数据，在复制完成后恢复原先运行的服务，再验证 SQLite 和生成压缩包。

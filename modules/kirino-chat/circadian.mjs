@@ -245,7 +245,7 @@ export function normalizeSlotObj(raw, fb, isWeekend = false) {
   return fb;
 }
 
-export function registerCircadian(api, lifeMem = null, { clock = Date.now, random = Math.random } = {}) {
+export function registerCircadian(api, lifeMem = null, { clock = Date.now, random = Math.random, experience } = {}) {
   const planFile = api.dataDir("daily-life.json");
   const milestoneFile = api.dataDir("milestones.json");
   if (!existsSync(milestoneFile)) {
@@ -478,7 +478,7 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
       Boolean(userOnly) && !ALREADY_VOICE_RE.test(userOnly) && !VOICE_SKIP_RE.test(userOnly);
 
     if (isPrivateOwner && canSpontaneousVoice) {
-      const settings = voiceReplySettings(config, "private");
+      const settings = experience?.read().voiceReplies.private ?? voiceReplySettings(config, "private");
       const cooled = at - lastPrivateVoiceAt >= settings.cooldownSec * 1000;
       if (cooled && voiceCountToday < settings.dailyMax) {
         const isHot = slotId === "late_night" || slotId === "early_morning" || GREET_OR_SLEEP_RE.test(userOnly) || HIGH_EMO_VOICE_RE.test(userOnly);
@@ -491,7 +491,7 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
         }
       }
     } else if (info.chat.kind === "group" && canSpontaneousVoice) {
-      const settings = voiceReplySettings(config, "group");
+      const settings = experience?.read().voiceReplies.group ?? voiceReplySettings(config, "group");
       const cid = String(info.chat.chatId || "");
       const used = groupVoiceCount.get(cid) || 0;
       const cooled = at - (groupVoiceLastAt.get(cid) || 0) >= settings.cooldownSec * 1000;
