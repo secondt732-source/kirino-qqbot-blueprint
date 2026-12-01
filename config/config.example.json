@@ -610,7 +610,9 @@
       },
       "slangTTL": { "decayDays": 30, "expireDays": 60 },
       "slangRequireOwnerApproval": false,
-      "interactionRoutingEnabled": true
+      "interactionRoutingEnabled": true,
+      "coldWarLadderEnabled": true,
+      "coldWar": { "strikeWindowSec": 600, "firstSec": 300, "secondSec": 1800, "ownerSec": 120 }
     },
     "group-daily": {
       "pythonBin": ""

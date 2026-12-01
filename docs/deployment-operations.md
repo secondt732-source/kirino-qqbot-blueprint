@@ -237,6 +237,27 @@ curl -fsS "$aurabot_api/interaction-events/status" | jq -e '.ok and (.handled | 
 
 完整回退时停写，从本批备份恢复模块文件和本批配置，再启动并核对总览。新写入的情绪时间和修复时间使用兼容字段，回退时保留备份以便复核。
 
+## P1-2 跨群冷战阶梯
+
+同一账号在任意已允许的群内，十分钟内两次命中骚扰才触发冷战。当天第一档 5 分钟，第二档 30 分钟，第三档到北京时间零点。每次进入时只在触发群发一条说明。到期或接受定向道歉后解除，再次达到触发条件才升档。已触发的档位保留到次日。普通私聊继续按已有回复规则处理。
+
+主人的两分钟例外要求这次触发所用的两次命中都明确指向桐乃。直接 @ 或核验为桐乃在同一群发出的引用消息可以命中例外，带有他人 @、引用核验失败和目标不明按普通阶梯。例外照常累计当日档位。
+
+配置位于 `ext.kirino-chat`，默认 `coldWarLadderEnabled: true`。`coldWar` 下的 `strikeWindowSec`、`firstSec`、`secondSec`、`ownerSec` 默认分别为 `600`、`300`、`1800`、`120`。关闭 `coldWarLadderEnabled` 后按原单群冷战判定。
+
+沿用 `modules-data/kirino-chat/cold-war-flags.json`，原有标记继续可读。首次命中后增加持久化的阶梯状态，重启可恢复。状态接口对账号和有记录的群使用摘要标识。`/impression/status` 只读取各档数量和近期触发摘要。
+
+上线前停写，校验含 `cold-war-flags.json` 的数据快照。三方合并 `cold-war.mjs`、`impression.mjs`、`index.mjs`、`module.json` 与本批配置。应用后启动服务，核对回环状态。
+
+```bash
+sudo systemctl start dsh-aurabot
+aurabot_api=http://127.0.0.1:16190/aurabot/api
+curl -fsS "$aurabot_api/cold-war/status" | jq -e '.ok and .shared and (.settings.firstSec == 300) and (.settings.secondSec == 1800)'
+curl -fsS "$aurabot_api/impression/status" | jq -e '.ok and (.coldWarEscalations.levels | type == "object")'
+```
+
+完整回退时停写，从本批备份恢复模块文件和本批配置，再启动并验证状态。原标记之外的阶梯字段随数据备份保留。
+
 ## 一致性备份
 
 在维护窗口用有权操作 systemd 服务的部署账号运行。先准备一个数据目录之外、仅运维人员可访问的目标目录。脚本短暂停止写入服务，复制同一时点的数据库与模块数据，在复制完成后恢复原先运行的服务，再验证 SQLite 和生成压缩包。

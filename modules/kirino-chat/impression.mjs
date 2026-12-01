@@ -95,7 +95,7 @@ export function impressionPolicy(band, text, owner, random = Math.random) {
   return substantive && random() < (band === 1 ? 0.25 : 0.5);
 }
 
-export function registerImpression(api, { bond, relationship, replyMode, interactions, random = Math.random, now = Date.now } = {}) {
+export function registerImpression(api, { bond, relationship, replyMode, interactions, coldWar, random = Math.random, now = Date.now } = {}) {
   const recent = new Map();
   const permission = new WeakMap();
   if (!bond?.applyImpression) throw new Error("缺少好感数据接口");
@@ -175,5 +175,6 @@ export function registerImpression(api, { bond, relationship, replyMode, interac
   });
   api.route("/impression/status", () => ({ ok: true, distribution: bond.impressionDistribution(now()),
     ...(interactions ? { harassmentEvents: interactions.harassmentCount() } : {}),
+    ...(coldWar ? { coldWarEscalations: coldWar.escalationSummary() } : {}),
   }));
 }

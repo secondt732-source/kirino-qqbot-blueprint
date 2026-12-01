@@ -154,7 +154,7 @@ export default {
     add("weather-chiba", "weather-chiba", "registerChibaWeather");
     add("img-bridge", "img-bridge", "registerImgBridge");
     coldWar = add("cold-war", "cold-war", "registerColdWar", { interactions });
-    add("impression", "impression", "registerImpression", { bond, relationship: rel, replyMode: circadian?.replyMode, interactions });
+    add("impression", "impression", "registerImpression", { bond, relationship: rel, replyMode: circadian?.replyMode, interactions, coldWar });
     add("social-radar", "social-radar", "registerSocialRadar");
     add("emoji-react", "emoji-react", "registerEmojiReact");
     add("gif-grid", "gif-grid", "registerGifGrid");
