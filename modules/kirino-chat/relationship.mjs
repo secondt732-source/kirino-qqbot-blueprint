@@ -36,7 +36,7 @@ export function migrateRelationshipUsers(users, bonds, ownerQQ, allowedGroups = 
   return { next, legacy };
 }
 
-export function registerRelationship(api, { now = Date.now } = {}) {
+export function registerRelationship(api, { now = Date.now, interactions, readRepair } = {}) {
   const file = api.dataDir("relations.json");
   const chatTurns = new Map();
   const replyTurns = new Map();
@@ -110,6 +110,29 @@ export function registerRelationship(api, { now = Date.now } = {}) {
     }
   }
 
+  function recordInteraction(msg, event) {
+    const { chatId, userId: uid } = msg;
+    const { scope, at, type } = event;
+    if (type === "boundary") {
+      rememberBoundary(chatId, uid, scope, event.boundary, at);
+      event.reaction = { level: "strong", cue: "一句短回复划清这条边界 对事不辱骂" };
+    } else if (type === "landmine") {
+      const axisKey = groupScope(chatId) ? scope : chatId;
+      const reaction = nextEmotion(store.axes[axisKey], "", at, { mode: "landmine" });
+      store.axes[axisKey] = reaction.state;
+      saveObject(file, store);
+      event.reaction = reaction;
+    }
+  }
+
+  function projectedAxes(chatId, uid, axes) {
+    const repair = readRepair?.(chatId, uid);
+    if (axes?.tailLeft && repair?.at >= (axes.hurtAt || axes.updatedAt)) {
+      return { ...axes, tailLeft: 0, tailUntil: 0 };
+    }
+    return axes;
+  }
+
   function atmosphereAt(group, time) {
     const row = store.atmosphere[group];
     return row ? row.value * 2 ** (-Math.max(0, time - row.updatedAt) / 1_800_000) : 0;
@@ -133,22 +156,42 @@ export function registerRelationship(api, { now = Date.now } = {}) {
     const cfg = api.config();
     const scope = memberScope(chatId, uid, cfg.ownerQQ);
     const time = now();
-    const tier = resolveTier(uid, chatId, text, advance, Boolean(group));
+    const event = interactions?.forTurn(info, text);
+    const protectedEvent = event && event.type !== "ordinary";
+    const ownText = interactions ? event?.text || "" : text;
+    const tier = resolveTier(uid, chatId, ownText, advance && !protectedEvent, Boolean(group));
     const axisKey = group ? scope : chatId;
     const turns = (chatTurns.get(scope || chatId) || 0) + Number(advance);
     let result;
     let jealousy = "";
     if (advance && scope) {
-      result = nextEmotion(store.axes[axisKey], text, time);
-      if (scope === "private:owner" && qqId(info.senderId) === qqId(cfg.ownerQQ)) {
-        const axis = nextJealousy(result.state, text, time);
+      const storedAxes = store.axes[axisKey];
+      const axes = projectedAxes(chatId, uid, storedAxes);
+      if (protectedEvent) {
+        const repair = readRepair?.(chatId, uid);
+        const repairTurn = repair?.at === event.at && event.type === "impression";
+        const repairedTail = axes !== storedAxes;
+        const canSoften = repairTurn && !event.repairShown && (repairedTail ||
+          (repair.signal === "help" && repair.at - repair.previous >= 6 * 3600_000));
+        if (canSoften) event.repairShown = true;
+        const reaction = event.type === "landmine" && repairedTail ? null : event.reaction;
+        result = { ...reaction, state: decayEmotion(axes, time) };
+        if (canSoften) Object.assign(result, { level: "repair", cue: "别扭地缓和一次 留一点嘴硬 随后自然回落" });
+      } else {
+        result = nextEmotion(axes, ownText, time, interactions ? { mode: "ordinary" } : undefined);
+      }
+      if (!protectedEvent && scope === "private:owner" && qqId(info.senderId) === qqId(cfg.ownerQQ)) {
+        const axis = nextJealousy(result.state, ownText, time);
         Object.assign(result.state, axis);
         if (axis.jealous >= 2 && !result.tail && !["strong", "repair"].includes(result.level)) {
           jealousy = "【兄妹拌嘴】可阴阳怪气两句，再把话头拉回自己";
         }
       }
-      store.axes[axisKey] = result.state;
-      rememberBoundary(chatId, uid, scope, result.boundary, time);
+      if (!protectedEvent) {
+        store.axes[axisKey] = result.state;
+        if (!interactions) rememberBoundary(chatId, uid, scope, result.boundary, time);
+        saveObject(file, store);
+      }
       chatTurns.set(scope, turns);
       for (const [key, old] of replyTurns) if (old.expiresAt <= time) replyTurns.delete(key);
       const key = turnKey(chatId, text);
@@ -157,7 +200,6 @@ export function registerRelationship(api, { now = Date.now } = {}) {
         tier: filming ? "L0" : tier, scope, state: result.state, tail: result.tail, level: result.level,
         expiresAt: time + 300_000, ambiguous: Boolean(previous && (previous.scope !== scope || previous.ambiguous)),
       });
-      saveObject(file, store);
     }
     return { tier, style: TIER_PROMPTS[tier], axes: emotionHint(result, tier, atmosphereAt(group, time)), jealousy, anchor: advance && turns % 10 === 0 };
   }
@@ -205,11 +247,11 @@ export function registerRelationship(api, { now = Date.now } = {}) {
     return summary;
   });
   return {
-    resolveTier, prepare, characterHints, forget, replyContext,
+    resolveTier, prepare, characterHints, forget, replyContext, recordInteraction,
     getAxes(chatId, uid) {
       const scope = groupScope(chatId) ? memberScope(chatId, uid, api.config().ownerQQ) : chatId;
       const time = now();
-      const axes = decayEmotion(store.axes[scope], time);
+      const axes = decayEmotion(projectedAxes(chatId, uid, store.axes[scope]), time);
       if (memberScope(chatId, uid, api.config().ownerQQ) === "private:owner") Object.assign(axes, nextJealousy(axes, "", time));
       return axes;
     },

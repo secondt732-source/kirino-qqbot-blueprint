@@ -81,7 +81,7 @@ export function initialBondImpression(record, time) {
   };
 }
 
-export function registerBond(api) {
+export function registerBond(api, { interactions } = {}) {
   const python = probePython(api, "印象卡", ["PIL", "typst"]);
   const avatarCache = join(tmpdir(), "kirino-meme-avatars");
   const outputDir = join(tmpdir(), "kirino-bond-out");
@@ -271,6 +271,11 @@ export function registerBond(api) {
     }
     rec.msgs++;
     rec.updatedAt = Date.now();
+    const event = interactions?.forMessage(msg);
+    if (event && event.type !== "ordinary") {
+      scheduleSave();
+      return false;
+    }
     if (/^\[(?:图片|动画表情|表情|表情包|合并转发|视频)\]/.test(rawText) || (msg.images && msg.images.length > 0)) {
       rec.mediaMsgs = (rec.mediaMsgs || 0) + 1;
     } else if (rawText && rawText.length >= 2) {
@@ -331,11 +336,15 @@ export function registerBond(api) {
     return recoverImpression(initialBondImpression(store.records[scope], time), time, api.isOwner(uid));
   }
 
-  function changeImpression(chatId, uid, signal, time) {
+  function changeImpression(chatId, uid, signal, time, { managed = false } = {}) {
     const { rec } = getOrCreate(chatId, uid);
     const { score, ...state } = applyImpression(initialBondImpression(rec, time), signal, time, api.isOwner(uid));
     rec.impression = score;
     rec.impressionState = state;
+    if (managed && ["apology", "help", "praise"].includes(signal)) {
+      const previous = rec.impressionRepair?.at || 0;
+      rec.impressionRepair = { at: time, signal, previous };
+    }
     scheduleSave();
     return { score, ...state };
   }
@@ -386,5 +395,6 @@ export function registerBond(api) {
     writeFileSync(join(outputDir, "last_bond_smoke.png"), buf);
     return { ok: true, bytes: buf.length, score: rec.score, tags: rec.tags, verdict: rec.verdict };
   });
-  return { view, forget, status, impressionView, applyImpression: changeImpression, takeImpressionJab, impressionDistribution, harassment: isHarassment };
+  const repairView = (chatId, uid) => store.records[memberScope(chatId, uid, api.config().ownerQQ)]?.impressionRepair;
+  return { view, forget, status, impressionView, repairView, applyImpression: changeImpression, takeImpressionJab, impressionDistribution, harassment: isHarassment };
 }

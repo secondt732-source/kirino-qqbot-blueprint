@@ -81,6 +81,12 @@ export function impressionSignal(text, recent, time, upset = false, windows = ti
   return key.length >= 2 && !HURRY_RE.test(text) ? "normal" : "";
 }
 
+export function advanceImpressionHistory(text, time, recent) {
+  const active = recent.filter((row) => time - row.at < 180_000);
+  if (JOKE_RE.test(text)) return active;
+  return [...active, { at: time, key: normalizedText(text), hurry: HURRY_RE.test(text) }].slice(-12);
+}
+
 export function impressionPolicy(band, text, owner, random = Math.random) {
   if (owner || band >= 3) return true;
   if (sincereApology(text) || REAL_HELP_RE.test(text)) return true;
@@ -89,7 +95,7 @@ export function impressionPolicy(band, text, owner, random = Math.random) {
   return substantive && random() < (band === 1 ? 0.25 : 0.5);
 }
 
-export function registerImpression(api, { bond, relationship, replyMode, random = Math.random, now = Date.now } = {}) {
+export function registerImpression(api, { bond, relationship, replyMode, interactions, random = Math.random, now = Date.now } = {}) {
   const recent = new Map();
   const permission = new WeakMap();
   if (!bond?.applyImpression) throw new Error("缺少好感数据接口");
@@ -103,11 +109,18 @@ export function registerImpression(api, { bond, relationship, replyMode, random 
   // Count direct interaction when the host makes a group decision; owner private turns never lose replies.
   function update(msg, text, time) {
     const scope = scopeFor(msg);
-    if (!scope || bond.harassment(text)) return null;
+    if (!scope) return null;
+    if (interactions) {
+      const event = interactions.forMessage(msg);
+      interactions.noteImpressionInput(event);
+      if (!interactions.take(event, "ordinary", "impression")) return null;
+      return bond.applyImpression(msg.chatId, msg.userId, event.signal, event.at, { managed: true });
+    }
+    if (bond.harassment(text)) return null;
     for (const [key, rows] of recent) if (time - rows.at(-1)?.at >= 180_000) recent.delete(key);
     const history = recent.get(scope) || [];
     const signal = impressionSignal(text, history, time, relationship?.getAxes(msg.chatId, msg.userId)?.tailLeft > 0, timeWindows(api.config()));
-    if (!JOKE_RE.test(text)) recent.set(scope, [...history, { at: time, key: normalizedText(text), hurry: HURRY_RE.test(text) }].slice(-12));
+    recent.set(scope, advanceImpressionHistory(text, time, history));
     return bond.applyImpression(msg.chatId, msg.userId, signal, time);
   }
 
@@ -140,7 +153,9 @@ export function registerImpression(api, { bond, relationship, replyMode, random 
     const tier = relationship?.resolveTier(uid, chatId, "", false, true) || "L0";
     const soft = ["L0", "L1"].includes(tier) || replyMode?.(info.chat, uid)?.filming;
     const replyTurn = relationship?.replyContext({ chatId, userText: info.queryText });
-    const allowJab = state.band === 1 && !soft && replyTurn?.scope === scope && bond.takeImpressionJab(chatId, uid, time);
+    const event = interactions?.forTurn(info, info.queryText);
+    const owned = !event || ["ordinary", "impression"].includes(event.type);
+    const allowJab = owned && state.band === 1 && !soft && replyTurn?.scope === scope && bond.takeImpressionJab(chatId, uid, time);
     if (allowJab) permission.set(replyTurn, true);
     const note = soft ? "保持表世界礼貌 短句 不毒舌" : allowJab ? "只回一句极短 可顶一句 不连骂" : intent;
     return [{ type: "text", text: "【本轮】" + note }, ...content];
@@ -158,5 +173,7 @@ export function registerImpression(api, { bond, relationship, replyMode, random 
     }
     return band === 1 ? "嗯 知道了" : "嗯";
   });
-  api.route("/impression/status", () => ({ ok: true, distribution: bond.impressionDistribution(now()) }));
+  api.route("/impression/status", () => ({ ok: true, distribution: bond.impressionDistribution(now()),
+    ...(interactions ? { harassmentEvents: interactions.harassmentCount() } : {}),
+  }));
 }

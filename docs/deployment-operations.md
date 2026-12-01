@@ -212,6 +212,31 @@ curl -fsS "$aurabot_api/expr/status" | jq -e '.ok and (.decayDays == 30) and (.e
 
 完整回退时停写并另存当前黑话状态，再从本批快照恢复 `group-slang.json`、模块与本批配置。保留当前副本供核对升级后收到的拒学和审批记录，再启动服务并复查总览。
 
+## P1-1 单条消息的处罚归口
+
+按原始会话、发言人和消息编号识别事件，五分钟内重复投递只处理一次。群聊合并回复时读取原始发言人的事件。任何一条消息只执行其最高优先级的动作。
+
+| 优先级 | 事件 | 写入方 |
+| --- | --- | --- |
+| 1 | 骚扰 | 冷战。印象分状态只读取骚扰次数。 |
+| 2 | 冷战期间向桐乃定向道歉 | 冷战，提前解除。 |
+| 3 | 逼二选一、当众羞辱作品 | 长期边界。 |
+| 4 | 普通踩雷 | 当前会话发言人的三轴情绪。 |
+| 5 | 刷屏、深夜连扰、重复问题、催回复、实质帮助、认真道歉、夸到点上 | 印象分。语气可读取修复结果。 |
+
+`ext.kirino-chat.interactionRoutingEnabled` 默认为 `true`。设为 `false` 后重新加载模块或重启，可恢复旧判定。`/interaction-events/status` 返回当次运行的事件计数。
+
+上线前停写并校验快照。将 `interaction-events.mjs`、`bond.mjs`、`cold-war.mjs`、`emotion.mjs`、`impression.mjs`、`relationship.mjs`、`index.mjs` 和 `module.json` 与生产模块三方合并。应用后启动服务并检查。
+
+```bash
+sudo systemctl start dsh-aurabot
+aurabot_api=http://127.0.0.1:16190/aurabot/api
+curl -fsS "$aurabot_api/memory/overview" | jq -e '.ok and (.systems["interaction-events"].status == "ok") and (.systems["interaction-observer"].status == "ok")'
+curl -fsS "$aurabot_api/interaction-events/status" | jq -e '.ok and (.handled | type == "object")'
+```
+
+完整回退时停写，从本批备份恢复模块文件和本批配置，再启动并核对总览。新写入的情绪时间和修复时间使用兼容字段，回退时保留备份以便复核。
+
 ## 一致性备份
 
 在维护窗口用有权操作 systemd 服务的部署账号运行。先准备一个数据目录之外、仅运维人员可访问的目标目录。脚本短暂停止写入服务，复制同一时点的数据库与模块数据，在复制完成后恢复原先运行的服务，再验证 SQLite 和生成压缩包。

@@ -45,7 +45,7 @@ export function decayEmotion(record, time) {
   return { ...record, ...axes, updatedAt: time, tailLeft: record.tailUntil > time ? record.tailLeft || 0 : 0 };
 }
 
-export function nextEmotion(record, text, time) {
+export function nextEmotion(record, text, time, { mode } = {}) {
   const state = decayEmotion(record, time);
   let cue = "";
   let tail = false;
@@ -56,19 +56,21 @@ export function nextEmotion(record, text, time) {
     state.rival = clamp(state.rival + rival);
     state.halfLife = halfLife;
   };
-  const boundary = lastingBoundary(text);
-  const help = REAL_HELP_RE.test(text);
+  const legacy = mode === undefined;
+  const boundary = legacy ? lastingBoundary(text) : null;
+  const help = legacy && REAL_HELP_RE.test(text);
   const praise = EFFORT_PRAISE_RE.test(text);
-  const apology = APOLOGY_RE.test(text);
-  if ((apology || help || praise) && state.tailLeft) {
+  const apology = legacy && APOLOGY_RE.test(text);
+  if (legacy && (apology || help || praise) && state.tailLeft) {
     state.tailLeft = 0;
     alter(-2, 2, -1);
     cue = "别扭地缓和一次 留一点嘴硬 随后自然回落";
     level = "repair";
-  } else if (LANDMINE_RE.test(text) || boundary) {
+  } else if (mode === "landmine" || (legacy && (LANDMINE_RE.test(text) || boundary))) {
     alter(3, -1, 2, STRONG);
     state.tailLeft = 3;
     state.tailUntil = time + TAIL_LIFE;
+    state.hurtAt = time;
     cue = "被戳到雷点 一句短而冲的反驳 对事不辱骂";
     level = "strong";
   } else if (state.tailLeft) {

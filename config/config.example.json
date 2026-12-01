@@ -609,7 +609,8 @@
         "group": { "normalChance": 0.1, "highEmotionChance": 0.2, "cooldownSec": 240, "dailyMax": 5 }
       },
       "slangTTL": { "decayDays": 30, "expireDays": 60 },
-      "slangRequireOwnerApproval": false
+      "slangRequireOwnerApproval": false,
+      "interactionRoutingEnabled": true
     },
     "group-daily": {
       "pythonBin": ""

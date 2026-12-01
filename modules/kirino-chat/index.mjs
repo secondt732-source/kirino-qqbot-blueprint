@@ -10,7 +10,7 @@ const files = [
   "reconnect-catchup", "health-cmd", "hippocampus", "essence-like", "typing-presence", "weather-chiba",
   "img-bridge", "cold-war", "social-radar", "emoji-react", "expression-learner", "memory-graph",
   "profile-learner", "memory-pack", "gif-grid", "kirino-expressions", "voice-stt", "bili-parser",
-  "active-poke", "gal-bgm", "media-guard", "forward-reader", "selfie", "impression", "fidelity-review", "quiet-ctl", "time-windows", "voice-tail", "voice-replies",
+  "active-poke", "gal-bgm", "media-guard", "forward-reader", "selfie", "impression", "fidelity-review", "quiet-ctl", "time-windows", "voice-tail", "voice-replies", "interaction-events",
 ];
 const imports = await Promise.allSettled(files.map((file) => import("./" + file + ".mjs")));
 const modules = new Map(files.map((file, index) => [file, imports[index]]));
@@ -107,8 +107,14 @@ export default {
     registry.start("memory-cycle", registerMemoryCycle);
     add("rhythm", "behavior", "registerRhythm");
     add("presence", "behavior", "registerPresence");
-    const rel = add("relationship", "relationship", "registerRelationship");
-    const bond = add("bond", "bond", "registerBond");
+    let coldWar;
+    let bond;
+    const interactions = api.config().ext?.["kirino-chat"]?.interactionRoutingEnabled === false ? undefined :
+      add("interaction-events", "interaction-events", "registerInteractionEvents", { coldWar: () => coldWar });
+    const rel = add("relationship", "relationship", "registerRelationship", {
+      interactions, readRepair: interactions ? (chatId, uid) => bond?.repairView(chatId, uid) : undefined,
+    });
+    bond = add("bond", "bond", "registerBond", { interactions });
     let controls;
     const learner = add("profile-learner", "profile-learner", "registerProfileLearner", {
       bond: bond?.view,
@@ -147,8 +153,8 @@ export default {
     add("essence-like", "essence-like", "registerEssenceAndLike");
     add("weather-chiba", "weather-chiba", "registerChibaWeather");
     add("img-bridge", "img-bridge", "registerImgBridge");
-    add("cold-war", "cold-war", "registerColdWar");
-    add("impression", "impression", "registerImpression", { bond, relationship: rel, replyMode: circadian?.replyMode });
+    coldWar = add("cold-war", "cold-war", "registerColdWar", { interactions });
+    add("impression", "impression", "registerImpression", { bond, relationship: rel, replyMode: circadian?.replyMode, interactions });
     add("social-radar", "social-radar", "registerSocialRadar");
     add("emoji-react", "emoji-react", "registerEmojiReact");
     add("gif-grid", "gif-grid", "registerGifGrid");
@@ -164,6 +170,9 @@ export default {
     add("fidelity-review", "fidelity-review", "registerFidelityReview");
     const quiet = add("quiet-ctl", "quiet-ctl", "registerQuietControls");
     const windows = add("time-windows", "time-windows", "registerTimeWindows");
+    if (interactions && rel) add("interaction-observer", "interaction-events", "registerInteractionObserver", {
+      interactions, relationship: rel, canObserve: (scope) => !store?.control(scope).frozenAt,
+    });
     add("typing-presence", "typing-presence", "registerTypingPresence");
     add("voice-tail", "voice-tail", "registerVoiceTail");
     add("voice-replies", "voice-replies", "registerVoiceReplies", deai);

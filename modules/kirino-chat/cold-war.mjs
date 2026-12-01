@@ -7,6 +7,7 @@ import { readObject, saveObject } from "./memory-scope.mjs";
 
 const HARASS_RE = /日死你|草死你|超市你|操你|干死你|操死|母狗|骚货|发骚|舔脚|脱衣服|发裸照|给你草|草你|傻逼桐乃|sb桐乃|滚蛋吧你/i;
 const APOLOGY_RE = /对不起|我错了|错了错了|抱歉|道歉|别生气|原谅我|饶了我|不敢了|赔罪/;
+const REFUSES_APOLOGY_RE = /不(?:会|肯|想|需要)?道歉|拒绝道歉|道歉个[屁鬼]|凭什么.{0,8}道歉/;
 
 const STRIKE_WINDOW_MS = 10 * 60_000;
 const COLD_WAR_MS = 5 * 60_000;
@@ -26,7 +27,7 @@ export function isHarassment(text) {
   return HARASS_RE.test(String(text || ""));
 }
 
-export function registerColdWar(api) {
+export function registerColdWar(api, { interactions, clock = Date.now } = {}) {
   const flagFile = api.dataDir("cold-war-flags.json");
   const globalFlags = readObject(flagFile, {});
   const flagLifetime = 30 * 24 * 3600_000;
@@ -51,11 +52,17 @@ export function registerColdWar(api) {
     const k = keyOf(chatId, uid);
     const until = coldUntil.get(k) || 0;
     if (!until) return false;
-    if (Date.now() >= until) {
+    if (clock() >= until) {
       coldUntil.delete(k);
       return false;
     }
     return true;
+  }
+
+  function canForgive(msg, text) {
+    if (interactions && (msg.atOthers || REFUSES_APOLOGY_RE.test(text))) return false;
+    return msg.kind === "group" && isCold(String(msg.chatId), String(msg.userId)) &&
+      APOLOGY_RE.test(text) && (msg.mentioned || /桐乃/.test(text));
   }
 
   // 1. Detect harassment strikes & apologies in group chats (never lock out owner in private chat)
@@ -66,13 +73,15 @@ export function registerColdWar(api) {
     const text = String(msg.text || msg.wakeText || "").replace(/^@\S+\s*/, "").trim();
     if (!text) return false;
 
-    if (isHarassment(text)) markGlobal(uid, Date.now());
+    const event = interactions?.forMessage(msg);
+    const harassment = interactions ? interactions.take(event, "harassment") : isHarassment(text);
+    if (harassment) markGlobal(uid, event?.at ?? clock());
     if (msg.kind !== "group") return false;
     const k = keyOf(chatId, uid);
 
     // If currently in cold war with this user: check if they apologize!
     if (isCold(chatId, uid)) {
-      if (APOLOGY_RE.test(text) && (msg.mentioned || /桐乃/.test(text))) {
+      if (interactions ? interactions.take(event, "coldApology") : canForgive(msg, text)) {
         coldUntil.delete(k);
         strikes.delete(k);
         stats.forgivenEarly++;
@@ -89,8 +98,8 @@ export function registerColdWar(api) {
     }
 
     // Track offensive harassment directed at Kirino or repeated in group
-    if (!isHarassment(text)) return false;
-    const now = Date.now();
+    if (!harassment) return false;
+    const now = event?.at ?? clock();
     const arr = (strikes.get(k) || []).filter((t) => now - t <= STRIKE_WINDOW_MS);
     arr.push(now);
     strikes.set(k, arr);
@@ -119,7 +128,7 @@ export function registerColdWar(api) {
   });
 
   api.route("/cold-war/status", () => {
-    const now = Date.now();
+    const now = clock();
     const active = [];
     for (const [k, until] of coldUntil) {
       if (until > now) active.push({ key: k, remainSec: Math.round((until - now) / 1000) });
@@ -127,4 +136,5 @@ export function registerColdWar(api) {
     prune(now);
     return { ok: true, active, globalFlags: Object.keys(globalFlags).length, ...stats };
   });
+  return { canForgive };
 }
