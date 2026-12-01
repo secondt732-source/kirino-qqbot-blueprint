@@ -612,6 +612,9 @@
       "dailyBubbleDelayMs": [800, 2000],
       "groupRhythmEnabled": true,
       "groupQuoteWindowSec": 30,
+      "privateReasoningEnabled": true,
+      "privateReasoningFollowupMinutes": 10,
+      "privateReasoningFollowupTurns": 3,
       "voiceReplies": {
         "private": { "normalChance": 0.2, "highEmotionChance": 0.4, "cooldownSec": 120, "dailyMax": 10 },
         "group": { "normalChance": 0.1, "highEmotionChance": 0.2, "cooldownSec": 240, "dailyMax": 5 }

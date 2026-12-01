@@ -398,6 +398,25 @@ sudo systemctl start dsh-aurabot
 
 用 `/behavior/status` 检查 `followupWindowMs` 为 `180000`，并在获准测试群确认单人不引用、多人引用、换题收住和拆条等待。生产端到端延迟须待上线后采样。`ext.kirino-chat.groupRhythmEnabled` 默认开启。将其设为 `false` 并重载会恢复旧行为，并继续读取当时的宿主配置。完整回退时停写，用 `node scripts/patch-aurabot-group-rhythm.mjs --revert "$aurabot_host"` 撤回补丁，恢复本批模块与原配置，再启动复核。
 
+## P1-10 私聊推理档路由
+
+启用后，私聊日常请求 `medium`，人生咨询、情绪冲突、攻略和严肃求助请求 `high`。意图由本地规则判断，使用当轮合并的来信和已有语音转写。系统提示、引文与历史正文不参与判断。同一私聊的短追问默认在 10 分钟内最多延续 3 轮，高档话题可重新开启窗口。换题、超时和新会话会重新判断。
+
+在 `ext.kirino-chat` 合并 `privateReasoningEnabled: true`。省略开关或设为 `false` 时沿用 Aurabot 原有选档。`privateReasoningFollowupMinutes` 默认 10，可设为 1–30。`privateReasoningFollowupTurns` 默认 3，可设为 0–5，设为 0 会关闭短追问续用。已明确给某个私聊指定推理档的配置优先，模型和提供方仍由现有配置选择。生成中的私聊插话保留当前档位，主动搭话和群聊仍按宿主配置选档。
+
+停写并校验快照，备份宿主的 `src/chat/hub.js`、`src/host.js`、模块与生产配置，再三方合并本批改动。阶段 B 和 P1-8、P1-9 的补丁应用后，从蓝图根目录执行：
+
+```bash
+node scripts/patch-aurabot-private-reasoning.mjs "$aurabot_host"
+node --check "$aurabot_host/src/chat/hub.js"
+node --check "$aurabot_host/src/host.js"
+sudo systemctl start dsh-aurabot
+```
+
+在健康总览核对 `private-reasoning` 注册成功，用获准测试会话核对日常闲聊、复杂话题、短追问和换题的实际模型请求。宿主使用模型能力元数据解析请求档位。模型未列出所请求的档位时使用其支持的默认档，模型没有推理能力元数据且宿主支持查询时省略推理档参数。生产模型的实际生效档位以部署后检查为准。
+
+将开关设为 `false` 并重载配置可关闭路由。完整回退时停写，执行 `node scripts/patch-aurabot-private-reasoning.mjs --revert "$aurabot_host"`，恢复本批模块与配置，再启动复核。
+
 ## 一致性备份
 
 在维护窗口用有权操作 systemd 服务的部署账号运行。先准备一个数据目录之外、仅运维人员可访问的目标目录。脚本短暂停止写入服务，复制同一时点的数据库与模块数据，在复制完成后恢复原先运行的服务，再验证 SQLite 和生成压缩包。
