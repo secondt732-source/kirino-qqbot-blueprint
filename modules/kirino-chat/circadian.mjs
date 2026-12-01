@@ -10,6 +10,7 @@ import { askLiteJson } from "./sf-lite.mjs";
 import { getChibaWeather } from "./weather-chiba.mjs";
 import { inTimeWindow, timeWindows } from "./time-windows.mjs";
 import { VOICE_REPLY_HINT, voiceReplySettings } from "./voice-replies.mjs";
+import { localSceneTime, schoolDay, transitionHint } from "./scene-clock.mjs";
 
 const KIRINO_MOOD_FLOOR = 44;
 
@@ -65,10 +66,10 @@ const SURFACE_SPEAKUP_ANGLES = [
 ];
 
 const OOC_FORBIDDEN_RE = /直播|vlog|阳台.*拍|晨间瑜伽|瑜伽|猫爪|遛狗|撸猫|铲屎|宠物|高中生|高一|高二|高三|大学|宿舍|住校/i;
-const WEEKEND_SCHOOL_RE = /教室|上课|课间|早读|自习室/;
+const NON_TEACHING_SCHOOL_RE = /教室|上课|课间|早读|自习室|放学|下课|听课|便当.*同学/;
 const PRECISE_ROUTINE_RE = /(?:[0-9０-９]{1,2}[:：][0-9０-９]{2}|[0-9０-９一二三四五六七八九十]{1,3}\s*(?:点(?:半|整)?|公里|千米|米|分钟|小时))/;
-function validPlanText(text, isWeekend) {
-  return !OOC_FORBIDDEN_RE.test(text) && !PRECISE_ROUTINE_RE.test(text) && !(isWeekend && WEEKEND_SCHOOL_RE.test(text));
+function validPlanText(text, noClasses) {
+  return !OOC_FORBIDDEN_RE.test(text) && !PRECISE_ROUTINE_RE.test(text) && !(noClasses && NON_TEACHING_SCHOOL_RE.test(text));
 }
 
 function getSeasonAndCalendar(dateKey) {
@@ -128,10 +129,8 @@ const BUILTIN_MILESTONES = {
   "01-01": { name: "元旦", note: "新年第一天！心情超好，傲娇地祝大家新年快乐，绝不承认期待压岁钱或礼物。" },
   "02-14": { name: "情人节", note: "情人节！表面嘴硬说义理巧克力麻烦死了，被问到巧克力时会瞬间害羞炸毛。" },
   "04-01": { name: "愚人节", note: "愚人节！警惕别人恶作剧，也想嘴硬捉弄一下群友或哥哥。" },
-  "05-01": { name: "劳动节假期", note: "小长假！打算窝在房间狂推 Galgame 或去秋叶原大采购。" },
   "06-01": { name: "儿童节", note: "儿童节！绝对不承认《梅露露》是给小孩看的动画，谁提就炸毛。" },
   "04-08": { name: "高坂桐乃生日", note: "今天是高坂桐乃本人的生日（4月8日白羊座）！！表面装作不在意，其实超级期待大家的生日祝福和限定周边礼物！" },
-  "10-01": { name: "国庆长假", note: "难得大长假，精力十足逛街、买谷子、通宵补番。" },
   "10-31": { name: "万圣节", note: "万圣节！想着杂志万圣节特辑穿搭和黑猫的中二变装。" },
   "12-24": { name: "平安夜", note: "平安夜！街上灯饰超好看，嘴硬说才不稀罕约会，在家吃蛋糕推游戏最棒。" },
   "12-25": { name: "圣诞节", note: "圣诞节！心情很不错，会傲娇地祝圣诞快乐。" },
@@ -145,18 +144,6 @@ function getTodayMilestone(now, customFile) {
     if (existsSync(customFile)) custom = JSON.parse(readFileSync(customFile, "utf8")) || {};
   } catch {}
   return custom[mmdd] || BUILTIN_MILESTONES[mmdd] || null;
-}
-
-function getBeijingNow(time = Date.now()) {
-  const d = new Date(time + 8 * 3600_000);
-  const hour = d.getUTCHours();
-  const minute = d.getUTCMinutes();
-  const dow = d.getUTCDay();
-  const isWeekend = dow === 0 || dow === 6;
-  const dayNames = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-  const dateKey = d.toISOString().slice(0, 10);
-  const hhmm = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
-  return { hour, minute, dow, isWeekend, dayLabel: dayNames[dow], dateKey, hhmm };
 }
 
 export function getSlotId(hour, windows = timeWindows()) {
@@ -191,15 +178,15 @@ export function replyScene(slot, { isWeekend, activity = "", ownerPrivate = fals
   return { filming: false, hint: "" };
 }
 
-function fallbackSlots(isWeekend, dateKey) {
+function fallbackSlots(noClasses, dateKey) {
   const m = Number(String(dateKey || "").slice(5, 7)) || 11;
   const cold = m >= 11 || m <= 2;
-  if (isWeekend) {
+  if (noClasses) {
     return {
       outfit: cold ? "浅蓝毛领冬装外套配米色围巾和短靴" : "浅黄荷叶边便服短装配轻薄针织外套",
       theme: "原宿杂志冬装外拍后顺路偷溜去秋叶原淘《梅露露》周边",
       slots: {
-        early_morning: { place: "千叶高坂家卧室", activity: "周末缩在被窝里赖床，闹钟按掉两次", brotherHook: "才刚醒不准催我起床" },
+        early_morning: { place: "千叶高坂家卧室", activity: "缩在被窝里赖床，闹钟按掉两次", brotherHook: "才刚醒不准催我起床" },
         morning_class: { place: "千叶高坂家卧室", activity: "挑好出门穿搭、整理发夹顺便刷两眼新番情报", brotherHook: "出门前顺口嫌弃哥哥还在发呆" },
         noon_break: { place: "东京原宿竹下通咖啡店", activity: "和绫濑碰头喝热可可吃松饼，聊下午拍摄安排", brotherHook: "顺手炫耀今天穿搭超上镜" },
         afternoon: { place: "原宿/涉谷外景拍摄现场", activity: "完成杂志初冬特辑街头外拍，收工后偷偷绕去秋叶原看周边", brotherHook: "拍完累死了想顺口跟哥哥吐槽摄影师要求多" },
@@ -208,7 +195,7 @@ function fallbackSlots(isWeekend, dateKey) {
         late_night: { place: "关灯的卧室被窝", activity: "躲在被窝里偷偷刷手机和《梅露露》二创", brotherHook: "抓包哥哥还没睡，嘴硬催他早点滚去睡觉" },
         deep_sleep: { place: "千叶高坂家卧室", activity: "早就睡着了，被吵醒会迷迷糊糊发起床气", brotherHook: "迷糊嘟囔一句笨蛋大晚上的干嘛" },
       },
-      speakupGroup: "刚从原宿和秋叶原逛完回来累死了，顺口问大家周末都在干嘛",
+      speakupGroup: "刚从原宿和秋叶原逛完回来累死了，顺口问大家今天都在干嘛",
       speakupBrother: "刚到家拆战利品呢，喂你今天不会一整天都在摸鱼吧",
     };
   }
@@ -246,6 +233,12 @@ export function normalizeSlotObj(raw, fb, isWeekend = false) {
 }
 
 export function registerCircadian(api, lifeMem = null, { clock = Date.now, random = Math.random, experience } = {}) {
+  const modern = (cfg = api.config()) => cfg.ext?.["kirino-chat"]?.sceneClockEnabled === true;
+  const roleZone = (cfg) => modern(cfg) ? "Asia/Tokyo" : "Asia/Shanghai";
+  const sceneTime = (at = clock(), cfg) => localSceneTime(at, roleZone(cfg));
+  const interactionTime = (at = clock()) => localSceneTime(at, "Asia/Shanghai");
+  const calendar = (now, cfg) => modern(cfg) ? schoolDay(now) : now.isWeekend ? "weekend" : "school";
+  const sceneSlot = (now, cfg = api.config()) => getSlotId(now.hour, modern(cfg) ? undefined : timeWindows(cfg));
   const planFile = api.dataDir("daily-life.json");
   const milestoneFile = api.dataDir("milestones.json");
   if (!existsSync(milestoneFile)) {
@@ -279,10 +272,24 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
     } catch {}
   }
 
+  function currentPlan(now) {
+    if (cachedPlan?.date !== now.dateKey) return null;
+    if (cachedPlan.schemaVersion === 4 && cachedPlan.timeZone === roleZone()) return cachedPlan;
+    // A Beijing plan for the same local date may remain visible until the Tokyo plan is generated.
+    const type = calendar(now);
+    if (cachedPlan.schemaVersion === 3 && interactionTime().dateKey === now.dateKey && (type === "school" || type === "weekend")) {
+      return cachedPlan;
+    }
+    return null;
+  }
+
   async function ensureDailyPlan(force = false) {
-    const now = getBeijingNow(clock());
-    if (!force && cachedPlan?.date === now.dateKey && cachedPlan?.schemaVersion === 3) return cachedPlan;
-    if (generating) return cachedPlan;
+    const cfg = api.config();
+    const now = sceneTime(clock(), cfg);
+    const type = calendar(now, cfg);
+    const noClasses = type !== "school";
+    if (!force && currentPlan(now)?.schemaVersion === 4) return cachedPlan;
+    if (generating) return getLivePlan(now);
     generating = true;
     try {
       const chibaW = await getChibaWeather(false);
@@ -291,7 +298,7 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
       const ms = getTodayMilestone(now, milestoneFile);
       const msNote = ms ? `【今日节日/纪念日：${ms.name}】${ms.note}` : "";
       const carry = lifeMem?.getCarryoverForPlanning?.() || {};
-      const carryNote = carry.carryover ? `【昨日延续事项(${carry.latestDate})】${carry.carryover}` : "";
+      const carryNote = carry.carryover ? `【最近手账延续事项（北京时间 ${carry.latestDate}）】${carry.carryover}` : "";
       const arcNote = carry.arcSummary ? `【当前4条持续生活长线】${carry.arcSummary}` : "";
 
       const j = await askLiteJson({
@@ -303,35 +310,38 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
           "5）日程冲突先保成绩（和父亲的约定），再保模特，最后宅活动。只用今天拍摄、明天比赛、今晚赶稿等模糊说法，不编小时、门禁、跑量或训练成绩。" +
           '只输出严格 JSON：{"outfit":"22字内贴合当季天气的真实穿搭","theme":"24字内今日主线","slots":{"early_morning":{"place":"","activity":"","brotherHook":""},"morning_class":{"place":"","activity":"","brotherHook":""},"noon_break":{"place":"","activity":"","brotherHook":""},"afternoon":{"place":"","activity":"","brotherHook":""},"evening_home":{"place":"","activity":"","brotherHook":""},"otaku_prime":{"place":"","activity":"","brotherHook":""},"late_night":{"place":"","activity":"","brotherHook":""},"deep_sleep":{"place":"","activity":"","brotherHook":""}},"speakupGroup":"26字内群聊破冰方向","speakupBrother":"26字内私聊哥哥开场方向"}',
         prompt:
-          `今天是 ${now.dateKey}（${season}，${now.dayLabel}，${now.isWeekend ? "周末" : "工作日"}，校历节点：${cal}）。` +
+          `角色日期 ${now.dateKey}（${season}，${now.dayLabel}，季节安排：${cal}）。` +
           `${weatherNote}${msNote}${carryNote}${arcNote}` +
-          (now.isWeekend ? "今天是周末放假（严禁出现教室/上课/课间！以赖床、原宿涉谷外拍逛街、秋叶原淘周边、晚上回房看作品为主），" : "今天是工作日上学（融入玄关偶遇、课间偷刷、午休便当、放学田径/东京棚拍、晚饭互怼、晚间赶稿或人生咨询），") + "请生成连续、真实、无OOC的8时段双面日程（每项 place<=14字, activity<=28字, brotherHook<=24字，每段带和哥哥的自然互动钩子）。",
+          (noClasses ? "当天安排普通非课堂场景，禁止写教室、课间、上课和放学，可以写外拍、跑步或赶稿。" : "按平常教学日安排玄关出门、课间、午休、田径或拍摄等活动。") +
+          "请生成连续、真实、无OOC的8时段双面日程（每项 place<=14字, activity<=28字, brotherHook<=24字，每段带和哥哥的自然互动钩子）。",
         maxTokens: 1100,
         temperature: 0.72,
         timeoutMs: 20_000,
       }, api);
 
-      const fb = fallbackSlots(now.isWeekend, now.dateKey);
+      const fb = fallbackSlots(noClasses, now.dateKey);
       const rawOutfit = String(j?.outfit || "").trim();
       const rawTheme = String(j?.theme || "").trim();
       const slots = {};
       for (const k of SLOT_ORDER) {
-        slots[k] = normalizeSlotObj(j?.slots?.[k], fb.slots[k], now.isWeekend);
+        slots[k] = normalizeSlotObj(j?.slots?.[k], fb.slots[k], noClasses);
       }
 
       const plan = {
-        schemaVersion: 3,
+        schemaVersion: 4,
+        timeZone: roleZone(cfg),
         date: now.dateKey,
         dayLabel: now.dayLabel,
         isWeekend: now.isWeekend,
+        schoolDay: type,
         calendarEvent: cal,
         generatedBy: j && j.slots ? "qwen3-30b-a3b" : "fallback",
-        outfit: rawOutfit && validPlanText(rawOutfit, now.isWeekend) ? rawOutfit.slice(0, 34) : fb.outfit,
-        theme: rawTheme && validPlanText(rawTheme, now.isWeekend) ? rawTheme.slice(0, 40) : fb.theme,
+        outfit: rawOutfit && validPlanText(rawOutfit, noClasses) ? rawOutfit.slice(0, 34) : fb.outfit,
+        theme: rawTheme && validPlanText(rawTheme, noClasses) ? rawTheme.slice(0, 40) : fb.theme,
         carryoverUsed: carry.carryover || "",
         slots,
-        speakupGroup: validPlanText(String(j?.speakupGroup || ""), now.isWeekend) && j?.speakupGroup ? String(j.speakupGroup).slice(0, 45) : fb.speakupGroup,
-        speakupBrother: validPlanText(String(j?.speakupBrother || ""), now.isWeekend) && j?.speakupBrother ? String(j.speakupBrother).slice(0, 45) : fb.speakupBrother,
+        speakupGroup: validPlanText(String(j?.speakupGroup || ""), noClasses) && j?.speakupGroup ? String(j.speakupGroup).slice(0, 45) : fb.speakupGroup,
+        speakupBrother: validPlanText(String(j?.speakupBrother || ""), noClasses) && j?.speakupBrother ? String(j.speakupBrother).slice(0, 45) : fb.speakupBrother,
       };
       savePlan(plan);
       api.log.info(`[circadian v4] 今日双面生活线已生成 (${plan.date}, ${plan.generatedBy}): ${plan.theme}`);
@@ -348,39 +358,47 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
   let groupAngleCursor = 0;
   api.later(4000, () => ensureDailyPlan(false));
   api.every(30 * 60_000, () => {
-    const now = getBeijingNow(clock());
-    if (!cachedPlan || cachedPlan.date !== now.dateKey || cachedPlan.schemaVersion !== 3) ensureDailyPlan(false);
+    if (currentPlan(sceneTime())?.schemaVersion !== 4) ensureDailyPlan(false);
   }, "桐乃每日双面生活线刷新");
 
-  function getLivePlan(now) {
-    if (cachedPlan?.date === now.dateKey && cachedPlan?.schemaVersion === 3) return cachedPlan;
-    return { schemaVersion: 3, date: now.dateKey, dayLabel: now.dayLabel, isWeekend: now.isWeekend, generatedBy: "fallback", ...fallbackSlots(now.isWeekend, now.dateKey) };
+  function getLivePlan(now = sceneTime()) {
+    const type = calendar(now);
+    return currentPlan(now) || {
+      schemaVersion: 4, timeZone: roleZone(), date: now.dateKey, dayLabel: now.dayLabel, isWeekend: now.isWeekend,
+      schoolDay: type, generatedBy: "fallback", ...fallbackSlots(type !== "school", now.dateKey),
+    };
   }
 
-  function replyMode(chat, senderId, now = getBeijingNow(clock())) {
+  function replyMode(chat, senderId, now = sceneTime()) {
     const ownerPrivate = chat?.kind === "private" && api.isOwner(chat.userId) &&
       (!senderId || api.isOwner(senderId));
-    const slot = getSlotId(now.hour, timeWindows(api.config()));
-    const plan = ownerPrivate ? getLivePlan(now) : fallbackSlots(now.isWeekend, now.dateKey);
-    return replyScene(slot, { isWeekend: now.isWeekend, activity: plan.slots?.[slot]?.activity, ownerPrivate });
+    const slot = sceneSlot(now);
+    const noClasses = calendar(now) !== "school";
+    const plan = ownerPrivate ? getLivePlan(now) : fallbackSlots(noClasses, now.dateKey);
+    const scene = replyScene(slot, { isWeekend: noClasses, activity: plan.slots?.[slot]?.activity, ownerPrivate });
+    const minutes = api.config().ext?.["kirino-chat"]?.sceneTransitionMinutes;
+    const transition = !modern() || scene.filming ? "" :
+      transitionHint(now, plan.slots, !noClasses, Number.isInteger(minutes) ? Math.max(0, Math.min(30, minutes)) : 20);
+    return transition ? { ...scene, hint: transition } : scene;
   }
 
   // 1. Live flowing circadian context injection (刚才 -> 此刻 -> 晚点 + 工作日哥哥互动钩子)
   api.context(({ chat }) => {
     if (!chat || chat.kind === "system") return "";
-    const now = getBeijingNow(clock());
-    const slotId = getSlotId(now.hour, timeWindows(api.config()));
+    const now = sceneTime();
+    const slotId = sceneSlot(now);
     const idx = SLOT_ORDER.indexOf(slotId);
     const prevId = SLOT_ORDER[(idx - 1 + SLOT_ORDER.length) % SLOT_ORDER.length];
     const nextId = SLOT_ORDER[(idx + 1) % SLOT_ORDER.length];
     const isPrivateOwner = chat.kind === "private" && api.isOwner(chat.userId);
-    const plan = isPrivateOwner ? getLivePlan(now) : fallbackSlots(now.isWeekend, now.dateKey);
+    const noClasses = calendar(now) !== "school";
+    const plan = isPrivateOwner ? getLivePlan(now) : fallbackSlots(noClasses, now.dateKey);
 
     if (replyMode(chat, undefined, now).filming) return "【今天】有杂志拍摄";
 
     if (!isPrivateOwner) {
       const activity = {
-        early_morning: "准备出门", morning_class: now.isWeekend ? "在忙自己的事" : "有课", noon_break: "午休",
+        early_morning: "准备出门", morning_class: noClasses ? "在忙自己的事" : "有课", noon_break: "午休",
         afternoon: "有些训练或拍摄的安排", evening_home: "刚回家", otaku_prime: "在忙自己的事",
         late_night: "准备休息", deep_sleep: "睡觉时间",
       }[slotId];
@@ -415,12 +433,14 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
     if (!Array.isArray(content) || !info?.chat || info.chat.kind === "system") return content;
     const joined = content.filter((c) => c?.type === "text").map((c) => c.text || "").join(" ");
     const at = clock();
-    const now = getBeijingNow(at);
     const config = api.config();
-    const slotId = getSlotId(now.hour, timeWindows(config));
+    const now = sceneTime(at, config);
+    const beijing = interactionTime(at);
+    const slotId = sceneSlot(now, config);
+    const sleeping = slotId === "deep_sleep" || inTimeWindow(beijing.hour, timeWindows(config).deepSleep);
     const isPrivateOwner = info.chat.kind === "private" && api.isOwner(info.chat.userId) &&
       (!info.senderId || api.isOwner(info.senderId));
-    const plan = isPrivateOwner ? getLivePlan(now) : fallbackSlots(now.isWeekend, now.dateKey);
+    const plan = isPrivateOwner ? getLivePlan(now) : fallbackSlots(calendar(now, config) !== "school", now.dateKey);
     const curSlot = plan.slots?.[slotId] || {};
     const hints = [];
     const scene = replyMode(info.chat, info.senderId, now);
@@ -428,7 +448,7 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
 
     const ownerSpeakup = isPrivateOwner && !info.senderId && (info.source === "speakup" ||
       content.some((part) => part?.type === "text" && OWNER_SPEAKUP_RE.test(part.text)));
-    const followup = ownerSpeakup && slotId !== "deep_sleep" && !scene.filming ?
+    const followup = ownerSpeakup && !sleeping && !scene.filming ?
       lifeMem?.takeConcernFollowup?.(info.chat, clock(), info.groupTurn) : "";
     if (followup) {
       hints.push("【续话题】顺口问后来怎样了，用自己的话。「" + followup + "」");
@@ -468,13 +488,13 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
       .join(" ")
       .trim();
 
-    if (voiceDay !== now.dateKey) {
-      voiceDay = now.dateKey;
+    if (voiceDay !== beijing.dateKey) {
+      voiceDay = beijing.dateKey;
       voiceCountToday = 0;
       groupVoiceCount.clear();
     }
 
-    const canSpontaneousVoice = config.voice?.enabled !== false && slotId !== "deep_sleep" && !scene.filming && !followup &&
+    const canSpontaneousVoice = config.voice?.enabled !== false && !sleeping && !scene.filming && !followup &&
       Boolean(userOnly) && !ALREADY_VOICE_RE.test(userOnly) && !VOICE_SKIP_RE.test(userOnly);
 
     if (isPrivateOwner && canSpontaneousVoice) {
@@ -511,14 +531,18 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
   });
 
   api.route("/circadian/status", () => {
-    const now = getBeijingNow(clock());
-    const slotId = getSlotId(now.hour, timeWindows(api.config()));
+    const at = clock();
+    const now = sceneTime(at);
+    const beijing = interactionTime(at);
+    const slotId = sceneSlot(now);
     const plan = getLivePlan(now);
     return {
       ok: true,
       version: "4.0.0",
       todayMilestone: getTodayMilestone(now, milestoneFile),
-      beijingTime: `${now.dateKey} ${now.dayLabel}`,
+      beijingTime: `${beijing.dateKey} ${beijing.dayLabel}`,
+      roleClock: { timeZone: roleZone(), date: now.dateKey, time: now.hhmm, schoolDay: calendar(now) },
+      interactionClock: { timeZone: "Asia/Shanghai", date: beijing.dateKey, time: beijing.hhmm },
       slot: slotId,
       currentScene: plan.slots?.[slotId] || "",
       dailyPlan: plan,

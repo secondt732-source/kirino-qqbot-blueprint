@@ -7,6 +7,7 @@ import { BASE_AXES, decayEmotion, nextEmotion, nextJealousy } from "../emotion.m
 import { registerRelationship } from "../relationship.mjs";
 import { expressionChance, registerKirinoExpressions } from "../kirino-expressions.mjs";
 import { normalizeSlotObj, registerCircadian, replyScene } from "../circadian.mjs";
+import { localSceneTime, schoolDay, transitionHint } from "../scene-clock.mjs";
 import { registerLifeMemory } from "../life-memory.mjs";
 
 const A = "group:101", B = "group:102", ALICE = "201", BOB = "202";
@@ -117,7 +118,7 @@ test("calendar keeps approximate windows and owner-derived daily scenes out of g
   assert.equal(normalizeSlotObj("在教室上课", fallback, true), fallback);
   assert.equal(normalizeSlotObj("今晚要赶稿", fallback).activity, "今晚要赶稿");
   const dataDir = directory(t);
-  const date = new Date(Date.now() + 8 * HOUR).toISOString().slice(0, 10);
+  const date = "2026-12-01";
   writeFileSync(dataDir("daily-life.json"), JSON.stringify({
     schemaVersion: 3, date, outfit: "隔离私聊夹具", slots: {},
   }));
@@ -125,7 +126,7 @@ test("calendar keeps approximate windows and owner-derived daily scenes out of g
   registerCircadian({
     dataDir, config: () => ({}), log: { info() {} }, every() {}, later() {}, on() {}, route() {}, use() {},
     isOwner: (id) => id === "300", context: (callback) => { context = callback; },
-  });
+  }, null, { clock: () => Date.parse(date + "T15:00:00+08:00") });
   assert.match(context({ chat: { kind: "private", userId: "300" } }), /隔离私聊夹具/);
   assert.doesNotMatch(context({ chat: { kind: "group", userId: "300" } }), /隔离私聊夹具/);
 });
@@ -153,6 +154,56 @@ test("reply scenes distinguish late night, school, training and filming", (t) =>
   assert.equal(filming.filming, true);
   assert.match(filming.hint, /公开礼貌.*不接宅话题/);
   assert.ok([...filming.hint].length <= 60);
+});
+
+test("Tokyo scene dates advance at Beijing 23:00 while the interaction day stays put", (t) => {
+  const dataDir = directory(t);
+  let now = Date.parse("2026-12-31T22:59:00+08:00");
+  writeFileSync(dataDir("daily-life.json"), JSON.stringify({
+    schemaVersion: 4, timeZone: "Asia/Tokyo", date: "2026-12-31", outfit: "前日夹具", slots: {},
+  }));
+  const routes = new Map();
+  const cfg = { ext: { "kirino-chat": { sceneClockEnabled: true } } };
+  const circadian = registerCircadian({
+    dataDir, config: () => cfg, log: { info() {} }, every() {}, later() {}, on() {}, use() {}, context() {},
+    isOwner: () => false, route: (name, handler) => routes.set(name, handler),
+  }, null, { clock: () => now });
+  assert.equal(circadian.getLivePlan().outfit, "前日夹具");
+  now += 60_000;
+  const status = routes.get("/circadian/status")();
+  assert.deepEqual(status.roleClock, { timeZone: "Asia/Tokyo", date: "2027-01-01", time: "00:00", schoolDay: "holiday" });
+  assert.deepEqual(status.interactionClock, { timeZone: "Asia/Shanghai", date: "2026-12-31", time: "23:00" });
+  assert.equal(status.dailyPlan.date, "2027-01-01");
+  assert.equal(status.dailyPlan.generatedBy, "fallback");
+  assert.doesNotMatch(JSON.stringify(status.dailyPlan), /上课|课间|放学|前日夹具/);
+  cfg.ext["kirino-chat"].sceneClockEnabled = false;
+  assert.equal(routes.get("/circadian/status")().roleClock.timeZone, "Asia/Shanghai");
+});
+
+test("the scene calendar distinguishes school days, weekends, substitute holidays and unsupported dates", () => {
+  const at = (date) => localSceneTime(Date.parse(date + "T10:00:00+09:00"), "Asia/Tokyo");
+  assert.equal(schoolDay(at("2027-03-19")), "school");
+  assert.equal(schoolDay(at("2027-03-20")), "weekend");
+  assert.equal(schoolDay(at("2027-03-22")), "holiday");
+  assert.equal(schoolDay(at("2027-08-30")), "unknown");
+  assert.equal(schoolDay(at("2028-02-14")), "unknown");
+});
+
+test("transitions announce only matching planned activities within twenty minutes", () => {
+  const slots = {
+    morning_class: { activity: "认真听课" },
+    afternoon: { activity: "去操场练冲刺" },
+    evening_home: { activity: "拍完回家" },
+  };
+  assert.equal(transitionHint({ hour: 11, minute: 39 }, slots, true), "");
+  assert.match(transitionHint({ hour: 11, minute: 40 }, slots, true), /快下课/);
+  assert.match(transitionHint({ hour: 12, minute: 0 }, slots, true), /刚下课/);
+  assert.equal(transitionHint({ hour: 12, minute: 20 }, slots, true), "");
+  assert.equal(transitionHint({ hour: 11, minute: 55 }, slots, false), "");
+  assert.match(transitionHint({ hour: 13, minute: 42 }, slots, false), /快去训练/);
+  assert.match(transitionHint({ hour: 17, minute: 59 }, slots, false), /快到家/);
+  assert.match(transitionHint({ hour: 18, minute: 0 }, slots, false), /刚到家/);
+  assert.equal(transitionHint({ hour: 18, minute: 0 }, {}, true), "");
 });
 
 test("jealousy requires clear comparison or exclusion, with a six-hour half-life and Beijing daily gain cap", () => {
