@@ -1,178 +1,126 @@
-// 桐乃专属自拍模块 v2.0（防「去画」穿帮 + 专属 kirino_take_selfie 工具 + 按需零冗余上下文）
-// 1. 注册仅主人可用的 kirino_take_selfie 工具，等待文案用桐乃傲娇拍照口吻，彻底告别「好，我这就去画，画好了发你。」穿帮
-// 2. 结构化传参直连 local/image.mjs（强制走官方 TV 动画设定图 + Qwen-Image-Edit-2509 多图角色一致性）
-// 3. api.on("prompt") 严格推入 { type: "text", text } 块，普通闲聊与非主人 0 字符开销
-
-import { aurabotPath } from "./runtime.mjs";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { getSlotId } from "./circadian.mjs";
+import { localSceneTime } from "./scene-clock.mjs";
+import { aurabotPath } from "./runtime.mjs";
 
-const SELFIE_REQ_RE =
-  /自拍|发张照|拍张照|发个照|发照片|来张照|拍一张|发一张.*照|穿搭照|日常照|近照|美照|看看穿搭|看看你(?:穿|现在|今天|在干嘛)|今天.*穿搭|对镜拍|selfie/i;
+const SELFIE_REQ_RE = /自拍|发张照|拍张照|发个照|发照片|来张照|拍一张|发一张.*照|穿搭照|日常照|近照|美照|看看穿搭|看看你(?:穿|现在|今天|在干嘛)|今天.*穿搭|对镜拍|selfie/i;
+const DRAFT_ID_RE = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/;
 
-
-function getBeijingSlot() {
-  const d = new Date(Date.now() + 8 * 3600_000);
-  const h = d.getUTCHours();
-  const dateKey = d.toISOString().slice(0, 10);
-  let slot = "late_night";
-  if (h >= 2 && h < 6) slot = "deep_sleep";
-  else if (h >= 6 && h < 8) slot = "early_morning";
-  else if (h >= 8 && h < 12) slot = "morning_class";
-  else if (h >= 12 && h < 14) slot = "noon_break";
-  else if (h >= 14 && h < 18) slot = "afternoon";
-  else if (h >= 18 && h < 20) slot = "evening_home";
-  else if (h >= 20 && h < 23) slot = "otaku_prime";
-  return { dateKey, slot, hour: h };
+function ownerPrivate(chat, owner, sender) {
+  const id = String(owner || "");
+  return Boolean(id && chat?.kind === "private" && String(chat.userId) === id && chat.chatId === "private:" + id &&
+    (sender === undefined || String(sender) === id));
 }
 
-function getTodaySceneSnippet(api) {
+function sceneSnippet(api, at) {
   try {
-    const file = api.dataDir("daily-life.json");
-    if (!existsSync(file)) return "";
-    const plan = JSON.parse(readFileSync(file, "utf8"));
-    const { dateKey, slot } = getBeijingSlot();
-    const planDate = plan?.date || plan?.dateKey || "";
-    if (planDate !== dateKey) return "";
-    const s = plan.slots?.[slot];
-    const locAct = typeof s === "string" ? s : [s?.place, s?.activity].filter(Boolean).join("·");
-    const parts = [plan.outfit ? `穿搭:${plan.outfit}` : "", locAct ? `此刻:${locAct}` : ""].filter(Boolean);
-    return parts.join("；").slice(0, 90);
+    const plan = JSON.parse(readFileSync(api.dataDir("daily-life.json"), "utf8"));
+    const tz = plan.timeZone === "Asia/Tokyo" ? "Asia/Tokyo" : "Asia/Shanghai";
+    const { dateKey, hour } = localSceneTime(at, tz);
+    if (plan.date !== dateKey) return "";
+    const scene = plan.slots?.[getSlotId(hour)];
+    const activity = typeof scene === "string" ? scene : [scene?.place, scene?.activity].filter(Boolean).join("·");
+    return [plan.outfit, activity].filter(Boolean).join("，").slice(0, 90);
   } catch {
     return "";
   }
 }
 
-function saveSelfieToGallery(api, buf, label) {
-  const galleryDir = aurabotPath(api, "imagegen");
-  try {
-    mkdirSync(galleryDir, { recursive: true });
-    const d = new Date(Date.now() + 8 * 3600_000);
-    const stamp = d.toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
-    const slug = String(label || "kirino-selfie")
-      .replace(/[\\/:*?"<>|\s]+/g, "-")
-      .slice(0, 28);
-    const full = join(galleryDir, `${stamp}-桐乃自拍-${slug}.png`);
-    writeFileSync(full, buf);
-    return full;
-  } catch {
-    return "";
-  }
+async function renderSelfie(api, input) {
+  const file = aurabotPath(api, "local", "image.mjs");
+  const adapterSha256 = createHash("sha256").update(readFileSync(file)).digest("hex");
+  const adapter = await import(pathToFileURL(file).href + "?sha256=" + adapterSha256);
+  return { image: await adapter.default({ ...input, log: api.log }), adapterSha256 };
 }
 
-export function registerKirinoSelfie(api) {
-  const lastSenderByChat = new Map();
-
-  // 1) 记录每个会话的最近发言者 + 按需注入自拍工具引导（严格仅对主人、严格使用 { type: "text", text }）
+export function registerKirinoSelfie(api, { render = renderSelfie, now = Date.now, idForDraft = randomUUID } = {}) {
+  const config = () => api.config?.() || {};
+  const enabled = () => config().ext?.["kirino-chat"]?.selfieEnabled !== false;
+  const dirs = () => ({ drafts: api.dataDir("selfie-review"), gallery: api.dataDir("selfie-gallery") });
   api.on("prompt", (content, info) => {
-    if (!Array.isArray(content) || !info?.chat) return content;
-    const chatId = String(info.chat.chatId || "");
-    const cfg = api.config?.() || {};
-    const ownerQQ = String(cfg.ownerQQ || "");
-    if (!ownerQQ) return content;
-
-    const senderId = String(info?.senderId || (info.chat.kind === "private" ? info.chat.userId : "") || "");
-    if (chatId && senderId) lastSenderByChat.set(chatId, senderId);
-
-    const isOwnerPrivate = info.chat.kind === "private" && String(info.chat.userId || "") === ownerQQ;
-    const isOwnerSender = senderId === ownerQQ;
-    if (!isOwnerPrivate && !isOwnerSender) return content;
-
-    const rawText = content
-      .filter((c) => c?.type === "text" && typeof c.text === "string")
-      .map((c) =>
-        c.text
-          .split("\n")
-          .filter((l) => !/^\s*【/.test(l))
-          .join(" ")
-      )
-      .join(" ")
-      .trim();
-
-    if (!rawText || !SELFIE_REQ_RE.test(rawText)) return content;
-
-    const scene = getTodaySceneSnippet(api);
-    const sceneTip = scene ? `可自然贴合今日日程穿搭（${scene}）` : "按当前时段和季节自然搭配服装与背景";
-    content.push({
+    if (!enabled() || !Array.isArray(content) || !ownerPrivate(info?.chat, config().ownerQQ, info?.senderId)) return content;
+    const rawText = String(info?.queryText || "") || content.filter((item) => item?.type === "text")
+      .map((item) => String(item.text || "").split("\n").filter((line) => !/^\s*【/.test(line)).join(" ")).join(" ");
+    if (!SELFIE_REQ_RE.test(rawText)) return content;
+    const scene = sceneSnippet(api, now());
+    return [...content, {
       type: "text",
-      text:
-        `【桐乃自拍触发】哥哥在要你的自拍/穿搭/近照！务必调用 kirino_take_selfie 工具（严禁调用 qq_draw_image，绝不说「去画」「画好了」）。` +
-        `按当前真实状态填好 scene、outfit、expression（${sceneTip}；没说对镜拍时 mirror 填 false）。拍完发出去后用桐乃傲娇口吻补 1 句简短嘴硬吐槽（如「……就这一张，不准乱传」「恶心死了干嘛突然要看」）。`,
-    });
-    return content;
+      text: "【自拍】用 kirino_take_selfie 发 AI 生成预览。只按需要填构图、穿搭和表情。" +
+        (scene ? "日程参考：" + scene : ""),
+    }];
   });
-
-  // 2) 注册专属自拍工具 kirino_take_selfie（仅主人可触发，桐乃原味等待提示，彻底消除「去画」穿帮）
+  api.on("message", async (msg) => {
+    const match = String(msg?.wakeText || msg?.text || "").trim().match(/^[/／]自拍\s+收录\s+(\S+)$/u);
+    if (!match || !ownerPrivate(msg, config().ownerQQ, msg.userId)) return false;
+    const id = match[1];
+    if (!DRAFT_ID_RE.test(id)) {
+      await api.reply(msg, "用法：/自拍 收录 <预览编号>");
+      return true;
+    }
+    const { drafts, gallery } = dirs();
+    const source = join(drafts, id);
+    const target = join(gallery, id);
+    if (existsSync(target)) {
+      await api.reply(msg, "这张已经收录了");
+    } else if (!existsSync(join(source, "delivered")) || !existsSync(join(source, "preview.png")) || !existsSync(join(source, "meta.json"))) {
+      await api.reply(msg, "没有找到已送达的预览");
+    } else {
+      mkdirSync(gallery, { recursive: true, mode: 0o700 });
+      renameSync(source, target);
+      await api.reply(msg, "收录好了");
+    }
+    return true;
+  });
   api.tool(({ chat }) => {
-    if (!chat || chat.kind === "system") return [];
-    const cfg = api.config?.() || {};
-    const ownerQQ = String(cfg.ownerQQ || "");
-    const chatId = String(chat.chatId || "");
-    if (chat.kind === "private" && String(chat.userId || "") !== ownerQQ) return [];
-
-    return [
-      api.defineTool({
-        name: "kirino_take_selfie",
-        description:
-          "【仅哥哥可用】拍一张高坂桐乃本人的日常自拍/穿搭近照并直接发到当前聊天（使用官方 TV 动画设定参考图锁脸、双粉紫发夹与画风）。凡是哥哥要看自拍、穿搭、近照、在干嘛拍张照时，必须用本工具，不要用 qq_draw_image。",
-        properties: {
-          scene: {
-            type: "string",
-            description: "当前所处地点、光线与姿态（如「原宿街头深秋午后阳光」「自己房间柔和台灯下」「放学回家的千叶住宅街夕阳」）",
-          },
-          outfit: {
-            type: "string",
-            description: "今天穿的服装（如「浅蓝毛领冬装外套配米色围巾」「白色短袖水手服」「米色针织开衫居家便服」「和服」）",
-          },
-          expression: {
-            type: "string",
-            description: "表情与情绪（如「自信略带傲娇轻笑」「微微脸红别扭撇嘴」「元气比耶灿烂笑」「鼓嘴瞪镜头」）",
-          },
-          mirror: {
-            type: "boolean",
-            description: "是否对镜全身/半身穿搭拍（只有明确要求对镜拍/全身镜穿搭时才填 true，默认 false 为前置摄像头直拍视角）",
-          },
-        },
-        required: ["scene", "outfit", "expression"],
-        slow: "……急什么啊，等我拍一张就是了。",
-        execute: async ({ scene = "", outfit = "", expression = "", mirror = false }) => {
-          const curOwner = String(api.config?.()?.ownerQQ || ownerQQ);
-          const isOwnerPrivate = chat.kind === "private" && String(chat.userId || "") === curOwner;
-          const isOwnerGroup = chat.kind === "group" && lastSenderByChat.get(chatId) === curOwner;
-          if (!isOwnerPrivate && !isOwnerGroup) {
-            return { ok: false, message: "自拍只给哥哥拍，别人要一律用桐乃口吻拒绝。" };
-          }
-
-          const startedAt = Date.now();
-          const prompt = `高坂桐乃自拍，穿搭：${outfit}，表情：${expression}，场景：${scene}${mirror ? "，对镜拍全身穿搭" : ""}`;
-          const mod = await import(pathToFileURL(aurabotPath(api, "local", "image.mjs")).href + "?v=" + Date.now());
-          const buf = await mod.default({
-            prompt,
-            size: "896x1152",
-            forceKirinoSelfie: true,
-            mirror: Boolean(mirror),
-            log: api.log,
-          });
-          if (!Buffer.isBuffer(buf) || !buf.length) {
-            return { ok: false, message: "拍照失败，稍后再试一次" };
-          }
-          await api.sendSegments(
-            chatId,
-            [{ type: "image", data: { file: "base64://" + buf.toString("base64") } }],
-            `[桐乃自拍] ${String(outfit).slice(0, 20)}`
-          );
-          const saved = saveSelfieToGallery(api, buf, `${outfit}-${scene}`);
-          const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
-          api.log.info(`[selfie] 桐乃自拍已发送 (${chatId}, ${Math.round(buf.length / 1024)}KB, ${sec}s${saved ? ", saved" : ""})`);
-          return {
-            ok: true,
-            message: "自拍已经拍好发出去了。用桐乃傲娇口吻随口补一句简短嘴硬吐槽即可（不要描述没看到的细节，严禁提画画、提示词或工具）。",
-            bytes: buf.length,
-            elapsedMs: Date.now() - startedAt,
-          };
-        },
-      }),
-    ];
+    if (!enabled() || !ownerPrivate(chat, config().ownerQQ)) return [];
+    return [api.defineTool({
+      name: "kirino_take_selfie",
+      description: "生成桐乃自拍预览，附 AI 生成标识，仅发给核验的主人私聊。",
+      properties: {
+        scene: { type: "string", description: "背景、光线与构图" },
+        outfit: { type: "string", description: "服装" },
+        expression: { type: "string", description: "表情" },
+        mirror: { type: "boolean", description: "明确要求对镜照时开启" },
+      },
+      required: ["scene", "outfit", "expression"],
+      slow: "……急什么啊，等我拍一张就是了。",
+      execute: async ({ scene = "", outfit = "", expression = "", mirror = false }) => {
+        if (!enabled() || config().dryRun || !ownerPrivate(chat, config().ownerQQ)) return { ok: false, message: "当前会话无法生成自拍" };
+        const clip = (value) => String(value || "").trim().slice(0, 80);
+        const size = "896x1152";
+        const prompt = `高坂桐乃日常自拍，双粉紫发夹，穿搭：${clip(outfit)}，表情：${clip(expression)}，场景：${clip(scene)}${mirror ? "，对镜拍全身穿搭" : ""}`;
+        const result = await render(api, { prompt, size, forceKirinoSelfie: true, mirror: Boolean(mirror) });
+        if (!Buffer.isBuffer(result?.image) || !result.image.length) return { ok: false, message: "拍照失败，稍后再试一次" };
+        if (!enabled() || !ownerPrivate(chat, config().ownerQQ)) return { ok: false, message: "当前会话无法发送自拍" };
+        const id = idForDraft();
+        if (!DRAFT_ID_RE.test(id)) throw new Error("不合法的预览编号");
+        const { drafts } = dirs();
+        mkdirSync(drafts, { recursive: true, mode: 0o700 });
+        const dir = join(drafts, id);
+        mkdirSync(dir, { mode: 0o700 });
+        writeFileSync(join(dir, "preview.png"), result.image, { flag: "wx", mode: 0o600 });
+        const version = config().ext?.["kirino-chat"]?.selfieReferenceVersion;
+        const referenceVersion = typeof version === "string" && /^[\w.-]{1,40}$/.test(version) ? version : null;
+        const adapterSha256 = /^[a-f\d]{64}$/.test(result.adapterSha256 || "") ? result.adapterSha256 : null;
+        writeFileSync(join(dir, "meta.json"), JSON.stringify({
+          id, generatedAt: now(), aiGenerated: true, imageSha256: createHash("sha256").update(result.image).digest("hex"),
+          referenceVersion, adapterSha256, size, mirror: Boolean(mirror),
+        }) + "\n", { flag: "wx", mode: 0o600 });
+        const label = `AI 生成自拍 · /自拍 收录 ${id}`;
+        const sent = await api.sendSegments(chat.chatId, [
+          { type: "image", data: { file: "base64://" + result.image.toString("base64") } },
+          { type: "text", data: { text: label } },
+        ], "[AI 生成自拍]");
+        if (sent?.message_id == null || String(sent.message_id).startsWith("sim-")) {
+          rmSync(dir, { recursive: true, force: true });
+          return { ok: false, message: "自拍预览没有确认送达" };
+        }
+        writeFileSync(join(dir, "delivered"), "", { flag: "wx", mode: 0o600 });
+        return { ok: true, message: "已在主人私聊发送 AI 生成预览，确认后可收录。" };
+      },
+    })];
   });
 }
