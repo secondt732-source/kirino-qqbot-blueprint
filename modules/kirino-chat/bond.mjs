@@ -73,11 +73,11 @@ async function fetchAvatar(qq, avatarCache) {
   }
 }
 
-export function evolveBondScore(score, dailyDelta, delta, isOwner) {
+export function evolveBondScore(score, dailyDelta, delta, isOwner, floor = isOwner ? 88 : 5) {
   const nextDaily = Math.max(-8, Math.min(8, dailyDelta + delta));
   return {
     dailyDelta: nextDaily,
-    score: Math.max(isOwner ? 88 : 5, Math.min(100, score + nextDaily - dailyDelta)),
+    score: Math.max(floor, Math.min(100, score + nextDaily - dailyDelta)),
   };
 }
 
@@ -157,7 +157,7 @@ export function registerBond(api, { interactions, experience } = {}) {
         uid: String(uid),
         chatId: String(chatId),
         name: String(nick || uid).slice(0, 16),
-        score: isOwner ? 92 : 28,
+        score: isOwner ? 92 : isOwnerUid ? IMPRESSION_OWNER_FLOOR : 28,
         impression: isOwnerUid ? IMPRESSION_OWNER_FLOOR : IMPRESSION_NEWCOMER_SCORE,
         impressionState: { first: time },
         msgs: 0,
@@ -179,11 +179,15 @@ export function registerBond(api, { interactions, experience } = {}) {
     }
     if (nick && nick !== "user") rec.name = String(nick).slice(0, 16);
     if (isOwner && rec.score < 88) rec.score = 92;
+    else if (isOwnerUid && (!Number.isFinite(rec.score) || rec.score < IMPRESSION_OWNER_FLOOR)) {
+      rec.score = IMPRESSION_OWNER_FLOOR;
+      scheduleSave();
+    }
     if (isOwnerUid && (!Number.isFinite(rec.impression) || rec.impression < IMPRESSION_OWNER_FLOOR)) {
       rec.impression = IMPRESSION_OWNER_FLOOR;
       scheduleSave();
     }
-    return { key, rec, isOwner };
+    return { key, rec, isOwner, isOwnerUid };
   }
 
   async function refreshPersonaNote(rec, isOwner) {
@@ -242,7 +246,7 @@ export function registerBond(api, { interactions, experience } = {}) {
     if (!msg || !memberScope(msg.chatId, msg.userId, api.config().ownerQQ)) return false;
     const rawText = String(msg.text || msg.wakeText || "").trim();
     const cleanCmd = rawText.replace(/^@\S+\s*/, "").trim();
-    const { rec, isOwner } = getOrCreate(msg.chatId, msg.userId, msg.nickname);
+    const { rec, isOwner, isOwnerUid } = getOrCreate(msg.chatId, msg.userId, msg.nickname);
 
     // Check direct impression card command FIRST
     const cardMatch = cleanCmd.match(/^[/／]?(?:我的印象|好感度|桐乃对我的印象|印象卡|好感卡)(?:\s+(.*))?$/);
@@ -320,7 +324,7 @@ export function registerBond(api, { interactions, experience } = {}) {
     }
 
     if (delta !== 0) {
-      Object.assign(rec, evolveBondScore(rec.score, rec.dailyDelta, delta, isOwner));
+      Object.assign(rec, evolveBondScore(rec.score, rec.dailyDelta, delta, isOwner, isOwner ? 88 : isOwnerUid ? IMPRESSION_OWNER_FLOOR : 5));
     }
 
     // Lazy background impression refresh every 15 interactions
