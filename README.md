@@ -36,7 +36,7 @@ flowchart TB
     KC["kirino-chat v5.4.0 (核心拟人/生活线/好感/防护/重连补漏/体检)"]
     KP["kirino-perception v1.0.0 (图文/链接/GIF/B站/转发/语音转写)"]
     KA["kirino-ambient v1.0.0 (复读/社交雷达/主动戳/BGM)"]
-    MEM["memory v1.1.4 (四层作用域存储 + 健康/真人感总览)"]
+    MEM["memory v1.1.5 (四层作用域存储 + 健康/真人感总览)"]
     GD["group-daily v2.1.0 (SXP-Simon 4分析器 + Typst 杂志日报)"]
     RM["kirino-remind v1.0.0 (自然语言傲娇闹钟 + 哥哥语音提醒)"]
     ACG["acg-master / kirino-play / tieba-reader / meme-wiki"]
@@ -78,7 +78,7 @@ kirino-qqbot-blueprint/
     ├── kirino-chat/                       # 核心大脑 v5.4.0（47 个子文件 + Typst 印象卡 + 315 颜文字库）
     ├── kirino-perception/                 # 多模态感知桥 v1.0.0（图文/链接/GIF/B站/合并转发/语音转写）
     ├── kirino-ambient/                    # 群聊氛围与整活 v1.0.0（复读/社交雷达/主动戳/BGM）
-    ├── memory/                            # 四层作用域记忆替换扩展 v1.1.4（含健康总览与真人感接口）
+    ├── memory/                            # 四层作用域记忆替换扩展 v1.1.5（含健康总览与真人感接口）
     ├── group-daily/                       # 杂志级群聊深度日报 v2.1.0（Typst 0.15 + 4 并行 AI 分析器）
     ├── kirino-remind/                     # 傲娇自然语言闹钟 v1.0.0（哥哥私聊附带 MiniMax 日语语音）
     ├── acg-master/                        # BD2/二游 Wiki、萌娘百科、搜图识番、联网搜索
@@ -137,7 +137,7 @@ community/
 | :--- | :--- | :--- | :--- |
 | `kirino-perception` | `1.0.0` | 无工具，纯感知钩子（`/img-bridge/status`, `/link-reader/status`） | 独立多模态感知桥：图文桥接、链接解析、GIF 四格、B 站卡片、合并转发、QQ 语音转写，可独立禁用 |
 | `kirino-ambient` | `1.0.0` | 无工具，纯氛围钩子 | 独立群聊氛围模块：复读打断与 +1、撤回/欢迎/改名社交雷达、主动戳、Galgame BGM，可独立禁用 |
-| `memory` | `1.1.4` | 四层作用域替换扩展 + `/memory/runtime` / `/memory/fidelity` | 负责四层作用域隔离存储、legacy 归档与运行健康/真人感分离总览 |
+| `memory` | `1.1.5` | 四层作用域替换扩展 + `/memory/runtime` / `/memory/fidelity` | 负责四层作用域隔离存储、legacy 归档与运行健康/真人感分离总览 |
 | `group-daily` | `2.1.0` | `群聊总结` / `昨日总结` / `今日词云` (`generate_group_daily`) | 仿 `SXP-Simon`：4 个并行 `Qwen3-30B-A3B` 分析器 + `Typst 0.15` 160 PPI 杂志长图，每晚 23:30 自动沉淀至 `chronicle.json` 并推送活跃群 |
 | `kirino-remind` | `1.0.0` | 自然语言闹钟 / `我的提醒` (`manage_reminder`) | 支持相对分钟、北京时间绝对时刻与每日循环；哥哥私聊到点附带 MiniMax 2.8 HD 日语语音提醒 |
 | `acg-master` | `1.2.0` | `出处` / 搜图 + 3 个高度聚合检索工具 (`search_acg_db`, `web_search`, `search_anime_image_source`) | 5 合 1 聚合 BD2 GameKee、二游 BWiki、萌娘百科、AniList、VNDB + 4 引擎识图 + 联网搜索 |

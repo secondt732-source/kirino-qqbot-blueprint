@@ -1,7 +1,7 @@
 {
   "id": "memory",
   "name": "记忆（四层作用域）",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "api": 1,
   "description": "保留 Aurabot 记忆存储和面板，将自动记忆注入交给桐乃统一打包器"
 }

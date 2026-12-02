@@ -22,11 +22,16 @@ function managerOnly(api, read) {
 
 function readOverview(api, scopes) {
   const chat = api.use("kirino-chat");
+  const perception = api.use("kirino-perception");
+  const ambient = api.use("kirino-ambient");
   const systems = chat?.registrationStatus?.() || {};
+  const perceptionSystems = perception?.registrationStatus?.() || {};
+  const ambientSystems = ambient?.registrationStatus?.() || {};
   const status = (path) => {
     try { return chat?.readStatus?.(path) || {}; }
     catch { return { ok: false }; }
   };
+  const allOk = (map) => Object.values(map).every((item) => item.status === "ok");
   const bond = status("/bond/status");
   const deai = status("/deai/status");
   const behavior = status("/behavior/status");
@@ -42,9 +47,11 @@ function readOverview(api, scopes) {
   const python = (result) => result ? { ok: result.ok, ...(result.error ? { error: result.error } : {}) } : null;
   const dailyResults = Array.isArray(daily?.state?.results) ? daily.state.results : [];
   return {
-    ok: scopes.ok === true && Object.values(systems).every((item) => item.status === "ok") &&
+    ok: scopes.ok === true && allOk(systems) && allOk(perceptionSystems) && allOk(ambientSystems) &&
       bond.python?.ok === true && media.python?.ok === true && daily?.ok === true && scopes.legacy?.ok !== false,
     systems,
+    perceptionSystems,
+    ambientSystems,
     facts: scopes.counts || {},
     legacy: scopes.legacy || { inMain: null, archived: null, lastArchivedAt: null },
     lastDedupe: scopes.lastDedupe || null,
