@@ -84,7 +84,9 @@ test("daily bubble caps respect verified familiarity and preserve punctuation an
   assert.equal(info.outboundMode, "daily");
   assert.equal(info.dailyBubbleDelayMs, 2000);
   const outside = hooksFor({}, surface);
-  assert.equal(await outside.hooks.get("reply")("**你等一下**，我还在看。", turnInfo()), "你等一下，我还在看。");
+  assert.equal(await outside.hooks.get("reply")("**你等一下**，我还在看。", turnInfo()), "你等一下 我还在看");
+  const keepSurface = hooksFor({ preserveSurfacePunctuation: true }, surface);
+  assert.equal(await keepSurface.hooks.get("reply")("**你等一下**，我还在看。", turnInfo()), "你等一下，我还在看。");
   const disabled = hooksFor({ outboundModesEnabled: false }, surface);
   const disabledInfo = turnInfo();
   assert.equal(await disabled.hooks.get("reply")("**你等一下**，我还在看。", disabledInfo), "你等一下 我还在看");

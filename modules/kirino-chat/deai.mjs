@@ -149,8 +149,14 @@ export function cleanAiFlavor(text, mode = "daily", { spacePunctuation = true } 
     if (parts.length > 3 || remaining <= 0 || limited !== parts.join("")) work = limited;
   }
 
-  // 4. QQ-style punctuation: replace Chinese comma/period (，/。) with spaces in plain text (preserves <voice>, URLs, code, ！？……)
-  if (spacePunctuation) work = work.replace(/[，。]+/g, " ");
+  // 4. QQ-style punctuation: replace Chinese comma/period/enumeration/semicolon with spaces in plain text (preserves <voice>, URLs, code, ！？……)
+  if (spacePunctuation) {
+    work = work
+      .replace(/[，。、；;]+/g, " ")
+      .replace(/(?<=[\u4e00-\u9fff]),(?=[\u4e00-\u9fff])/g, " ")
+      .replace(/！{3,}/g, "！！")
+      .replace(/？{3,}/g, "？？");
+  }
   work = work
     .replace(/ +([！？!?…])/g, "$1")
     .replace(/[ \t]{2,}/g, " ")
@@ -447,7 +453,8 @@ async function ensureVoiceCnSubtitle(text, api, ownerPrivate, spacePunctuation) 
     const before = inspectAiFlavor(text);
     const guarded = guardExploitReply(text, chatId);
     const ownerPrivate = isOwnerPrivate(chatId);
-    const spacePunctuation = !tuned || familiarOutbound(chatId, turn, cfg.ownerQQ);
+    const keepSurfacePunct = cfg.ext?.["kirino-chat"]?.preserveSurfacePunctuation === true;
+    const spacePunctuation = !tuned || !keepSurfacePunct || familiarOutbound(chatId, turn, cfg.ownerQQ);
     const draft = sanitizeAddress(guarded, chatId);
     const shaped = cleanAiFlavor(draft, mode, { spacePunctuation });
     if (noteCleaning && info?.fidelityObserve && fidelityDailyEnabled(cfg)) noteCleaning(mode, observeCleaning(draft, shaped), clock());

@@ -1,8 +1,13 @@
 {
-  "version": "1.0.1",
+  "version": "1.0.2",
   "updatedAt": "2026-12-02",
-  "sha256": "f97fb83456f7de83744b1a90ab6d324a263fa6ac5022027320d0b117fe8a2ff0",
+  "sha256": "fa0e8770c5bd834dfd24a34f32074e3ff86ce3e21ebcdbfe445aa33c0fcb8e4d",
   "changelog": [
+    {
+      "version": "1.0.2",
+      "date": "2026-12-02",
+      "summary": "日常闲聊全档恢复 QQ 空格断句并压制标点堆砌；明确日程/作息/穿搭仅为暗背景，对方没问不主动报备。"
+    },
     {
       "version": "1.0.1",
       "date": "2026-12-02",

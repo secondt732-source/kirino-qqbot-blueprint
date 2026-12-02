@@ -397,19 +397,11 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
     if (replyMode(chat, undefined, now).filming) return "【今天】有杂志拍摄";
 
     if (!isPrivateOwner) {
-      const activity = {
-        early_morning: "准备出门", morning_class: noClasses ? "在忙自己的事" : "有课", noon_break: "午休",
-        afternoon: "有些训练或拍摄的安排", evening_home: "刚回家", otaku_prime: "在忙自己的事",
-        late_night: "准备休息", deep_sleep: "睡觉时间",
-      }[slotId];
-      return "【今天】" + activity;
+      if (slotId === "deep_sleep") return "【暗背景·对方没问不提】睡觉时间";
+      return "";
     }
     const cur = plan.slots?.[slotId] || {};
-    const prev = plan.slots?.[prevId] || {};
-    const next = plan.slots?.[nextId] || {};
     const curText = typeof cur === "string" ? cur : `${cur.place || ""}·${cur.activity || ""}`;
-    const prevText = typeof prev === "string" ? prev : prev.activity || "";
-    const nextText = typeof next === "string" ? next : next.activity || "";
 
     const moodApi = api.use("mood");
     let moodNote = "";
@@ -421,11 +413,10 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
       }
     } catch {}
 
-    const hook = isPrivateOwner && cur.brotherHook ? `｜哥哥互动感:${cur.brotherHook}` : "";
     const ms = getTodayMilestone(now, milestoneFile);
     const msLine = ms ? `｜🎉今日:${ms.name}(${ms.note})` : "";
 
-    return `【此刻·${now.dayLabel}】穿搭:${plan.outfit}｜刚才:${prevText.slice(0, 18)} → 此刻:${curText} → 晚点:${nextText.slice(0, 18)}${moodNote}${hook}${msLine}`;
+    return `【暗背景·对方没问绝不主动提日程或穿搭】${cur.place || curText.slice(0, 14)}｜穿搭:${plan.outfit}${moodNote}${msLine}`;
   });
 
   // 2. SpeakUp living seed + Brother private-only voice easter egg
@@ -444,7 +435,13 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
     const curSlot = plan.slots?.[slotId] || {};
     const hints = [];
     const scene = replyMode(info.chat, info.senderId, now);
-    if (scene.hint) hints.push(scene.hint);
+    const askedSchedule = /在干嘛|干什么|忙吗|下课|上课|训练|拍摄|睡了吗|醒着|几点|在哪|穿搭|衣服|回家|到家|晚安|熬夜|睡觉/.test(
+      String(info?.queryText || joined)
+    );
+    const isSpeakupTurn = info.source === "speakup" || (!info.senderId && SPEAKUP_PROMPT_RE.test(joined));
+    if (scene.hint && (scene.filming || sleeping || isSpeakupTurn || askedSchedule)) {
+      hints.push(scene.hint);
+    }
 
     const ownerSpeakup = isPrivateOwner && !info.senderId && (info.source === "speakup" ||
       content.some((part) => part?.type === "text" && OWNER_SPEAKUP_RE.test(part.text)));

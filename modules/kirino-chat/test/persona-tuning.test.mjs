@@ -3,6 +3,12 @@ import assert from "node:assert/strict";
 import { nextEmotion } from "../emotion.mjs";
 import { matchMicroBehavior } from "../micro-behavior.mjs";
 import { IMPRESSION_NEWCOMER_SCORE, registerImpression } from "../impression.mjs";
+import { cleanAiFlavor } from "../deai.mjs";
+import { classifyOutboundMode } from "../outbound-mode.mjs";
+import { registerCircadian } from "../circadian.mjs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import pokePro from "../../poke-pro/index.mjs";
 
 const T = Date.parse("2026-12-02T12:00:00+08:00");
@@ -94,4 +100,45 @@ test("poke-pro switches to polite surface-world LLM template inside surfaceGroup
   assert.match(thoughts[0], /表世界陌生人面前的礼貌读者模特口吻/);
   assert.match(thoughts[1], /毒舌顶回去/);
   assert.equal(sent.length, 2);
+});
+
+test("daily deai strips heavy punctuation and casual apologies stay daily instead of bypassing cleanup", () => {
+  assert.equal(cleanAiFlavor("笨蛋，这还用问、当然是我赢了；哼，别得意！！！"), "笨蛋 这还用问 当然是我赢了 哼 别得意！！");
+  assert.equal(classifyOutboundMode("抱歉刚才说错了", "哼 下不为例"), "daily");
+  assert.equal(classifyOutboundMode("对不起啦安慰我一下", "烦死了"), "daily");
+  assert.equal(classifyOutboundMode("住院了怎么办", "先去医院"), "serious");
+});
+
+test("circadian keeps schedule silent on ordinary daytime banter and activates when asked", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "kirino-circadian-restraint-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let promptHook;
+  let contextHook;
+  const api = {
+    dataDir: (...p) => join(root, ...p),
+    config: () => ({ ext: { "kirino-chat": { sceneClockEnabled: true } } }),
+    log: { info() {} },
+    every() {},
+    later() {},
+    route() {},
+    use() {},
+    isOwner: (id) => id === "300",
+    on: (name, fn) => { if (name === "prompt") promptHook = fn; },
+    context: (fn) => { contextHook = fn; },
+  };
+  // 2026-12-02 10:00 JST (school morning_class slot)
+  registerCircadian(api, null, { clock: () => Date.parse("2026-12-02T10:00:00+09:00") });
+
+  // Group ordinary banter -> no timeline context and no scene.hint injected
+  assert.equal(contextHook({ chat: { kind: "group", chatId: "group:101" } }), "");
+  const banter = promptHook([{ type: "text", text: "今天抽卡又歪了" }], {
+    chat: { kind: "group", chatId: "group:101" }, senderId: "201", queryText: "今天抽卡又歪了",
+  });
+  assert.equal(banter.length, 1);
+
+  // When user asks what she is doing -> scene.hint IS injected
+  const asked = promptHook([{ type: "text", text: "你在干嘛" }], {
+    chat: { kind: "group", chatId: "group:101" }, senderId: "201", queryText: "你在干嘛",
+  });
+  assert.ok(asked.length >= 2 && /上课|短/.test(asked[0].text));
 });
