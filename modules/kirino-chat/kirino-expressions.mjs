@@ -78,7 +78,7 @@ const MAX_DECORATION_CHANCE = 0.25;
 const PROTECTED_TEXT = /(```[\s\S]*?(?:```|$)|`[^`\n]+`|\[[^\]\n]*\]\([^)]+\)|https?:\/\/[^\s<>()]+)/giu;
 const BARE_FACES = /(?<![\p{Script=Latin}\p{N}_])(?:[TtQqOo][_.﹏][TtQqOo]|[Qq][AaWw][Qq]|\^_\^|>_<|；＿；|ಥ_ಥ|orz)(?![\p{Script=Latin}\p{N}_])/giu;
 const PARENTHESIZED = /[╮ヽヾ٩┐]?[（(][^()（）\n]{2,24}[)）][╭ノ]?/gu;
-const FACE_MARKS = /[◣◢･・ωдД╯╰｡¬≧≦ಠಥ﹏＿ヽ٩☉★☆]|[（(](?:[TtQqOo0^;][_.][TtQqOo0^;]|>_<)[)）]/u;
+const FACE_MARKS = /[◣◢･・ωдД╯╰｡¬≧≦ಠಥ﹏＿ヽ٩☉★☆￣▽ᴗ•皿εー∀´`益°⌒]|[（(](?:[TtQqOo0^;一ー￣`´][_.][TtQqOo0^;一ー￣`´]|>_<)[)）]/u;
 
 function decorationChance(config) {
   const value = config?.ext?.["kirino-chat"]?.decorationMaxChance;

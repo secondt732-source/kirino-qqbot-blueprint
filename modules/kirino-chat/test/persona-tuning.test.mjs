@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { nextEmotion } from "../emotion.mjs";
 import { matchMicroBehavior } from "../micro-behavior.mjs";
 import { IMPRESSION_NEWCOMER_SCORE, registerImpression } from "../impression.mjs";
-import { cleanAiFlavor } from "../deai.mjs";
+import { cleanAiFlavor, replyDelayMs } from "../deai.mjs";
 import { classifyOutboundMode } from "../outbound-mode.mjs";
 import { registerCircadian } from "../circadian.mjs";
+import { eligibleVoiceText } from "../voice-replies.mjs";
+import { registerKirinoExpressions } from "../kirino-expressions.mjs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -141,4 +143,27 @@ test("circadian keeps schedule silent on ordinary daytime banter and activates w
     chat: { kind: "group", chatId: "group:101" }, senderId: "201", queryText: "你在干嘛",
   });
   assert.ok(asked.length >= 2 && /上课|短/.test(asked[0].text));
+});
+
+test("kaomoji gate strips (￣_￣) flood, voice accepts Kirino short phrases, and group delay stays snappy", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "kirino-kaomoji-strip-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let itemsHook;
+  registerKirinoExpressions({
+    dataDir: (...p) => join(root, ...p),
+    config: () => ({ ext: { "kirino-chat": { decorationGateEnabled: true, decorationMaxChance: 0 } } }),
+    settings: () => ({ textKaomojiChance: 0.08 }),
+    on: (name, fn) => { if (name === "reply/items") itemsHook = fn; },
+    rule() {}, route() {}, log: { info() {}, warn() {} },
+  }, () => ({ tier: "L2" }), { random: () => 0.99 });
+
+  const stripped = itemsHook([{ kind: "text", value: "烦死了 (￣_￣) 别吵 (一_一)" }], { chatId: "group:101" });
+  assert.equal(stripped[0].value, "烦死了 别吵");
+
+  assert.equal(eligibleVoiceText("[shy] べ、別に！"), "べ、別に！");
+  assert.equal(eligibleVoiceText("[nag] しょうがないな"), "しょうがないな");
+  assert.equal(eligibleVoiceText("[angry] バカじゃないの！"), "バカじゃないの！");
+
+  const delay = replyDelayMs({ chatId: "group:101", chars: 80, impression: 50, time: Date.parse("2026-12-02T15:00:00+08:00") }, () => 0.99);
+  assert.ok(delay <= 2200, `expected group delay <= 2200ms, got ${delay}`);
 });

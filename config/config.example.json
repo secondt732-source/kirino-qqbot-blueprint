@@ -594,7 +594,8 @@
       "pythonBin": "",
       "gatewayContainer": "kirino-snowluma",
       "onebotStandardOnly": false,
-      "textKaomojiChance": 0.14,
+      "textKaomojiChance": 0.08,
+      "vectorMinScore": 0.5,
       "quietControlsEnabled": true,
       "timeWindows": {
         "quiet": [23, 8],

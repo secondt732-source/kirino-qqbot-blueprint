@@ -1,8 +1,13 @@
 {
-  "version": "1.0.2",
+  "version": "1.0.3",
   "updatedAt": "2026-12-02",
-  "sha256": "fa0e8770c5bd834dfd24a34f32074e3ff86ce3e21ebcdbfe445aa33c0fcb8e4d",
+  "sha256": "2fb80890a297f6362640fcd5417c29604e018b89070ae95d8ee3bcaed3a008e9",
   "changelog": [
+    {
+      "version": "1.0.3",
+      "date": "2026-12-02",
+      "summary": "降低连续反问权重，配合颜文字拦截修复、语音词表扩充与群聊首响降延迟。"
+    },
     {
       "version": "1.0.2",
       "date": "2026-12-02",

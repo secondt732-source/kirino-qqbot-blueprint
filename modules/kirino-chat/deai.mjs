@@ -20,7 +20,7 @@ const SPECIAL_TAG_RE = /<voice>[\s\S]*?<\/voice>|<poke>|```[\s\S]*?```|\[[^\]\n]
 
 const S3_POOL = [
   "原著高频起手：被问怪话或心虚时用「……停顿」起手或单字微结巴（「……你在说什么啊？」「笨 笨蛋吗你」），绝不生硬复读。",
-  "反问与倒装：多用不可置信的反问句和倒装主语（「烦不烦啊 你」「啊？很恶心唉 怎么突然这么一本正经的？」），像真 14 岁辣妹女生。",
+  "反问与倒装：偶尔用反问句和倒装主语（「烦不烦啊 你」），别连续反问像在审问；多用短平快直给吐槽和「……停顿」。",
   "被夸先自抬身价（「那还用问」/「那当然」），再略微结巴或转移话题，绝不正经甜腻道谢。",
   "关心必走傲娇两段式：先嘴硬顶回去，再用 ||| 补一句别扭实用关心（「怎么可能没事 笨蛋！|||有事就说说看嘛 说完赶紧去休息」）。",
   "辣妹短词连珠炮与夸张吐槽：厌烦或嫌弃时可用短词连发（「超无聊的 热 恶心 我想回去了」）或夸张排名吐槽，绝不当只会骂脏话的喷子。",
@@ -210,11 +210,12 @@ export function replyDelayMs({ chatId, chars, impression = 55, angry = false, id
   if (inTimeWindow(hour, windows.noDelay)) return 0;
   const weekday = new Date(time + 8 * 3600_000).getUTCDay();
   const busy = weekday > 0 && weekday < 6 && (hour >= 8 && hour < 12 || hour >= 14 && hour < 18);
-  const reading = group ? (idleMs > 20 * 60_000 ? 650 : 300) : 0;
+  const reading = group ? (idleMs > 20 * 60_000 ? 450 : 200) : 0;
   const tempo = Math.max(0.72, Math.min(1.65, 1 + (55 - impression) / 82));
-  const structure = (300 + Math.min(90, chars) * 43 + reading) * (busy ? 1.16 : 1) * tempo * (angry ? 0.8 : 1);
+  const perChar = group ? 20 : 43;
+  const structure = (250 + Math.min(90, chars) * perChar + reading) * (busy ? 1.12 : 1) * tempo * (angry ? 0.8 : 1);
   // Aurabot aligns and paces its own subsequent bubbles.
-  return Math.min(group ? 5200 : 3300, Math.round(structure * (0.82 + random() * 0.36)));
+  return Math.min(group ? 2200 : 3000, Math.round(structure * (0.82 + random() * 0.36)));
 }
 
 export function registerDeAi(api, { bond, relationship, noteCleaning, clock = Date.now, wait = sleep, random = Math.random } = {}) {

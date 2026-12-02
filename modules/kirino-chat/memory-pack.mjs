@@ -249,10 +249,12 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     if (profileLearningEnabled(api.config()) !== v2 || (store.control(scope).revision || 0) !== revision) {
       return [...persona.map((text) => ({ type: "text", text })), ...content];
     }
+    const configuredMin = Number(api.config()?.ext?.["kirino-chat"]?.vectorMinScore);
+    const minVectorScore = Number.isFinite(configuredMin) && configuredMin >= 0.30 && configuredMin <= 0.90 ? configuredMin : 0.60;
     const scored = ordinary.map((item) => {
       const semantic = vectors?.get(item.text) || 0;
       const lexical = lexicalSimilarity(query, item.text);
-      const relevant = Math.max(semantic >= 0.60 ? semantic : 0, lexical);
+      const relevant = Math.max(semantic >= minVectorScore ? semantic : 0, lexical);
       const importance = item.kind === "preference" ? 0.6 : 0.4;
       const freshness = Math.max(0, 1 - Math.max(0, time - item.at) / (90 * DAY));
       const cooldown = (shownAt.get(itemKey(item)) || 0) > time ? 1 : 0;
@@ -315,7 +317,7 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     const block = buildMemoryBlock(priority, [...new Set(candidates)]);
     const included = new Set(block.split("\n"));
     const injectedFacts = ranked.filter((item) => included.has(display(item)));
-    if (injectedFacts.some((item) => (vectors?.get(item.text) || 0) >= 0.60)) metrics.vectorHitRounds++;
+    if (injectedFacts.some((item) => (vectors?.get(item.text) || 0) >= minVectorScore)) metrics.vectorHitRounds++;
     if (block) {
       metrics.injectedRounds++;
       metrics.injectedCharacters += chars(block);
