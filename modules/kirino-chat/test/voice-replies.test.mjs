@@ -101,11 +101,11 @@ test("voice hints cap at ten for owner private and five per group before Beijing
   assert.equal(f.cue(GROUP_A), false);
 });
 
-test("speech validation uses fifteen spoken characters, excludes names and preserves common short reactions", () => {
+test("speech validation uses eighteen spoken characters, excludes names/traps and allows natural short reactions", () => {
   const fifteen = "うるさいな、やめてってば、バカバカ！";
   assert.equal(eligibleVoiceText("[nag] " + fifteen), fifteen);
-  assert.equal(eligibleVoiceText("[nag] うるさいな、やめてってば、バカバカっ！"), "");
-  for (const body of ["もう！", "そのままでいいよ", "バカ！ 早く寝なよ", "谢了，辛苦了", "おはよう！"]) {
+  assert.equal(eligibleVoiceText("[nag] うるさいな、やめてってば、バカバカっもう本当に！"), "");
+  for (const body of ["もう！", "そのままでいいよ", "バカ！ 早く寝なよ", "谢了，辛苦了", "おはよう！", "笨蛋 自己骂去", "别这样 太丢人了", "恥ずかしいからやめてよ"]) {
     assert.equal(eligibleVoiceText(body), body);
   }
   for (const body of ["謝謝１", "好耶，三次", "うるさい！2️⃣", "好耶 https://example.test", "谢谢，梅露露", "バカ、桐乃", "晚安，阿白",

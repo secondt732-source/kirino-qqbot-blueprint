@@ -444,6 +444,10 @@ export function registerKirinoExpressions(api, replyContext, { experience, clock
       now - (lastStickerAt.get(chatId) || 0) >= stickerOptions.cooldownSec * 1000 && loadStickerItems().length > 0;
     const kaomoji = canAttach && emotional && value.length >= 2 && value.length <= 50 &&
       (!chatId.startsWith("group:") || inner) && gap >= 4 && now - (lastTextKaomojiAt.get(chatId) || 0) >= 180_000;
+    const explicitVoiceReq = /发(?:条|个|段)?语音|语音(?:说|聊|骂|夸|哄)|用语音|开口说话|听听你声音|想听你声音|想听你说话/.test(String(info?.userText || ""));
+    if (voice && explicitVoiceReq) {
+      return items.flatMap((item) => item === voice ? [voice] : normalized.has(item) ? [normalized.get(item)] : []);
+    }
     const picked = chooseDecoration({ voice: voice ? 1 : 0,
       sticker: sticker ? 1 : autoSticker ? (emotional ? stickerOptions.highEmotionChance : stickerOptions.normalChance) : 0,
       kaomoji: kaomoji ? expressionChance(api.settings?.()?.textKaomojiChance) : 0,
