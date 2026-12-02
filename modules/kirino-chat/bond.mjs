@@ -12,7 +12,13 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { askLiteJson } from "./sf-lite.mjs";
 import { memberScope } from "./memory-scope.mjs";
-import { applyImpression, impressionTuningEnabled, recoverImpression } from "./impression.mjs";
+import {
+  IMPRESSION_NEUTRAL_SCORE,
+  IMPRESSION_NEWCOMER_SCORE,
+  applyImpression,
+  impressionTuningEnabled,
+  recoverImpression,
+} from "./impression.mjs";
 import { impressionDeltaSettings } from "./experience-settings.mjs";
 import { isHarassment } from "./cold-war.mjs";
 
@@ -79,7 +85,7 @@ export function initialBondImpression(record, time) {
   return {
     first: firstSeen ?? record?.updatedAt ?? time,
     ...record?.impressionState,
-    score: record?.impression ?? (record?.msgs > 0 ? 55 : 50),
+    score: record?.impression ?? (record?.msgs > 0 ? IMPRESSION_NEUTRAL_SCORE : IMPRESSION_NEWCOMER_SCORE),
   };
 }
 
@@ -150,7 +156,7 @@ export function registerBond(api, { interactions, experience } = {}) {
         chatId: String(chatId),
         name: String(nick || uid).slice(0, 16),
         score: isOwner ? 92 : 28,
-        impression: 50,
+        impression: IMPRESSION_NEWCOMER_SCORE,
         impressionState: { first: time },
         msgs: 0,
         mediaMsgs: 0,

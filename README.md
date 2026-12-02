@@ -32,12 +32,15 @@ flowchart TB
     CV --> FF
   end
 
-  subgraph Core["10 个精简模块 · 13 个清晰 LLM 工具"]
-    KC["kirino-chat v5.3.22 (核心拟人/多模态/生活线/好感/防护/重连补漏/体检)"]
+  subgraph Core["15 个精简模块 · 13 个清晰 LLM 工具"]
+    KC["kirino-chat v5.4.0 (核心拟人/生活线/好感/防护/重连补漏/体检)"]
+    KP["kirino-perception v1.0.0 (图文/链接/GIF/B站/转发/语音转写)"]
+    KA["kirino-ambient v1.0.0 (复读/社交雷达/主动戳/BGM)"]
+    MEM["memory v1.1.4 (四层作用域存储 + 健康/真人感总览)"]
     GD["group-daily v2.1.0 (SXP-Simon 4分析器 + Typst 杂志日报)"]
     RM["kirino-remind v1.0.0 (自然语言傲娇闹钟 + 哥哥语音提醒)"]
     ACG["acg-master / kirino-play / tieba-reader / meme-wiki"]
-    FUN["poke-pro / meme-maker / quote-wall"]
+    FUN["poke-pro / meme-maker / quote-wall / api-wallet / community-contrib"]
   end
 
   Aurabot <--> Models
@@ -71,8 +74,11 @@ kirino-qqbot-blueprint/
 │   └── kirino-user.md                     # 高坂桐乃高保真人设主 Prompt（脱敏版）
 ├── tools/
 │   └── kirino-panel-launcher.example.sh   # macOS 一键拉起 SSH 隧道 + 真假掉线探测 + 重启脚本模板
-└── modules/                               # 全部 10 个生产运行模块完整源码
-    ├── kirino-chat/                       # 核心大脑 v5.3.22（子系统 + Typst 印象卡 + 315 颜文字库）
+└── modules/                               # 全部 15 个生产运行模块完整源码
+    ├── kirino-chat/                       # 核心大脑 v5.4.0（47 个子文件 + Typst 印象卡 + 315 颜文字库）
+    ├── kirino-perception/                 # 多模态感知桥 v1.0.0（图文/链接/GIF/B站/合并转发/语音转写）
+    ├── kirino-ambient/                    # 群聊氛围与整活 v1.0.0（复读/社交雷达/主动戳/BGM）
+    ├── memory/                            # 四层作用域记忆替换扩展 v1.1.4（含健康总览与真人感接口）
     ├── group-daily/                       # 杂志级群聊深度日报 v2.1.0（Typst 0.15 + 4 并行 AI 分析器）
     ├── kirino-remind/                     # 傲娇自然语言闹钟 v1.0.0（哥哥私聊附带 MiniMax 日语语音）
     ├── acg-master/                        # BD2/二游 Wiki、萌娘百科、搜图识番、联网搜索
@@ -114,7 +120,7 @@ community/
 
 四层作用域记忆的配置、迁移和验收见[四层作用域记忆](docs/memory-scopes.md)。
 
-### 3.1 `kirino-chat v5.3.22` 核心子系统
+### 3.1 `kirino-chat v5.4.0` 核心子系统
 
 | 类别 | 文件 | 核心能力 |
 | :--- | :--- | :--- |
@@ -125,10 +131,13 @@ community/
 | **群聊高拟人互动** | `behavior.mjs`, `group-eq.mjs`, `emoji-react.mjs`, `social-radar.mjs`, `herd-echo.mjs`, `cold-war.mjs`, `typo-humanizer.mjs`, `typing-presence.mjs`, `essence-like.mjs`, `reconnect-catchup.mjs`, `active-poke.mjs` | 5 分钟多轮追问轻量裁判；2 次无人理冷场自动退避 +4h；严肃静默 + 晒卡围观；私聊单次温和「对方正在输入…」+ 自动已读；重连后 12 秒自动检索离线期间漏回的私聊与群内 `@桐乃` 消息并合并补回（支持 `补漏` 手动触发）；QQ 原生贴表情回应；撤回抓包/新人 L0 欢迎/改名察觉；复读机打断施法与 +1；连续低俗骚扰触发 5 分钟单人冷战；3.8% 手滑打错字补改；群精华消息记忆 + `赞我` 资料卡 10 连赞 |
 | **多模态与记忆闭环** | `img-bridge.mjs`, `link-reader.mjs`, `forward-reader.mjs`, `gif-grid.mjs`, `voice-stt.mjs`, `bili-parser.mjs`, `media-guard.mjs`, `memory-graph.mjs`, `group-lore.mjs`, `expression-learner.mjs`, `gal-bgm.mjs` | 25 秒“先发图后补文字”视觉桥接；通用网页/GitHub/音乐卡片静默读懂；合并转发完整展开；GIF 四格连环画；QQ 语音转写；B 站卡片匿名解析；全局 PNG base64 防错网关；Mem0+Graphiti 双时间线记忆去重；群聊日报 23:30 自动沉淀 7 天老梗纪事闭环；MaiBot 分群黑话自学习 |
 
-### 3.2 其余 9 个独立扩展模块（总计 13 个清晰 LLM 工具，零重叠）
+### 3.2 其余 14 个独立扩展模块（总计 13 个清晰 LLM 工具，零重叠）
 
 | 模块 | 版本 | 核心触发 / 工具 | 说明 |
 | :--- | :--- | :--- | :--- |
+| `kirino-perception` | `1.0.0` | 无工具，纯感知钩子（`/img-bridge/status`, `/link-reader/status`） | 独立多模态感知桥：图文桥接、链接解析、GIF 四格、B 站卡片、合并转发、QQ 语音转写，可独立禁用 |
+| `kirino-ambient` | `1.0.0` | 无工具，纯氛围钩子 | 独立群聊氛围模块：复读打断与 +1、撤回/欢迎/改名社交雷达、主动戳、Galgame BGM，可独立禁用 |
+| `memory` | `1.1.4` | 四层作用域替换扩展 + `/memory/runtime` / `/memory/fidelity` | 负责四层作用域隔离存储、legacy 归档与运行健康/真人感分离总览 |
 | `group-daily` | `2.1.0` | `群聊总结` / `昨日总结` / `今日词云` (`generate_group_daily`) | 仿 `SXP-Simon`：4 个并行 `Qwen3-30B-A3B` 分析器 + `Typst 0.15` 160 PPI 杂志长图，每晚 23:30 自动沉淀至 `chronicle.json` 并推送活跃群 |
 | `kirino-remind` | `1.0.0` | 自然语言闹钟 / `我的提醒` (`manage_reminder`) | 支持相对分钟、北京时间绝对时刻与每日循环；哥哥私聊到点附带 MiniMax 2.8 HD 日语语音提醒 |
 | `acg-master` | `1.2.0` | `出处` / 搜图 + 3 个高度聚合检索工具 (`search_acg_db`, `web_search`, `search_anime_image_source`) | 5 合 1 聚合 BD2 GameKee、二游 BWiki、萌娘百科、AniList、VNDB + 4 引擎识图 + 联网搜索 |
@@ -138,6 +147,8 @@ community/
 | `quote-wall` | `1.0.0` | 回复消息发 `入典` / `语录` | Make-it-a-Quote 风格语录海报，严格按群隔离 |
 | `poke-pro` | `1.0.0` | 被戳自动反击 | 40% 反戳 / 45% 傲娇短句 / 15% QQ表情（已关禁言与刷屏） |
 | `meme-wiki` | `0.2.8` | `search_meme_wiki` + 自动静默上下文注入 | 明确问梗时照常解释。闲聊中以 `unfamiliarMemeChance`（默认 20%）的概率略过陌生梗，遇到 BL 类梗简单带过 |
+| `api-wallet` | `1.0.0` | `/余额` / `/余额校准` + 面板账单 | DeepSeek 官方实时余额 + 硅基流动 / MiniMax 本地账本记账与私聊低余额预警 |
+| `community-contrib` | `1.0.0` | 面板共创开关 + 24h 社区进化包同步 | 零 PII 本地蒸馏投稿（默认关闭、每次先问）+ 社区进化包自动同步 |
 
 ---
 
@@ -145,7 +156,7 @@ community/
 
 ### 第一步：准备基础运行环境
 1. 在 **x86_64 Linux** 主机上安装 **Node.js 22+**、**Docker 和 Compose v2**，以及 **DeepSeek Harness (`dsh`) + Aurabot 插件**。
-2. 克隆本仓库并执行一键安装脚本（自动装 `ffmpeg`、`fonts-wqy-microhei`、Python 虚拟环境 + `typst 0.15.2` / `wordcloud` / `jieba` / `Pillow` 并部署全部 10 个模块）：
+2. 克隆本仓库并执行一键安装脚本（自动装 `ffmpeg`、`fonts-wqy-microhei`、Python 虚拟环境 + `typst 0.15.2` / `wordcloud` / `jieba` / `Pillow` 并部署全部 15 个模块）：
    ```bash
    git clone <YOUR_GITHUB_REPO_URL> kirino-qqbot-blueprint
    cd kirino-qqbot-blueprint

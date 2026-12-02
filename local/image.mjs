@@ -4,11 +4,13 @@
 // - 普通文生图：走 OpenMOSS-Team/MOSS-Image（自动吸附至官方白名单尺寸，防 400 / 超时自动降级 Qwen/Qwen-Image -> Tongyi-MAI/Z-Image-Turbo）
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 export const supportsImage = true;
 
-const AURABOT_DIR = "/home/ubuntu/.dsh/plugins-data/aurabot";
+const DSH_HOME = process.env.DSH_HOME || join(homedir(), ".dsh");
+const AURABOT_DIR = process.env.AURABOT_DATA_DIR || join(DSH_HOME, "plugins-data", "aurabot");
 const CFG_FILE = join(AURABOT_DIR, "config.json");
 const REF_DIR = join(AURABOT_DIR, "local", "kirino-ref");
 const WALLET_LEDGER = join(AURABOT_DIR, "modules-data", "api-wallet", "ledger.jsonl");

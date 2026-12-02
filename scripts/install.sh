@@ -20,7 +20,7 @@ fi
 "$PYENV_DIR/bin/pip" install --upgrade pip
 "$PYENV_DIR/bin/pip" install -r "$REPO_DIR/requirements.txt"
 
-echo "=== 3. 部署全部 10 个 Aurabot 模块、本地 TTS 引擎与桐乃人设 ==="
+echo "=== 3. 部署全部 Aurabot 模块、本地 TTS 引擎与桐乃人设 ==="
 mkdir -p "$AURA_DATA"/{modules,local,personas} "$DSH_HOME/profiles/web"
 cp -a "$REPO_DIR/modules/"* "$AURA_DATA/modules/"
 cp -a "$REPO_DIR/local/tts.mjs" "$AURA_DATA/local/tts.mjs"

@@ -6,6 +6,9 @@ import { beijingHour, inTimeWindow, timeWindows } from "./time-windows.mjs";
 
 const BANDS = [0, 15, 35, 55, 80];
 const NAMES = ["avoid", "annoyed", "cool", "normal", "good"];
+export const IMPRESSION_NEWCOMER_SCORE = 50; // 新成员初始分（cool 档偏高，保持初见距离感）
+export const IMPRESSION_COOL_FLOOR = BANDS[2]; // 35：低分日回归上限
+export const IMPRESSION_NEUTRAL_SCORE = BANDS[3]; // 55：既有成员种子分、高分日回归下限与道歉回血上限
 const DEFAULT_DELTAS = impressionDeltaSettings();
 const MESSAGES = {
   annoyed: "只回一句极短的话 不连骂 不翻旧账",
@@ -40,18 +43,18 @@ function nextBand(prior, value) {
 export function recoverImpression(record, time, owner = false, tuned = true) {
   const first = Number.isFinite(record?.first) ? record.first : time;
   const today = day(time);
-  let score = Math.max(owner ? 20 : 0, Math.min(100, Number.isFinite(record?.score) ? record.score : 50));
+  let score = Math.max(owner ? 20 : 0, Math.min(100, Number.isFinite(record?.score) ? record.score : IMPRESSION_NEWCOMER_SCORE));
   let band = Number.isInteger(record?.band) ? Math.max(0, Math.min(4, record.band)) : rawBand(score);
   const prior = Math.min(Number.isInteger(record?.day) ? record.day : today, today);
   const passed = Math.min(18, today - prior);
   let smallLoss = Math.max(0, Number(record?.smallLoss) || 0);
   for (let i = 0; i < passed; i++) {
     if (tuned) {
-      if (score < 35) score = Math.min(35, score + 3);
-      else if (score > 55) score = Math.max(55, score - 3);
+      if (score < IMPRESSION_COOL_FLOOR) score = Math.min(IMPRESSION_COOL_FLOOR, score + 3);
+      else if (score > IMPRESSION_NEUTRAL_SCORE) score = Math.max(IMPRESSION_NEUTRAL_SCORE, score - 3);
     } else {
       if (i === 0) score = Math.min(100, score + smallLoss / 2);
-      score += Math.sign(55 - score) * Math.min(6, Math.abs(55 - score));
+      score += Math.sign(IMPRESSION_NEUTRAL_SCORE - score) * Math.min(6, Math.abs(IMPRESSION_NEUTRAL_SCORE - score));
     }
     band = nextBand(band, score);
   }
@@ -64,7 +67,7 @@ export function applyImpression(record, signal, time, owner = false, tuned = tru
   const state = recoverImpression(record, time, owner, tuned);
   const amount = Object.hasOwn(deltas, signal) ? deltas[signal] : 0;
   let delta = amount;
-  if (signal === "apology" && state.score >= 55) return state;
+  if (signal === "apology" && state.score >= IMPRESSION_NEUTRAL_SCORE) return state;
   if (state.band === 0 && delta > 0 && !["help", "apology"].includes(signal)) return state;
   if (delta > 0) {
     const repeats = state.counts[signal] || 0;

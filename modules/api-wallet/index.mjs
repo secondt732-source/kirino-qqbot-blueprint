@@ -4,11 +4,14 @@
 // - 低余额自动私聊傲娇预警（绝不发群聊）+ QQ 私聊命令 /余额 与 /余额校准
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-const DSH_ENV = "/home/ubuntu/.dsh/.env";
-const DSH_CRED = "/home/ubuntu/.dsh/.credentials.yaml";
-const LEDGER_FILE = "/home/ubuntu/.dsh/plugins-data/aurabot/modules-data/api-wallet/ledger.jsonl";
+const DSH_HOME = process.env.DSH_HOME || join(homedir(), ".dsh");
+const AURABOT_DIR = process.env.AURABOT_DATA_DIR || join(DSH_HOME, "plugins-data", "aurabot");
+const DSH_ENV = join(DSH_HOME, ".env");
+const DSH_CRED = join(DSH_HOME, ".credentials.yaml");
+const LEDGER_FILE = join(AURABOT_DIR, "modules-data", "api-wallet", "ledger.jsonl");
 
 const DEFAULT_SETTINGS = {
   enabled: true,

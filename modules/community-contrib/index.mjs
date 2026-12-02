@@ -7,6 +7,7 @@
 //   每 24 小时自动从 GitHub 拉取审核后的 community-pack.json，供 kirino-chat 自动吸收最新防套路提示与人生咨询剧场
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 const REPO_OWNER = "secondt732-source";
@@ -20,7 +21,9 @@ const PACK_URLS = [
 ];
 const ISSUE_BASE_URL = `https://github.com/${REPO_OWNER}/${REPO_NAME}/issues/new`;
 
-const CHATLOG_DIR = "/home/ubuntu/.dsh/plugins-data/aurabot/chatlog";
+const DSH_HOME = process.env.DSH_HOME || join(homedir(), ".dsh");
+const AURABOT_DIR = process.env.AURABOT_DATA_DIR || join(DSH_HOME, "plugins-data", "aurabot");
+const CHATLOG_DIR = join(AURABOT_DIR, "chatlog");
 const SF_LITE_MODEL = "Qwen/Qwen3-30B-A3B-Instruct-2507";
 
 const DEFAULT_SETTINGS = {

@@ -1,0 +1,8 @@
+{
+  "id": "kirino-ambient",
+  "name": "桐乃群聊氛围与整活子系统（复读/社交雷达/主动戳/BGM）",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "从 kirino-chat 拆出的无状态群聊氛围模块，可独立启停与发版，不影响人格核心对话。",
+  "entry": "index.mjs"
+}

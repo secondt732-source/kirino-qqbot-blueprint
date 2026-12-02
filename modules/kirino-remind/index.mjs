@@ -3,11 +3,14 @@
 // - 群聊到点 @本人 傲娇催促；哥哥私聊到点自动附带 MiniMax speech-2.8-hd 傲娇日语语音！
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const LOCAL_TTS_PATH = "/home/ubuntu/.dsh/plugins-data/aurabot/local/tts.mjs";
-const SF_CFG_PATH = "/home/ubuntu/.dsh/plugins-data/aurabot/local/siliconflow-tts.json";
+const DSH_HOME = process.env.DSH_HOME || join(homedir(), ".dsh");
+const AURABOT_DIR = process.env.AURABOT_DATA_DIR || join(DSH_HOME, "plugins-data", "aurabot");
+const LOCAL_TTS_PATH = join(AURABOT_DIR, "local", "tts.mjs");
+const SF_CFG_PATH = join(AURABOT_DIR, "local", "siliconflow-tts.json");
 const TMP_VOICE_DIR = "/tmp/kirino-remind-voice";
 const MAX_ACTIVE_PER_USER = 8;
 

@@ -3,6 +3,7 @@
 
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -10,7 +11,7 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PY_BIN = '/home/ubuntu/Aurabot/pyenv/bin/python';
+const PY_BIN = process.env.AURABOT_PYTHON || join(homedir(), 'Aurabot', 'pyenv', 'bin', 'python');
 const RENDER_SCRIPT = join(HERE, 'render_quote.py');
 const AVATAR_CACHE = '/tmp/kirino-meme-avatars';
 const TMP_OUT = '/tmp/kirino-quote-out';

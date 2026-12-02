@@ -8,11 +8,11 @@ import { registrationFor } from "./registration.mjs";
 const { version } = JSON.parse(readFileSync(new URL("./module.json", import.meta.url), "utf8"));
 const files = [
   "behavior", "deai", "relationship", "memory-ctl", "group-eq", "circadian", "lorebook",
-  "life-memory", "bond", "herd-echo", "group-lore", "typo-humanizer", "link-reader",
+  "life-memory", "bond", "group-lore", "typo-humanizer",
   "reconnect-catchup", "health-cmd", "hippocampus", "essence-like", "typing-presence", "weather-chiba",
-  "img-bridge", "cold-war", "social-radar", "emoji-react", "expression-learner", "memory-graph",
-  "profile-learner", "memory-pack", "gif-grid", "kirino-expressions", "voice-stt", "bili-parser", "private-reasoning", "group-pacing",
-  "active-poke", "gal-bgm", "media-guard", "forward-reader", "selfie", "impression", "fidelity-review", "quiet-ctl", "time-windows", "voice-tail", "voice-replies", "interaction-events", "experience-settings",
+  "cold-war", "emoji-react", "expression-learner", "memory-graph",
+  "profile-learner", "memory-pack", "kirino-expressions", "private-reasoning", "group-pacing",
+  "media-guard", "selfie", "impression", "fidelity-review", "quiet-ctl", "time-windows", "voice-tail", "voice-replies", "interaction-events", "experience-settings",
 ];
 const imports = await Promise.allSettled(files.map((file) => import("./" + file + ".mjs")));
 const modules = new Map(files.map((file, index) => [file, imports[index]]));
@@ -165,25 +165,15 @@ export default {
     add("group-eq", "group-eq", "registerGroupEq");
     const lifeMem = add("life-memory", "life-memory", "registerLifeMemory");
     circadian = add("circadian", "circadian", "registerCircadian", lifeMem, { experience });
-    add("herd-echo", "herd-echo", "registerHerdEcho");
-    add("link-reader", "link-reader", "registerLinkReader");
     add("reconnect-catchup", "reconnect-catchup", "registerReconnectCatchup");
     add("health-cmd", "health-cmd", "registerHealthCmd");
     add("hippocampus", "hippocampus", "registerHippocampus", { allowTier: (info) => Boolean(pack) && !["L0", "L1"].includes(pack.getTier(info)) });
     add("essence-like", "essence-like", "registerEssenceAndLike");
     add("weather-chiba", "weather-chiba", "registerChibaWeather");
-    add("img-bridge", "img-bridge", "registerImgBridge");
     coldWar = add("cold-war", "cold-war", "registerColdWar", { interactions });
     add("impression", "impression", "registerImpression", { bond, relationship: rel, replyMode: circadian?.replyMode, interactions, coldWar });
-    add("social-radar", "social-radar", "registerSocialRadar");
     add("emoji-react", "emoji-react", "registerEmojiReact");
-    add("gif-grid", "gif-grid", "registerGifGrid");
-    add("voice-stt", "voice-stt", "registerVoiceStt");
-    add("bili-parser", "bili-parser", "registerBiliParser");
-    add("active-poke", "active-poke", "registerActivePoke");
-    add("gal-bgm", "gal-bgm", "registerGalBgm");
     add("media-guard", "media-guard", "registerMediaGuard");
-    add("forward-reader", "forward-reader", "registerForwardReader");
     add("selfie", "selfie", "registerKirinoSelfie");
     const fidelity = add("fidelity-review", "fidelity-review", "registerFidelityReview", {
       getImpression: bond?.impressionDistribution,

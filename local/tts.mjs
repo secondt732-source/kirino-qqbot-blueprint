@@ -8,16 +8,20 @@
 import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 const HERE = dirname(fileURLToPath(import.meta.url));
-const WALLET_LEDGER = "/home/ubuntu/.dsh/plugins-data/aurabot/modules-data/api-wallet/ledger.jsonl";
+const DSH_HOME = process.env.DSH_HOME || join(homedir(), ".dsh");
+const AURABOT_DIR = process.env.AURABOT_DATA_DIR || join(DSH_HOME, "plugins-data", "aurabot");
+const WALLET_DIR = join(AURABOT_DIR, "modules-data", "api-wallet");
+const WALLET_LEDGER = join(WALLET_DIR, "ledger.jsonl");
 function recordTtsSpend(provider, model, chars, cached = false) {
   try {
-    mkdirSync("/home/ubuntu/.dsh/plugins-data/aurabot/modules-data/api-wallet", { recursive: true });
+    mkdirSync(WALLET_DIR, { recursive: true });
     const estCny = cached ? 0 : (provider === "minimax" ? chars * 0.00035 : chars * 0.00015);
     const ts = Date.now();
     const date = new Date(ts + 8 * 3600_000).toISOString().slice(0, 10);

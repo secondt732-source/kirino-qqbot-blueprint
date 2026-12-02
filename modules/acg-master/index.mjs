@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
+const DSH_HOME = process.env.DSH_HOME || join(homedir(), '.dsh');
+const AURABOT_DIR = process.env.AURABOT_DATA_DIR || join(DSH_HOME, 'plugins-data', 'aurabot');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36';
 const SAUCE_CACHE_TTL = 7 * 86400_000;
 const SAUCE_TIMEOUT_MS = 12_000;
@@ -90,7 +92,7 @@ export default {
     // Seed local_guides.json from previous AstrBot store if available
     const guidesFile = dataPath('local_guides.json');
     if (!existsSync(guidesFile)) {
-      const prevAstrBot = '/home/ubuntu/dafeiyu-qq-companion/astrbot/data/plugin_data/astrbot_plugin_acg_master/local_guides.json';
+      const prevAstrBot = process.env.LEGACY_ASTRBOT_GUIDES || join(homedir(), 'dafeiyu-qq-companion', 'astrbot', 'data', 'plugin_data', 'astrbot_plugin_acg_master', 'local_guides.json');
       if (existsSync(prevAstrBot)) {
         try { writeFileSync(guidesFile, readFileSync(prevAstrBot, 'utf8'), 'utf8'); } catch {}
       }
@@ -455,7 +457,7 @@ export default {
 
     function readRecentImageUrl(chatId, userId) {
       try {
-        const rmPath = join('/home/ubuntu/.dsh/plugins-data/aurabot', 'recent-media.json');
+        const rmPath = join(AURABOT_DIR, 'recent-media.json');
         if (!existsSync(rmPath)) return '';
         const rm = JSON.parse(readFileSync(rmPath, 'utf8'));
         const list = Array.isArray(rm?.[chatId]) ? rm[chatId] : [];

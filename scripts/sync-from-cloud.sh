@@ -11,7 +11,7 @@ MSG="${1:-chore: sync sanitized production modules and configs}"
 echo "=== 1. 从云端拉取全部生产模块、TTS 与人设 ==="
 ssh -F "$SSH_CONF" -o ControlMaster=no "$SSH_HOST" '
   set -e
-  BASE=/home/ubuntu/.dsh/plugins-data/aurabot
+  BASE="${AURABOT_DATA_DIR:-${DSH_HOME:-$HOME/.dsh}/plugins-data/aurabot}"
   tar -C "$BASE" \
     --exclude=".aurabot-cache" --exclude="__pycache__" --exclude="node_modules" \
     --exclude="*.pyc" --exclude="*.db" --exclude="*.sqlite*" --exclude="*.bak*" \
@@ -24,8 +24,9 @@ ssh -F "$SSH_CONF" -o ControlMaster=no "$SSH_HOST" '
 
 echo "=== 2. 导出脱敏 config.example.json ==="
 ssh -F "$SSH_CONF" -o ControlMaster=no "$SSH_HOST" 'python3 -' << 'PYEOF' > "$REPO/config/config.example.json"
-import json
-cfg = json.load(open("/home/ubuntu/.dsh/plugins-data/aurabot/config.json", encoding="utf-8"))
+import json, os
+base = os.environ.get("AURABOT_DATA_DIR") or os.path.join(os.environ.get("DSH_HOME") or os.path.join(os.path.expanduser("~"), ".dsh"), "plugins-data", "aurabot")
+cfg = json.load(open(os.path.join(base, "config.json"), encoding="utf-8"))
 def sanitize(obj):
     if isinstance(obj, dict):
         out = {}
