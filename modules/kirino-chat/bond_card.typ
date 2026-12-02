@@ -70,18 +70,42 @@
 
   // Body
   #block(width: 100%, inset: 22pt)[
-    // Bond Progress Bar
+    // Bond & Impression Progress Bars
+    #let delta-str = if d.dailyDelta > 0 { "（今日 +" + str(d.dailyDelta) + "）" } else if d.dailyDelta < 0 { "（今日 " + str(d.dailyDelta) + "）" } else { "" }
     #grid(
       columns: (1fr, auto),
       align: horizon,
-      text(size: 11.5pt, weight: "bold", fill: c-muted)[好感与熟络进度],
+      text(size: 11.5pt, weight: "bold", fill: c-muted)[熟络度进度 #text(fill: c-primary)[#delta-str]],
       text(size: 11.5pt, weight: "bold", fill: c-primary)[#(d.score) / 100],
     )
-    #v(6pt)
-    #block(width: 100%, height: 11pt, radius: 6pt, fill: rgb("#f3eae2"), clip: true)[
-      #rect(width: calc.max(4%, d.score * 1%), height: 11pt, fill: gradient.linear(c-primary, rgb("#ff922b")), radius: 6pt)
+    #v(5pt)
+    #block(width: 100%, height: 10pt, radius: 5pt, fill: rgb("#f3eae2"), clip: true)[
+      #rect(width: calc.max(4%, d.score * 1%), height: 10pt, fill: gradient.linear(c-primary, rgb("#ff922b")), radius: 5pt)
     ]
-    #v(16pt)
+    #v(10pt)
+    #grid(
+      columns: (1fr, auto),
+      align: horizon,
+      text(size: 11.5pt, weight: "bold", fill: c-muted)[当前印象分 · #d.impressionLabel],
+      text(size: 11.5pt, weight: "bold", fill: rgb("#0f766e"))[#(d.impression) / 100],
+    )
+    #v(5pt)
+    #block(width: 100%, height: 10pt, radius: 5pt, fill: rgb("#e6f4f1"), clip: true)[
+      #rect(width: calc.max(4%, d.impression * 1%), height: 10pt, fill: gradient.linear(rgb("#0f766e"), rgb("#2dd4bf")), radius: 5pt)
+    ]
+    #if d.recentChanges.len() > 0 [
+      #v(10pt)
+      #block(
+        width: 100%,
+        fill: rgb("#faf6f2"),
+        stroke: 0.8pt + rgb("#efe4da"),
+        radius: 8pt,
+        inset: (x: 11pt, y: 7pt),
+      )[
+        #text(size: 10pt, fill: c-muted)[近期加减：#d.recentChanges.join("  ·  ")]
+      ]
+    ]
+    #v(14pt)
 
     // 3 Mini Stats
     #let stat-box(lbl, val) = block(

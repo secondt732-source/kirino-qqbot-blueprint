@@ -73,6 +73,33 @@ async function fetchAvatar(qq, avatarCache) {
   }
 }
 
+const IMPRESSION_BAND_LABELS = ["回避", "厌烦", "偏冷", "正常", "好感"];
+const REASON_LABELS = {
+  help: "实质帮忙",
+  praise: "夸奖",
+  apology: "道歉",
+  normal: "日常互动",
+  recovery: "每日回归",
+  spam: "刷屏",
+  night: "深夜打扰",
+  repeat: "重复提问",
+  doublesDown: "顶撞",
+  hurry: "催回复",
+};
+
+function fmtSigned(n) {
+  const num = Math.round(Number(n) || 0);
+  return num > 0 ? `+${num}` : String(num);
+}
+
+export function formatBondSummary({ score, dailyDelta = 0, impression, band = 3, recentChanges = [] }) {
+  const bandLabel = IMPRESSION_BAND_LABELS[band] || "正常";
+  const todayStr = dailyDelta ? `（今日 ${fmtSigned(dailyDelta)}）` : "";
+  const base = `熟络度 ${Math.round(score)}/100${todayStr}｜印象分 ${Math.round(impression)}/100（${bandLabel}）`;
+  if (!recentChanges.length) return base;
+  return `${base}\n近期变动：${recentChanges.slice(0, 4).join(" · ")}`;
+}
+
 export function evolveBondScore(score, dailyDelta, delta, isOwner, floor = isOwner ? 88 : 5) {
   const nextDaily = Math.max(-8, Math.min(8, dailyDelta + delta));
   return {
@@ -208,7 +235,7 @@ export function registerBond(api, { interactions, experience } = {}) {
     }
   }
 
-  async function renderCardPng(rec, isOwner, scopeLabel) {
+  async function renderCardPng(rec, isOwner, scopeLabel, extra = {}) {
     if (!python.ok) throw new Error(python.error);
     mkdirSync(avatarCache, { recursive: true });
     mkdirSync(outputDir, { recursive: true });
@@ -224,7 +251,11 @@ export function registerBond(api, { interactions, experience } = {}) {
         tierLabel: t.label,
         scopeLabel,
         accentHex: t.accent,
-        score: rec.score,
+        score: Math.round(rec.score),
+        dailyDelta: Number(rec.dailyDelta || 0),
+        impression: Math.round(extra.impression ?? rec.impression ?? IMPRESSION_NEWCOMER_SCORE),
+        impressionLabel: extra.impressionLabel || "正常",
+        recentChanges: Array.isArray(extra.recentChanges) ? extra.recentChanges : [],
         msgs: rec.msgs,
         days: Math.max(1, (rec.days || []).length),
         otakuHits: rec.otakuHits || 0,
@@ -265,14 +296,35 @@ export function registerBond(api, { interactions, experience } = {}) {
       if (Date.now() - (target.rec.summaryAt || 0) > 6 * 3600_000 || target.rec.tags.length < 2) {
         await refreshPersonaNote(target.rec, target.isOwner);
       }
+      const impState = impressionView(msg.chatId, targetUid);
+      const impLabel = IMPRESSION_BAND_LABELS[impState.band] || "正常";
+      const bondChanges = (target.rec.recentBondChanges || []).slice(-2).reverse()
+        .map((c) => `熟络·${c.reason}${fmtSigned(c.delta)}`);
+      const impChanges = recentImpressionChangesFor(target.key, 2)
+        .map((c) => `印象·${REASON_LABELS[c.reason] || c.reason}${fmtSigned(c.after - c.before)}`);
+      const recentChanges = [...bondChanges, ...impChanges].slice(0, 4);
+      const summaryText = formatBondSummary({
+        score: target.rec.score,
+        dailyDelta: target.rec.dailyKey === bjDateStr() ? target.rec.dailyDelta : 0,
+        impression: impState.score,
+        band: impState.band,
+        recentChanges,
+      });
       try {
         const scopeLabel = msg.kind === "private" ? "私聊专属档案" : "本群互动档案";
-        const png = await renderCardPng(target.rec, target.isOwner, scopeLabel);
-        await api.sendSegments(msg.chatId, [{ type: "image", data: { file: "base64://" + png.toString("base64") } }], "kirino-bond-card");
+        const png = await renderCardPng(target.rec, target.isOwner, scopeLabel, {
+          impression: impState.score,
+          impressionLabel: impLabel,
+          recentChanges,
+        });
+        await api.sendSegments(msg.chatId, [
+          { type: "image", data: { file: "base64://" + png.toString("base64") } },
+          { type: "text", data: { text: summaryText } },
+        ], "kirino-bond-card");
         api.log.info(`[bond] 已发送印象卡 (${png.length}B)`);
       } catch (err) {
         api.log.warn(`[bond] 印象卡渲染失败: ${err.message}`);
-        await api.reply(msg, `印象分 ${target.rec.score}/100（${tierInfo(target.rec.score, target.isOwner).label}）：${target.rec.verdict}`);
+        await api.reply(msg, `${summaryText}\n评价（${tierInfo(target.rec.score, target.isOwner).label}）：${target.rec.verdict}`);
       }
       return true;
     }
@@ -301,10 +353,11 @@ export function registerBond(api, { interactions, experience } = {}) {
     }
 
     let delta = 0;
-    if (OTAKU_RE.test(rawText)) { rec.otakuHits++; delta += 2; }
-    else if (PRAISE_RE.test(rawText)) { delta += 2; }
-    else if (PROVOKE_RE.test(rawText)) { rec.teased++; delta -= 1; }
-    else if (rawText.length >= 6 && Math.random() < 0.35) { delta += 1; }
+    let deltaReason = "";
+    if (OTAKU_RE.test(rawText)) { rec.otakuHits++; delta += 2; deltaReason = "二次元共鸣"; }
+    else if (PRAISE_RE.test(rawText)) { delta += 2; deltaReason = "夸奖"; }
+    else if (PROVOKE_RE.test(rawText)) { rec.teased++; delta -= 1; deltaReason = "拌嘴"; }
+    else if (rawText.length >= 6 && Math.random() < 0.35) { delta += 1; deltaReason = "日常聊天"; }
 
     // Kirino grudge & favor private notebook (0 extra LLM cost!)
     const nowTs = Date.now();
@@ -324,7 +377,12 @@ export function registerBond(api, { interactions, experience } = {}) {
     }
 
     if (delta !== 0) {
+      const prevScore = rec.score;
       Object.assign(rec, evolveBondScore(rec.score, rec.dailyDelta, delta, isOwner, isOwner ? 88 : isOwnerUid ? IMPRESSION_OWNER_FLOOR : 5));
+      const actualDelta = rec.score - prevScore;
+      if (actualDelta !== 0 && deltaReason) {
+        rec.recentBondChanges = [...(rec.recentBondChanges || []), { at: nowTs, reason: deltaReason, delta: actualDelta }].slice(-6);
+      }
     }
 
     // Lazy background impression refresh every 15 interactions
@@ -358,6 +416,15 @@ export function registerBond(api, { interactions, experience } = {}) {
   function auditRef(fields) {
     const key = Buffer.from(store.impressionAuditKey, "hex");
     return createHmac("sha256", key).update(JSON.stringify(fields)).digest("hex").slice(0, 24);
+  }
+
+  function recentImpressionChangesFor(scope, limit = 2) {
+    if (!store.impressionAuditKey || !Array.isArray(store.impressionAudit) || !store.impressionAudit.length) return [];
+    const targetRef = auditRef(["scope", scope]);
+    return store.impressionAudit
+      .filter((row) => row?.scopeRef === targetRef && row.before !== row.after)
+      .slice(-limit)
+      .reverse();
   }
 
   function recordImpressionChange(scope, reason, before, after, at, { messageId, text } = {}) {
