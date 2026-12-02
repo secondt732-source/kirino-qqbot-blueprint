@@ -209,7 +209,10 @@ export function registerImpression(api, { bond, relationship, replyMode, interac
     const familiar = !tuned || (bond.familiarityScore?.(chatId, uid) ?? 0) >= 50;
     const allowJab = owned && state.band === 1 && !soft && familiar && replyTurn?.scope === scope && bond.takeImpressionJab(chatId, uid, time);
     if (allowJab) permission.set(replyTurn, true);
-    const note = soft || !familiar ? "保持礼貌 只回必要的一句" : allowJab ? "只回一句极短 可嫌弃一句 不连骂" :
+    const newcomerSurface = tier === "L0" && state.band === 2 && !replyMode?.(info.chat, uid)?.filming &&
+      (state.score === undefined || state.score >= IMPRESSION_NEWCOMER_SCORE);
+    const note = newcomerSurface ? "表世界礼貌自然回应 语气友善得体 不冷淡不毒舌" :
+      soft || !familiar ? "保持礼貌 只回必要的一句" : allowJab ? "只回一句极短 可嫌弃一句 不连骂" :
       tuned && state.band === 2 ? "老熟人可以嫌弃一句 只说眼前的事" : intent;
     return [{ type: "text", text: "【本轮】" + note }, ...content];
   });

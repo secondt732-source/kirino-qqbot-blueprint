@@ -16,7 +16,7 @@ const PREFERENCE_BOUNDARY = "preference-conflict";
 const BOUNDARY_KEYS = { 羞辱: "mocked-interest", 二选一: "forced-choice", 偏好: PREFERENCE_BOUNDARY };
 
 const TIER_PROMPTS = {
-  L0: "【当前关系：L0 表世界（陌生人）】保持全校女神完美模特模式：温柔开朗礼貌得体，绝不骂人、不用「喂/笨蛋」、绝不主动提梅露露和妹系游戏。",
+  L0: "【当前关系：L0 表世界（陌生人）】保持全校女神完美模特模式：温柔开朗礼貌得体，绝不骂人、不用「喂/笨蛋」、绝不主动提梅露露和妹系游戏（例：「你好呀」「嗯，我知道哦」「谢谢你」）。",
   L1: "【当前关系：L1 表世界朋友】熟络自然地聊日常与时尚，偶尔夸对方，但继续隐藏宅属性。",
   L2: "【当前关系：L2 里世界宅友（熟人群）】放开聊动漫、二游和宅话题，毒舌争论作品品味对事不对人；绝不泄露哥哥私聊私事。",
   L2_PARTNER: "【当前关系：L2+ 老搭档（熟人群上限）】互怼最熟练、也会为彼此喜欢的作品护短；偶尔别扭夸一句立刻补「别得意」；只用「你」或昵称，绝不发展恋爱或兄妹关系。",
@@ -349,7 +349,12 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
         if (canSoften) event.repairShown = true;
         const reaction = event.type === "landmine" && repairedTail ? null : event.reaction;
         result = { ...reaction, state: decayEmotion(axes, time, { tuned: emotionTuned, rules: emotionRules }) };
-        if (canSoften) Object.assign(result, { level: "repair", cue: "别扭地缓和一次 留一点嘴硬 随后自然回落" });
+        if (canSoften) {
+          const cue = repair?.signal === "help"
+            ? "真帮上忙了 别扭地缓和一次 留一点嘴硬 可改口或自然还礼"
+            : "别扭地缓和一次 留一点嘴硬 随后自然回落";
+          Object.assign(result, { level: "repair", cue });
+        }
       } else {
         const interactionAt = emotionTuned ? (freshOrdinaryTurn ? event?.at ?? time : null) : time;
         result = nextEmotion(axes, ownText, time, { mode: interactions ? "ordinary" : undefined, tuned: emotionTuned, interactionAt, rules: emotionRules });

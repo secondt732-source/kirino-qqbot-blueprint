@@ -10,7 +10,7 @@ const localDay = (time) => Math.floor((time + 8 * 60 * MINUTE) / DAY);
 
 export const LANDMINE_RE = /脸(?:还|这么|真|好|挺|太)?圆|圆脸|胖了|二选一|只能选一个|恶心游戏|宅.{0,12}丢人|梅露露.{0,12}垃圾|儿童动画.{0,6}幼稚/;
 export const APOLOGY_RE = /对不起|我错了|抱歉|给你道歉|刚才.{0,10}不该/;
-export const REAL_HELP_RE = /不用谢|替你.{0,8}(?:做好|找到了|修好|拿到)|帮你.{0,10}(?:弄好|找到了|做好|改完|解决了)|我.{0,8}(?:帮了你|替你保守秘密|保守了秘密)/;
+export const REAL_HELP_RE = /不用谢|替你.{0,8}(?:做好|找到了|修好|拿到|搞定)|帮你.{0,10}(?:弄好|找到了|做好|改完|解决了|买到了?|挡过去|搞定)|给你带了|查好了发你|我.{0,8}(?:帮了你|替你保守秘密|保守了秘密)/;
 export const EFFORT_PRAISE_RE = /(?:真|很|挺|好|这么|特别|超).{0,5}(?:努力|用功|刻苦)|(?:训练|成绩|进步|练习).{0,12}(?:厉害|扎实|真棒|明显|很强)|(?:梅露露|妹[☆星]?空).{0,12}(?:好看|超燃|写得好|真棒)/i;
 
 const CHILDHOOD_FRIEND_RE = /青梅竹马|真奈美|田村(?:同学|学姐)/;
@@ -96,7 +96,7 @@ export function nextEmotion(record, text, time, { mode, tuned = true, interactio
   };
   const legacy = mode === undefined;
   const boundary = legacy ? lastingBoundary(text, tuned) : null;
-  const help = legacy && REAL_HELP_RE.test(text);
+  const help = (legacy || mode === "ordinary") && REAL_HELP_RE.test(text);
   const praise = EFFORT_PRAISE_RE.test(text);
   const apology = legacy && APOLOGY_RE.test(text);
   if (legacy && (apology || help || praise) && state.tailLeft) {

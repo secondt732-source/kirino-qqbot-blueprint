@@ -1,8 +1,13 @@
 {
-  "version": "1.0.0",
-  "updatedAt": "2026-12-01",
-  "sha256": "0ef5be8d096b00adaad87bdef22933f50ee0c677859f3eef9b1dbeea9f4d0782",
+  "version": "1.0.1",
+  "updatedAt": "2026-12-02",
+  "sha256": "f97fb83456f7de83744b1a90ab6d324a263fa6ac5022027320d0b117fe8a2ff0",
   "changelog": [
+    {
+      "version": "1.0.1",
+      "date": "2026-12-02",
+      "summary": "真人感规则补充「上下文只作背景、日常一轮只回眼前一句」，配合表世界 L0 礼貌锚点与帮忙还礼微行为抑制闲聊偏长。"
+    },
     {
       "version": "1.0.0",
       "date": "2026-12-01",

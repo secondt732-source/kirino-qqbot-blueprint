@@ -317,8 +317,17 @@ export default {
       log.info?.(`[poke-pro] ${chatId}：反戳 ${poker}`)
     }
 
-    const actLlm = async ({ chatId, poker, nickname, s }) => {
-      const text = fillTemplate(s.llmTemplate, { username: nickname || '某人', qq: poker })
+    const isSurfaceGroup = (groupId) => {
+      if (!groupId) return false
+      const list = api.config?.()?.ext?.['kirino-chat']?.surfaceGroups
+      return Array.isArray(list) && list.map(String).includes(String(groupId))
+    }
+
+    const SURFACE_POKE_TEMPLATE = '{username} 戳了你一下。按高坂桐乃在表世界陌生人面前的礼貌读者模特口吻，用 1 句 10 字以内温和短语回应（不骂人、不毒舌、不输出任何标签）。'
+
+    const actLlm = async ({ chatId, groupId, poker, nickname, s }) => {
+      const tpl = isSurfaceGroup(groupId) ? SURFACE_POKE_TEMPLATE : s.llmTemplate
+      const text = fillTemplate(tpl, { username: nickname || '某人', qq: poker })
       // 用 api.think：带人格和上下文；返回她的话，我们自己发出去（因为已接管这条戳）
       const reply = await api.think(text, { title: '被戳' })
       if (reply && String(reply).trim()) {
