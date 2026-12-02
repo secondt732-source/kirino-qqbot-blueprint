@@ -9,6 +9,7 @@ const NAMES = ["avoid", "annoyed", "cool", "normal", "good"];
 export const IMPRESSION_NEWCOMER_SCORE = 50; // 新成员初始分（cool 档偏高，保持初见距离感）
 export const IMPRESSION_COOL_FLOOR = BANDS[2]; // 35：低分日回归上限
 export const IMPRESSION_NEUTRAL_SCORE = BANDS[3]; // 55：既有成员种子分、高分日回归下限与道歉回血上限
+export const IMPRESSION_OWNER_FLOOR = BANDS[4]; // 80：主人（哥哥）全群及私聊印象分下限（good 档）
 const DEFAULT_DELTAS = impressionDeltaSettings();
 const MESSAGES = {
   annoyed: "只回一句极短的话 不连骂 不翻旧账",
@@ -43,19 +44,22 @@ function nextBand(prior, value) {
 export function recoverImpression(record, time, owner = false, tuned = true) {
   const first = Number.isFinite(record?.first) ? record.first : time;
   const today = day(time);
-  let score = Math.max(owner ? 20 : 0, Math.min(100, Number.isFinite(record?.score) ? record.score : IMPRESSION_NEWCOMER_SCORE));
-  let band = Number.isInteger(record?.band) ? Math.max(0, Math.min(4, record.band)) : rawBand(score);
+  const floor = owner ? IMPRESSION_OWNER_FLOOR : 0;
+  let score = Math.max(floor, Math.min(100, Number.isFinite(record?.score) ? record.score : IMPRESSION_NEWCOMER_SCORE));
+  let band = Number.isInteger(record?.band) ? Math.max(rawBand(floor), Math.min(4, record.band)) : rawBand(score);
   const prior = Math.min(Number.isInteger(record?.day) ? record.day : today, today);
   const passed = Math.min(18, today - prior);
   let smallLoss = Math.max(0, Number(record?.smallLoss) || 0);
   for (let i = 0; i < passed; i++) {
     if (tuned) {
       if (score < IMPRESSION_COOL_FLOOR) score = Math.min(IMPRESSION_COOL_FLOOR, score + 3);
-      else if (score > IMPRESSION_NEUTRAL_SCORE) score = Math.max(IMPRESSION_NEUTRAL_SCORE, score - 3);
+      else if (score > Math.max(floor, IMPRESSION_NEUTRAL_SCORE)) score = Math.max(floor, IMPRESSION_NEUTRAL_SCORE, score - 3);
     } else {
       if (i === 0) score = Math.min(100, score + smallLoss / 2);
-      score += Math.sign(IMPRESSION_NEUTRAL_SCORE - score) * Math.min(6, Math.abs(IMPRESSION_NEUTRAL_SCORE - score));
+      const target = Math.max(floor, IMPRESSION_NEUTRAL_SCORE);
+      score += Math.sign(target - score) * Math.min(6, Math.abs(target - score));
     }
+    score = Math.max(floor, score);
     band = nextBand(band, score);
   }
   if (passed) smallLoss = 0;
@@ -77,7 +81,7 @@ export function applyImpression(record, signal, time, owner = false, tuned = tru
     else state.earned += delta;
   }
   if (delta < 0 && time - state.first < 3 * DAY) delta /= 2;
-  const next = Math.max(owner ? 20 : 0, Math.min(100, state.score + delta));
+  const next = Math.max(owner ? IMPRESSION_OWNER_FLOOR : 0, Math.min(100, state.score + delta));
   if (!tuned && amount < 0 && amount >= -6) state.smallLoss += state.score - next;
   state.band = nextBand(state.band, next);
   state.score = next;

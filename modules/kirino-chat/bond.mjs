@@ -15,6 +15,7 @@ import { memberScope } from "./memory-scope.mjs";
 import {
   IMPRESSION_NEUTRAL_SCORE,
   IMPRESSION_NEWCOMER_SCORE,
+  IMPRESSION_OWNER_FLOOR,
   applyImpression,
   impressionTuningEnabled,
   recoverImpression,
@@ -149,6 +150,7 @@ export function registerBond(api, { interactions, experience } = {}) {
     const ownerQQ = String(api.config().ownerQQ || "<YOUR_OWNER_QQ>");
     const key = memberScope(chatId, uid, ownerQQ);
     const isOwner = key === "private:owner";
+    const isOwnerUid = api.isOwner?.(uid) || (ownerQQ !== "<YOUR_OWNER_QQ>" && String(uid) === ownerQQ);
     let rec = store.records[key];
     if (!rec) {
       rec = {
@@ -156,7 +158,7 @@ export function registerBond(api, { interactions, experience } = {}) {
         chatId: String(chatId),
         name: String(nick || uid).slice(0, 16),
         score: isOwner ? 92 : 28,
-        impression: IMPRESSION_NEWCOMER_SCORE,
+        impression: isOwnerUid ? IMPRESSION_OWNER_FLOOR : IMPRESSION_NEWCOMER_SCORE,
         impressionState: { first: time },
         msgs: 0,
         mediaMsgs: 0,
@@ -177,6 +179,10 @@ export function registerBond(api, { interactions, experience } = {}) {
     }
     if (nick && nick !== "user") rec.name = String(nick).slice(0, 16);
     if (isOwner && rec.score < 88) rec.score = 92;
+    if (isOwnerUid && (!Number.isFinite(rec.impression) || rec.impression < IMPRESSION_OWNER_FLOOR)) {
+      rec.impression = IMPRESSION_OWNER_FLOOR;
+      scheduleSave();
+    }
     return { key, rec, isOwner };
   }
 
