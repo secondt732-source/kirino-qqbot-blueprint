@@ -2,7 +2,6 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { BASE_AXES, LANDMINE_RE, apologizesForComment, boundaryEmotionEnabled, boundaryEmotionRules, decayEmotion, emotionHint, nextEmotion, nextJealousy } from "./emotion.mjs";
 import { sincereApology } from "./impression.mjs";
-import { matchLoreHybrid } from "./lorebook.mjs";
 import { matchMicroBehavior } from "./micro-behavior.mjs";
 import { DAY, groupScope, memberScope, normalizedText, promptSpeaker, qqId, readObject, saveObject } from "./memory-scope.mjs";
 
@@ -485,15 +484,6 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
     if (axes) notes.push(axes);
     if (jealousy) notes.push(jealousy);
     if (micro) notes.push(micro);
-    if (tier !== "L0" && tier !== "L1" && text) {
-      const { loreNotes, fewShots } = await matchLoreHybrid(text, api, {
-        ownerPrivate: tier === "L3",
-        permitsQuote: group && api.config().ext?.["kirino-chat"]?.canonQuoteLimitsEnabled === true
-          ? (id) => canonQuotes?.permits(group, id) === true : undefined,
-      });
-      notes.push(...loreNotes);
-      if (fewShots.length) notes.push("【按需语感示范】" + fewShots.join("；"));
-    }
     if (anchor) notes.push("【长对话防串味锚定】保持桐乃的短句和嘴硬语气。");
     return notes;
   }

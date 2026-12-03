@@ -1,10 +1,8 @@
 import { beijingHour, deepSleepBehaviorEnabled, inTimeWindow, timeWindows } from "./time-windows.mjs";
-import { matchLoreHybrid } from "./lorebook.mjs";
 import { askLite } from "./sf-lite.mjs";
 import { eligibleVoiceText, VOICE_REPLY_HINT } from "./voice-replies.mjs";
 import { classifyOutboundMode, dailyBubbleDelay, familiarOutbound, outboundModesEnabled } from "./outbound-mode.mjs";
 import { groupPacingEnabled } from "./group-pacing.mjs";
-import { fidelityDailyEnabled, observeCleaning } from "./fidelity-metrics.mjs";
 // 去 AI 味 + 高坂桐乃保真双守卫 + 8 场景保真自动化验收探针
 const BLACKLIST = [
   "首先", "其次", "最后", "综上所述", "总而言之", "总的来说", "值得注意的是", "此外",
@@ -458,7 +456,6 @@ async function ensureVoiceCnSubtitle(text, api, ownerPrivate, spacePunctuation) 
     const spacePunctuation = !tuned || !keepSurfacePunct || familiarOutbound(chatId, turn, cfg.ownerQQ);
     const draft = sanitizeAddress(guarded, chatId);
     const shaped = cleanAiFlavor(draft, mode, { spacePunctuation });
-    if (noteCleaning && info?.fidelityObserve && fidelityDailyEnabled(cfg)) noteCleaning(mode, observeCleaning(draft, shaped), clock());
     const cleaned = mode === "daily" ? await ensureVoiceCnSubtitle(shaped, api, ownerPrivate, spacePunctuation) : shaped;
 
     stats.totalReplies++;
@@ -520,10 +517,7 @@ async function ensureVoiceCnSubtitle(text, api, ownerPrivate, spacePunctuation) 
     for (const p of FIDELITY_PROBES) {
       let raw = "";
       try {
-        const { loreNotes, fewShots } = await matchLoreHybrid(p.prompt, api);
-        const prefix = [...loreNotes, ...(fewShots.length ? ["【动态语感示范】" + fewShots.join("；")] : [])];
-        const fullPrompt = prefix.length ? prefix.join("\n") + "\n" + p.prompt : p.prompt;
-        raw = String(await api.think(fullPrompt, { title: "kirino-probe-" + p.id, timeoutMs: 35000 }) || "").trim();
+        raw = String(await api.think(p.prompt, { title: "kirino-probe-" + p.id, timeoutMs: 35000 }) || "").trim();
       } catch (err) {
         raw = "[ERR:" + err.message + "]";
       }

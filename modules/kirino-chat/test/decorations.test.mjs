@@ -5,7 +5,6 @@ import { join } from "node:path";
 import test from "node:test";
 import { chooseDecoration, registerKirinoExpressions } from "../kirino-expressions.mjs";
 import { classifyOutboundMode } from "../outbound-mode.mjs";
-import { registerTypoHumanizer, tryInjectTypo } from "../typo-humanizer.mjs";
 import { registerVoiceReplies } from "../voice-replies.mjs";
 
 const CHAT = "group:101";
@@ -99,80 +98,4 @@ test("the kaomoji channel uses the same gate and surface groups stay plain", (t)
   const pair = f.filter([voice("もう"), text("才不是")], info({ chatId: "group:102" }));
   assert.equal(pair[0].kind, "voice");
   assert.notEqual(pair[1].value, "才不是");
-});
-
-test("typos exclude risky input and output, missing scope, direct mentions and voice", (t) => {
-  const f = harness(t);
-  registerTypoHumanizer(f.api, f.options);
-  const base = [text("我今天还是懒得出门")];
-  for (const input of [...GUIDE_CASES, "有人住院了怎么办", "今天要转三百块", "这个只要３块", "看 https://example.test", "张三今天回来吗",
-    "我想做……人生咨询！", "ありがとね、兄貴", "……言い辛いんだケドさ"])
-    assert.deepEqual(f.filter(base, info({ userText: input })), base, input);
-  for (const unsafe of ["不要小看儿童动画！我今天想去", "我今天收了五十元", "王小明今天说得对", "我今天要发 e.test 链接", "我今天要跑１圈", "我今天要玩梅露露"])
-    assert.equal(tryInjectTypo(unsafe, () => 0), null, unsafe);
-  assert.equal(classifyOutboundMode(GUIDE_CASES[0]), "guide");
-  assert.equal(classifyOutboundMode("今天有人住院了"), "serious");
-  assert.equal(classifyOutboundMode("今天出来吹吹风"), "daily");
-  assert.deepEqual(f.filter(base, info({ groupTurn: { triggers: [{ uid: UID, mentioned: true }] } })), base);
-  assert.deepEqual(f.filter(base, info({ groupTurn: { triggers: [{ uid: UID }] } })), base);
-  assert.deepEqual(f.filter(base, info({ groupTurn: { triggers: [{ uid: UID, mentioned: false }, { uid: "202", mentioned: false }] } })), base);
-  const quoted = [{ ...base[0], replyTo: 1 }];
-  assert.deepEqual(f.filter(quoted, info()), quoted);
-  assert.deepEqual(f.filter([voice("もう！")], info()), [voice("もう！")]);
-  assert.deepEqual(f.filter([voice("もう！"), ...base], info()), [voice("もう！"), ...base]);
-  f.relation({ tier: "L0", scope: `${CHAT}:user:${UID}` });
-  assert.deepEqual(f.filter(base, info()), base);
-  f.relation({ tier: "L1", scope: `${CHAT}:user:${UID}` });
-  assert.notDeepEqual(f.filter(base, info()), base);
-  assert.equal(f.timers.size, 0);
-});
-
-test("correction waits for confirmed delivery and a reply from the same actor cancels within three seconds", async (t) => {
-  const f = harness(t);
-  registerTypoHumanizer(f.api, f.options);
-  const [mutated] = f.filter([text("我今天还是懒得出门")], info());
-  await f.tick(6000);
-  f.confirmed(mutated.value, CHAT, 0);
-  assert.equal(f.timers.size, 0);
-  assert.equal(f.status().triggered, 0);
-  f.confirmed("这不是刚才的回复");
-  assert.equal(f.timers.size, 0);
-  f.confirmed(mutated.value);
-  assert.equal(f.timers.size, 1);
-  await f.tick(1000);
-  f.message(CHAT, "202");
-  f.message("group:102", UID);
-  f.onebot({ post_type: "notice" });
-  f.onebot({ self_id: "901" });
-  assert.equal(f.timers.size, 1);
-  await f.tick(2000);
-  f.onebot();
-  await f.tick(50);
-  assert.deepEqual(f.sent, []);
-  assert.equal(f.status().triggered, 1);
-  assert.equal(f.status().cancelled, 1);
-  assert.doesNotMatch(JSON.stringify(f.status()), /今天|group:101|\bfixed\b/u);
-});
-
-test("correction sends once after the complete window and module disposal cancels outstanding sends", async (t) => {
-  const f = harness(t);
-  registerTypoHumanizer(f.api, f.options);
-  const base = [text("我今天还是懒得出门")];
-  const [mutated] = f.filter(base, info());
-  f.confirmed(mutated.value);
-  await f.tick(3001);
-  f.message();
-  await f.tick(49);
-  assert.equal(f.sent.length, 1);
-  assert.match(f.sent[0].value, /懒得/);
-  await f.tick(1000);
-  assert.equal(f.status().corrected, 1);
-  assert.deepEqual(f.filter(base, info()), base);
-
-  await f.tick(30 * 60_000);
-  const [next] = f.filter(base, info());
-  f.confirmed(next.value);
-  f.dispose();
-  await f.tick(3050);
-  assert.equal(f.sent.length, 1);
 });

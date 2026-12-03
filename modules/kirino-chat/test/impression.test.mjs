@@ -7,8 +7,6 @@ import test from "node:test";
 import { advanceImpressionHistory, applyImpression, impressionPolicy, impressionSignal, recoverImpression, registerImpression } from "../impression.mjs";
 import { initialBondImpression, registerBond } from "../bond.mjs";
 import { replyDelayMs } from "../deai.mjs";
-import { buildFidelityReview } from "../fidelity-review.mjs";
-import { canonExample } from "../lorebook.mjs";
 import { patchTyping } from "../../../scripts/patch-aurabot-typing.mjs";
 
 const DAY = 86_400_000;
@@ -224,31 +222,6 @@ test("first-bubble delays respect Beijing deep night, impression and length", ()
   assert(replyDelayMs({ ...args, angry: true }, () => 0.5) < replyDelayMs(args, () => 0.5));
   assert(replyDelayMs({ ...args, chars: 400, impression: 0 }, () => 0.99) <= 5200);
   assert.equal(replyDelayMs({ ...args, time: Date.parse("2026-12-01T04:00:00+08:00") }, () => 0.5), 0);
-});
-
-test("weekly report samples questions and maintains a per-person tail without saving text", () => {
-  const group = "group:101";
-  const turns = [
-    ["201", "你脸圆", "哈？再说一遍试试"], ["202", "怎么泡咖啡？", "嗯"],
-    ["201", "今天下雨吗？", "少来"], ["201", "你看了吗", "哈？问什么"], ["201", "换个话题", "切 说吧"],
-  ];
-  const rows = turns.flatMap(([uid, text, reply], i) => [
-    { t: T + i * 1000, chatId: group, who: "fixture", uid, text },
-    { t: T + i * 1000 + 100, chatId: group, who: "bot", text: reply },
-  ]);
-  const report = buildFidelityReview(rows, T + 10000, () => 0);
-  assert.equal(report.sampleSize, 3);
-  assert.equal(report.brushOffs.numerator, 1);
-  assert.deepEqual(report.emotionTail.map((item) => item.numerator), [1, 1, 1]);
-  assert.doesNotMatch(JSON.stringify(report), /group:101|咖啡|fixture/);
-  assert.equal(buildFidelityReview([], T).instantLong.rate, null);
-});
-
-test("canonical quotations require the supplied grade and its evidence", () => {
-  const rows = JSON.parse(readFileSync(new URL("../kirino-canon-lines.json", import.meta.url)));
-  assert.deepEqual(Object.fromEntries(["A", "B", "C"].map((grade) => [grade, rows.filter((row) => row.grade === grade).length])), { A: 2, B: 2, C: 79 });
-  for (const row of rows) assert.match(canonExample(row), row.grade === "C" ? /勿照抄/ : /可引用/);
-  assert.match(canonExample({ grade: "A", line: "未核实" }), /勿照抄/);
 });
 
 test("Aurabot 1.2.1 host patch is idempotent and sends one input state per active turn", (t) => {

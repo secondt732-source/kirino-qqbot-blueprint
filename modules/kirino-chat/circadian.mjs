@@ -7,7 +7,6 @@ import { aurabotPath } from "./runtime.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
 import { askLiteJson } from "./sf-lite.mjs";
-import { getChibaWeather } from "./weather-chiba.mjs";
 import { inTimeWindow, timeWindows } from "./time-windows.mjs";
 import { VOICE_REPLY_HINT, voiceReplySettings } from "./voice-replies.mjs";
 import { localSceneTime, schoolDay, transitionHint } from "./scene-clock.mjs";
@@ -292,9 +291,8 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
     if (generating) return getLivePlan(now);
     generating = true;
     try {
-      const chibaW = await getChibaWeather(false);
       const { season, cal } = getSeasonAndCalendar(now.dateKey);
-      const weatherNote = chibaW ? `【千叶实时天气：${chibaW.temp}°C ${chibaW.desc}，${chibaW.vibe}】` : "";
+      const weatherNote = "";
       const ms = getTodayMilestone(now, milestoneFile);
       const msNote = ms ? `【今日节日/纪念日：${ms.name}】${ms.note}` : "";
       const carry = lifeMem?.getCarryoverForPlanning?.() || {};

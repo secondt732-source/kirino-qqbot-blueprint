@@ -55,18 +55,14 @@ export function buildCommandListText(isOwner = false) {
     "【高坂桐乃指令清单】",
     "📌 互动与档案",
     "• 我的印象 / 印象卡：看熟络度、印象分和近期加减（群里可 @某人）",
-    "• 赞我：资料卡 10 连赞",
     "• 我的提醒 / 取消提醒 <编号>：查或删闹钟（直接说「10分钟后提醒我…」也能设）",
-    "• 天气 <城市> / 千叶天气 / 北京天气：查实时天气",
     "",
-    "🎮 群聊娱乐与工具",
+    "🎮 群聊工具",
     "• 群聊总结 / 昨日总结 / 今日词云：生成杂志日报或词云",
-    "• 入典 / 语录 / 随机语录 / 删语录 <编号>：引用金句做语录海报",
-    "• 敲打 / 摸头 / 垃圾桶 / 逮捕 / 举牌 @某人：做头像表情包",
     "• 解析 <BV号或链接>：B 站视频解析｜发图说「出处」：识图找番",
     "",
     "🧠 记忆与偏好",
-    "• /记忆 查看 | 删除 <词> | 本群 | 忘掉本群 | 别记这个 | 别学这个 | 停止本群建档",
+    "• /记忆 查看 | 删除 <词> | 本群 | 忘掉本群 | 别记这个 | 停止本群建档",
     "• /安静 [1h] / /取消安静：暂停或恢复本群主动插话",
     "• /别理我 / /可以理我 / /别语音 / /可以语音 / /别发表情 / /可以发表情",
   ];
@@ -80,7 +76,6 @@ export function buildCommandListText(isOwner = false) {
       "• 补漏：手动检索离线漏回消息",
       "• /停止主动 / /恢复主动：全局暂停或恢复主动搭话",
       "• /边界 解除 <作用域> <羞辱|二选一|偏好>：解除边界限制",
-      "• /记忆 通过黑话 <词>：审核群黑话",
     );
   }
   sections.push("", "拿去吧 记不住别老来问我 哼");
@@ -102,13 +97,10 @@ export function registerHealthCmd(api) {
       }
     }
 
-    const [deai, react, catchup, weather, circ, ess, bond, cold, remind, wallet, scopes, opt, disk] = await Promise.all([
+    const [deai, catchup, circ, bond, cold, remind, wallet, scopes, opt, disk] = await Promise.all([
       fetchLocalJson("kirino-chat/deai/status"),
-      fetchLocalJson("kirino-chat/emoji-react/status"),
       fetchLocalJson("kirino-chat/catchup/status"),
-      fetchLocalJson("kirino-chat/weather/status"),
       fetchLocalJson("kirino-chat/circadian/status"),
-      fetchLocalJson("kirino-chat/essence-like/status"),
       fetchLocalJson("kirino-chat/bond/status"),
       fetchLocalJson("kirino-chat/cold-war/status"),
       fetchLocalJson("kirino-remind/remind/status"),
@@ -132,7 +124,6 @@ export function registerHealthCmd(api) {
       }
     } catch {}
 
-    const chiba = weather?.chiba ? `${weather.chiba.temp}°C ${weather.chiba.desc}` : "未拉取";
     const cs = showPrivate ? circ?.currentScene : null;
     const scene = cs ? (typeof cs === "string" ? cs : `${cs.place || ""}·${cs.activity || ""}`).slice(0, 26) : "—";
     const leakPct = deai ? `${deai.leakRatePercent}%` : "—";
@@ -143,9 +134,8 @@ export function registerHealthCmd(api) {
       `【高坂桐乃运行体检 · ${bjDateStr()}】`,
       `• 网关探活：${ntqqLine}｜哨兵：${wdStatus}`,
       `• 今日互动：共 ${todayLog.total} 条（桐乃回 ${todayLog.bot} 条）｜AI味泄露：${leakPct}`,
-      `• 拟人状态：贴表情 ${react?.sent ?? 0}｜补漏 ${recovered}｜冷战中 ${cold?.active?.length ?? 0}｜私聊语音彩蛋 ${privVoice}`,
-      `• 记忆档案：群友印象 ${bond?.trackedUsers ?? 0} 人｜群×人档案 ${scopes?.profiles?.counts?.member ?? 0} 份｜群精华 ${ess?.totalEssences ?? 0} 条｜待办闹钟 ${remind?.activeCount ?? 0} 个`,
-      `• 生活锚点：千叶 ${chiba}｜此刻：${scene}`,
+      `• 拟人状态：补漏 ${recovered}｜冷战中 ${cold?.active?.length ?? 0}｜私聊语音彩蛋 ${privVoice}｜此刻：${scene}`,
+      `• 记忆档案：群友印象 ${bond?.trackedUsers ?? 0} 人｜群×人档案 ${scopes?.profiles?.counts?.member ?? 0} 份｜待办闹钟 ${remind?.activeCount ?? 0} 个`,
       `• API 余额：DeepSeek ${wallet?.deepseekBalance != null ? `¥${Number(wallet.deepseekBalance).toFixed(2)}` : "—"}｜硅基今日估耗 ¥${Number(wallet?.sfTodayCny || 0).toFixed(2)}｜语音今日估耗 ¥${Number(wallet?.mmTodayCny || 0).toFixed(2)}`,
       `• 自动省钱：${opt?.enabled ? "开启" : "关闭"}｜累计瘦身 ${opt?.totalRotations ?? 0} 次｜最高上下文 ${opt?.maxEstimatedTokens ? `${Math.round(opt.maxEstimatedTokens / 1000)}K` : "—"}`,
       `• 云端资源：RAM ${usedMemGb}/${totalMemGb}G｜磁盘 ${disk}｜进程运行 ${upHours}h`,

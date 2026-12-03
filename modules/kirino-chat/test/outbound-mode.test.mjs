@@ -13,7 +13,6 @@ import { patchVoiceTailFile } from "../../../scripts/patch-aurabot-voice-tail.mj
 import { cleanAiFlavor, registerDeAi } from "../deai.mjs";
 import { smartBubbleLimit } from "../index.mjs";
 import { classifyOutboundMode, dailyBubbleDelay } from "../outbound-mode.mjs";
-import { registerTypoHumanizer } from "../typo-humanizer.mjs";
 
 const GROUP = "group:101";
 const SCOPE = "group:101:user:201";
@@ -28,7 +27,6 @@ function hooksFor(settings = {}, relation = { tier: "L2", scope: SCOPE }, random
   const api = { config: () => cfg, on: (name, fn) => hooks.set(name, fn), rule() {}, route() {}, log: { warn() {}, info() {} } };
   const replyContext = () => relation;
   registerDeAi(api, { relationship: { replyContext }, wait: async () => {}, random });
-  registerTypoHumanizer(api, { replyContext, random });
   return { hooks, cfg, replyContext };
 }
 
@@ -67,8 +65,6 @@ test("cleanup, typo protection and bubble limiting use the same mode from the re
   assert.equal(info.dailyBubbleDelayMs, undefined);
   const items = raw.split("\n").map((line) => text(line));
   assert.equal(smartBubbleLimit(items, info, { tier: "L0" }, OWNER), items);
-  const typoInput = [text("我今天还是懒得出门")];
-  assert.equal(f.hooks.get("reply/items")(typoInput, { ...info, userText: "外面很冷" }), typoInput);
 
   const formatted = [ { type: "text", data: { text: "`<face:说明>` 与 <face:串出>" } } ];
   assert.equal(f.hooks.get("send")(formatted, info)[0].data.text, "`<face:说明>` 与");

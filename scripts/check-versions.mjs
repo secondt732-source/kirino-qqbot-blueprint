@@ -11,7 +11,6 @@ const modules = [
   ["kirino-perception", /\bkirino-perception v([\d.]+)|\| `kirino-perception` \| `([\d.]+)`/g],
   ["kirino-ambient", /\bkirino-ambient v([\d.]+)|\| `kirino-ambient` \| `([\d.]+)`/g],
   ["group-daily", /\bgroup-daily v([\d.]+)|杂志级群聊深度日报 v([\d.]+)/g],
-  ["meme-wiki", /\| `meme-wiki` \| `([\d.]+)`/g],
   ["memory", /\bmemory v([\d.]+)|\| `memory` \| `([\d.]+)`/g],
 ];
 

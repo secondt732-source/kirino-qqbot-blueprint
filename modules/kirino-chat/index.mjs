@@ -7,12 +7,12 @@ import { registrationFor } from "./registration.mjs";
 
 const { version } = JSON.parse(readFileSync(new URL("./module.json", import.meta.url), "utf8"));
 const files = [
-  "behavior", "deai", "relationship", "memory-ctl", "group-eq", "circadian", "lorebook",
-  "life-memory", "bond", "group-lore", "typo-humanizer",
-  "reconnect-catchup", "health-cmd", "hippocampus", "essence-like", "typing-presence", "weather-chiba",
-  "cold-war", "emoji-react", "expression-learner", "memory-graph",
+  "behavior", "deai", "relationship", "memory-ctl", "group-eq", "circadian",
+  "life-memory", "bond",
+  "reconnect-catchup", "health-cmd", "typing-presence",
+  "cold-war",
   "profile-learner", "memory-pack", "kirino-expressions", "private-reasoning", "group-pacing",
-  "media-guard", "selfie", "impression", "fidelity-review", "quiet-ctl", "time-windows", "voice-tail", "voice-replies", "interaction-events", "experience-settings", "token-optimizer",
+  "media-guard", "selfie", "impression", "quiet-ctl", "time-windows", "voice-tail", "voice-replies", "interaction-events", "experience-settings", "token-optimizer",
 ];
 const imports = await Promise.allSettled(files.map((file) => import("./" + file + ".mjs")));
 const modules = new Map(files.map((file, index) => [file, imports[index]]));
@@ -125,9 +125,8 @@ export default {
     let bond;
     const interactions = api.config().ext?.["kirino-chat"]?.interactionRoutingEnabled === false ? undefined :
       add("interaction-events", "interaction-events", "registerInteractionEvents", { coldWar: () => coldWar });
-    const canonQuotes = add("canon-quotes", "lorebook", "registerCanonQuotes");
     const rel = add("relationship", "relationship", "registerRelationship", {
-      interactions, canonQuotes, readRepair: interactions ? (chatId, uid) => bond?.repairView(chatId, uid) : undefined,
+      interactions, readRepair: interactions ? (chatId, uid) => bond?.repairView(chatId, uid) : undefined,
     });
     bond = add("bond", "bond", "registerBond", { interactions, experience });
     let controls;
@@ -136,50 +135,30 @@ export default {
       purge: (scope) => controls?.purge(scope) ?? false,
     });
     const store = learner?.store;
-    const lore = add("group-lore", "group-lore", "registerGroupLore", { nameFor: (group, uid) => {
-      const config = api.config();
-      const key = memberScope(group, uid, config.ownerQQ);
-      const control = store?.control(key);
-      if (control?.forgottenAt || control?.frozenAt || control?.profileOptedOutAt) return false;
-      const profile = store?.entries(key);
-      if (!profileLearningEnabled(config)) return profile?.nick || bond?.view(group, uid)?.name;
-      const nick = activeProfileFact(profile, "nick", profile?.nick, Date.now(), 20);
-      return nick?.source === "self" ? strictProfileAlias(nick.text) || false : false;
-    } });
-    const slang = add("expression-learner", "expression-learner", "registerExpressionLearner");
     let circadian;
     const pack = registry.start("memory-pack", (child) => {
       if (!store || !rel) throw new Error("需要群档案和关系模块");
       const module = modules.get("memory-pack");
       if (module.status === "rejected") throw module.reason;
-      return module.value.registerMemoryPack(child, { store, relationship: rel, bond, lore, slang,
+      return module.value.registerMemoryPack(child, { store, relationship: rel, bond,
         replyMode: (chat, sender) => circadian?.replyMode(chat, sender) });
     });
     controls = registry.start("memory-ctl", (child) => {
       if (!store || !rel || !bond) throw new Error("需要群档案、关系和好感模块");
       const module = modules.get("memory-ctl");
       if (module.status === "rejected") throw module.reason;
-      return module.value.registerMemoryControls(child, { store, relationship: rel, bond, pack, slang });
+      return module.value.registerMemoryControls(child, { store, relationship: rel, bond, pack });
     });
-    const graph = add("memory-graph", "memory-graph", "registerMemoryGraph", { profileStore: store });
     add("group-eq", "group-eq", "registerGroupEq");
     const lifeMem = add("life-memory", "life-memory", "registerLifeMemory");
     circadian = add("circadian", "circadian", "registerCircadian", lifeMem, { experience });
     add("reconnect-catchup", "reconnect-catchup", "registerReconnectCatchup");
     add("health-cmd", "health-cmd", "registerHealthCmd");
-    add("hippocampus", "hippocampus", "registerHippocampus", { allowTier: (info) => Boolean(pack) && !["L0", "L1"].includes(pack.getTier(info)) });
-    add("essence-like", "essence-like", "registerEssenceAndLike");
-    add("weather-chiba", "weather-chiba", "registerChibaWeather");
     coldWar = add("cold-war", "cold-war", "registerColdWar", { interactions });
     add("impression", "impression", "registerImpression", { bond, relationship: rel, replyMode: circadian?.replyMode, interactions, coldWar });
-    add("emoji-react", "emoji-react", "registerEmojiReact");
     add("media-guard", "media-guard", "registerMediaGuard");
     add("selfie", "selfie", "registerKirinoSelfie");
-    const fidelity = add("fidelity-review", "fidelity-review", "registerFidelityReview", {
-      getImpression: bond?.impressionDistribution,
-      findMemes: slang ? (group, text) => slang.query(group, text).map((item) => item.split("＝", 1)[0]) : undefined,
-    });
-    const deai = add("deai", "deai", "registerDeAi", { bond, relationship: rel, noteCleaning: fidelity?.noteCleaning });
+    const deai = add("deai", "deai", "registerDeAi", { bond, relationship: rel });
     const quiet = add("quiet-ctl", "quiet-ctl", "registerQuietControls");
     const windows = add("time-windows", "time-windows", "registerTimeWindows");
     if (interactions && rel) add("interaction-observer", "interaction-events", "registerInteractionObserver", {
@@ -193,7 +172,6 @@ export default {
       const config = child.config();
       return outboundModesEnabled(config) ? smartBubbleLimit(items, info, rel?.replyContext(info), config.ownerQQ) : smartBubbleLimit(items);
     }));
-    add("typo-humanizer", "typo-humanizer", "registerTypoHumanizer", { replyContext: rel?.replyContext });
     const tokenOptimizer = add("token-optimizer", "token-optimizer", "registerTokenOptimizer");
 
     return {
@@ -203,11 +181,10 @@ export default {
       timeWindows: windows,
       tokenOptimizer,
       memoryScopes() {
-        const graphHealth = graph?.health();
         return {
           ...(pack?.status() || { ok: false }),
-          lastDedupe: graphHealth?.lastRun || null,
-          legacy: graphHealth?.legacy || null,
+          lastDedupe: null,
+          legacy: null,
         };
       },
       registrationStatus: registry.systems,

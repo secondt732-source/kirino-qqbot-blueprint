@@ -7,7 +7,6 @@ import { DatabaseSync } from "node:sqlite";
 import memoryModule from "../../memory/index.mjs";
 import { applyVibeDraft, chronicleActors } from "../../group-daily/index.mjs";
 import { migrateRelationshipUsers, registerRelationship } from "../relationship.mjs";
-import { editMetadata, registerMemoryGraph } from "../memory-graph.mjs";
 import { buildMemoryBlock, PACK_LIMIT, registerMemoryPack } from "../memory-pack.mjs";
 import { createProfileStore, registerProfileLearner } from "../profile-learner.mjs";
 import { forgetGroupState, registerMemoryControls } from "../memory-ctl.mjs";
@@ -137,31 +136,6 @@ test("relation migration picks one verified group and never overwrites a preexis
   assert.deepEqual(first.next, { [AS]: { turns: 2 } });
   assert.deepEqual(first.legacy, { "legacy:999": { turns: 4 } });
   assert.deepEqual(migrateRelationshipUsers(first.next, bonds, OWNER, ["101", "102"]).next, first.next);
-});
-
-test("SQLite migration and dedupe retain native fields and only supersede in the same scope and kind", async (t) => {
-  const f = fixture(t, [
-    fact("old", A, "喜欢旧棋谱", T0 - 4000), fact("new", A, "已换新棋谱", T0 - 3000),
-    fact("other", B, "喜欢旧棋谱", T0 - 4000),
-    fact("boundary", A, "别拿它开玩笑", T0 - 5000, { memoryV2: { kind: "taboo" } }),
-    fact("event", "", "事件", T0 - 5000, { source: "event", kind: "seen" }),
-    fact("unknown", "", "来源不明", T0 - 5000),
-  ]);
-  const graph = registerMemoryGraph(f.api, { now: f.now, ask: async () => ({
-    supersede: [{ oldId: "old", byId: "new" }, { oldId: "boundary", byId: "new" }, { oldId: "other", byId: "new" }],
-  }) });
-  assert.equal((await graph.dedupeMemory()).superseded, 1);
-  const byId = Object.fromEntries(f.memory.scopedState().items.map((m) => [m.id, m]));
-  assert.equal(byId.old.supersededBy, "new");
-  assert.equal(byId.old.memoryV2.scope, AS);
-  assert.equal(byId.old.source, "auto");
-  assert.equal(byId.other.memoryV2.scope, BS);
-  assert.equal(byId.other.invalidAt, undefined);
-  assert.equal(byId.boundary.invalidAt, undefined);
-  assert.equal(byId.event.kind, "seen");
-  assert.equal(byId.event.memoryV2, undefined);
-  assert.match(byId.unknown.memoryV2.scope, /^legacy:/);
-  assert.equal(editMetadata(f.memory.scopedState(), OWNER).changed, false);
 });
 
 test("the memory pack keeps all admitted P0 text, applies the cap and suppresses repeat recalls for two hours", async (t) => {
@@ -332,33 +306,6 @@ test("nightly group outcomes persist across retries and PII sample logs contain 
   assert.equal(learner.store.status().piiBlocked, 1);
 });
 
-test("legacy dedupe, failed archive, successful retry and age limits preserve other records", async (t) => {
-  const f = fixture(t, [
-    fact("old", "", "旧事实", T0 - 91 * DAY, { about: "" }),
-    fact("dup-old", "", "同一个事实。", T0 - 20 * DAY, { about: "" }),
-    fact("dup-new", "", "同一个事实", T0 - 10 * DAY, { about: "" }),
-    fact("taboo", "", "同一个事实", T0 - 20 * DAY, { about: "", memoryV2: { kind: "taboo" } }),
-    fact("event", "", "旧事件", T0 - 100 * DAY, { source: "event" }),
-    fact("member", A, "本群事实", T0 - 100 * DAY),
-  ]);
-  const graph = registerMemoryGraph(f.api, { now: f.now, ask: async () => assert.fail("anonymous legacy stays local") });
-  const path = join(f.dir, "legacy-memory-archive.json");
-  writeFileSync(path, "broken");
-  assert.equal((await graph.dedupeMemory()).ok, false);
-  assert.equal(f.memory.scopedState().items.find(({ id }) => id === "dup-old").supersededBy, "dup-new");
-  assert.equal(f.memory.scopedState().items.find(({ id }) => id === "taboo").supersededBy, undefined);
-  assert.ok(f.memory.scopedState().items.some(({ id }) => id === "old"));
-  rmSync(path);
-  const rev = f.memory.scopedState().rev;
-  assert.equal(graph.archiveLegacy({ force: true }).removed, 1);
-  assert.equal(f.memory.scopedState().rev, rev + 1);
-  assert.equal(graph.archiveLegacy({ force: true }).removed, 0);
-  assert.deepEqual(graph.health().legacy, { inMain: 3, ok: true, archived: 1, lastArchivedAt: T0 });
-  assert.equal(JSON.parse(readFileSync(path, "utf8")).entries[0].item.id, "old");
-  assert.ok(f.memory.scopedState().items.some(({ id }) => id === "event"));
-  assert.ok(f.memory.scopedState().items.some(({ id }) => id === "member"));
-});
-
 test("daily vibe draft stays in its own group and preserves a manual override and locked rules", () => {
   const manual = { vibe: "人工氛围", rules: "人工群规", rulesLocked: true };
   const state = { chats: { [A]: { ...manual }, [B]: { vibe: "另一个群" } }, groupProfiles: { [A]: { [UID]: { alias: "团子" } } } };
@@ -417,10 +364,9 @@ test("the read-only overview denies proxy requests and exposes whitelisted summa
     "/media-guard/status": { ok: true, python: { ok: true } },
     "/fidelity/status": { ok: true, report: { cadence: "daily", reportDay: "2026-12-01" } },
   };
-  const graph = registerMemoryGraph(f.api, { now: f.now });
   f.api.use = (id) => {
     if (id === "kirino-chat") return {
-      memoryScopes: () => ({ ...pack.status(), legacy: graph.health().legacy,
+      memoryScopes: () => ({ ...pack.status(), legacy: { inMain: 0, ok: true, archived: 0, lastArchivedAt: 0 },
         metrics: { lexicalFallbackRounds: 1, vectorEligibleRounds: 4, lexicalFallbackRate: 0.25 } }),
       registrationStatus: () => ({ bond: { status: "ok" } }),
       readStatus: (path) => statuses[path],

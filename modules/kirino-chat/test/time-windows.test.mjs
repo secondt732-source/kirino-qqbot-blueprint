@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { getSlotId } from "../circadian.mjs";
 import { registerDeAi, replyDelayMs } from "../deai.mjs";
-import { buildFidelityReview } from "../fidelity-review.mjs";
 import { isDeepNight } from "../impression.mjs";
 import { beijingHour, inTimeWindow, registerTimeWindows, timeWindows } from "../time-windows.mjs";
 import { registerTypingPresence } from "../typing-presence.mjs";
@@ -61,10 +60,6 @@ test("the three Beijing windows agree at midnight and morning boundaries", () =>
   assert.equal(getSlotId(2, f.status().timeWindows), "late_night");
   assert.equal(getSlotId(3, f.status().timeWindows), "deep_sleep");
   assert.equal(isDeepNight(at("02:30"), f.status().timeWindows), false);
-  const rows = [{ t: at("02:30"), chatId: visitor.chatId, uid: visitor.userId, who: "friend", text: "你好" },
-    { t: at("02:30") + 1, chatId: visitor.chatId, who: "bot", text: "回来了" }];
-  assert.equal(buildFidelityReview(rows, at("07:00")).instantLong.denominator, 1);
-  assert.equal(buildFidelityReview(rows, at("07:00"), Math.random, f.status().timeWindows).instantLong.denominator, 0);
 });
 
 test("eligible deepSleep replies get a single first-bubble delay within 3–8 seconds", () => {

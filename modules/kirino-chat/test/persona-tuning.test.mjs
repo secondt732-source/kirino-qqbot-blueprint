@@ -120,7 +120,7 @@ test("circadian keeps schedule silent on ordinary daytime banter and activates w
   let contextHook;
   const api = {
     dataDir: (...p) => join(root, ...p),
-    config: () => ({ ext: { "kirino-chat": { sceneClockEnabled: true } } }),
+    config: () => ({ ext: { "kirino-chat": { sceneClockEnabled: true, voiceReplies: { group: { normalChance: 0, highEmotionChance: 0 } } } } }),
     log: { info() {} },
     every() {},
     later() {},
