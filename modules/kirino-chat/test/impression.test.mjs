@@ -53,7 +53,7 @@ test("limits, recovery, and hysteresis are independent from familiarity", () => 
   assert.equal(applyImpression(init(80, 4), "doublesDown", T, true).score, 80);
   assert.equal(recoverImpression(init(50, 2), T + 5 * DAY, true).score, 80);
   assert.equal(recoverImpression(init(95, 4), T + 10 * DAY, true).score, 80);
-  assert.deepEqual([applyImpression(init(80, 2), "help", T, true).band, applyImpression(init(10, 3), "spam", T).band], [3, 2]);
+  assert.deepEqual([applyImpression(init(70, 2), "help", T).band, applyImpression(init(10, 3), "spam", T).band], [3, 2]);
 });
 
 test("daily recovery caps gains at 35, holds the middle range and declines toward 55", () => {
