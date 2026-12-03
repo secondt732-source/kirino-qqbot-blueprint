@@ -1,8 +1,13 @@
 {
-  "version": "1.0.4",
+  "version": "1.0.5",
   "updatedAt": "2026-12-03",
-  "sha256": "a913f5bea11381aa73ff354df7c50e0ac881b9af2d4ed30b11e0b51875776039",
+  "sha256": "3100853f45b427ed7f1e95c85aa2ac3ac741d2ea53b07535fce5316bf7989374",
   "changelog": [
+    {
+      "version": "1.0.5",
+      "date": "2026-12-03",
+      "summary": "压制日常回复省略号「……」泛滥，强调直接空格短句吐槽。"
+    },
     {
       "version": "1.0.4",
       "date": "2026-12-03",

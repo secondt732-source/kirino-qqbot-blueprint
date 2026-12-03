@@ -97,7 +97,7 @@
     "groupDefault": {
       "provider": "deepseek-official",
       "model": "deepseek-flash",
-      "reasoningEffort": "low"
+      "reasoningEffort": "high"
     },
     "privates": {},
     "groups": {}

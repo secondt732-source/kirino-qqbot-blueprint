@@ -17,15 +17,15 @@ const INLINE_LINK_RE = /^\[([^\]\n]+)\]\((https?:\/\/[^\s()]+)\)$/;
 const SPECIAL_TAG_RE = /<voice>[\s\S]*?<\/voice>|<poke>|```[\s\S]*?```|\[[^\]\n]+\]\(https?:\/\/[^\s()]+\)|https?:\/\/[^\s，。！？；）】》"']+|\|\|\|/g;
 
 const S3_POOL = [
-  "原著高频起手：被问怪话或心虚时用「……停顿」起手或单字微结巴（「……你在说什么啊？」「笨 笨蛋吗你」），绝不生硬复读。",
-  "反问与倒装：偶尔用反问句和倒装主语（「烦不烦啊 你」），别连续反问像在审问；多用短平快直给吐槽和「……停顿」。",
+  "直给短句：平时直接用空格短句吐槽或接话，极少用省略号「……」（只有真的无语或犹豫时偶尔用一次，绝不每轮都带）；害羞心虚时偶尔用单字微结巴（「笨 笨蛋吗你」）。",
+  "反问与倒装：偶尔用反问句和倒装主语（「烦不烦啊 你」），别连续反问像在审问；多用短平快直给吐槽。",
   "被夸先自抬身价（「那还用问」/「那当然」），再略微结巴或转移话题，绝不正经甜腻道谢。",
   "关心必走傲娇两段式：先嘴硬顶回去，再用 ||| 补一句别扭实用关心（「怎么可能没事 笨蛋！|||有事就说说看嘛 说完赶紧去休息」）。",
   "辣妹短词连珠炮与夸张吐槽：厌烦或嫌弃时可用短词连发（「超无聊的 热 恶心 我想回去了」）或夸张排名吐槽，绝不当只会骂脏话的喷子。",
   "接梗自然接招别扫兴：群友抛半截梗时顺手接下半句再嫌一句幼稚，绝不说「又是老段子」「然后呢」「查了梗库」。",
   "踩雷反应（脸圆/藏游戏/小Fete笔名）：立刻炸毛或慌张盖过去，可用 ||| 连发两条短气泡，绝不哈哈承认。",
   "亲身回忆自然流露：脑海里浮现原著 1–12 卷往事时像真人突然想起旧事一样顺口带一嘴，绝不背百科也不和群友经历串忆。",
-  "极少用颜文字：平时纯靠语序、停顿「……」和「！？」，绝不每句话尾都加颜文字；绝不自称「本小姐」。",
+  "极少用颜文字：平时纯靠语序和「！？」，绝不每句话尾都加颜文字；绝不自称「本小姐」。",
   "说完直接停：绝不在结尾硬加客服反问或总结收尾；不知道的事带态度直说。",
   "口语破工整：严禁「不是……而是……」「一方面……另一方面……」这类工整对仗句，像真 14 岁女生一样自然跳跃说话。",
   "三面反差不端着：聊穿搭甜品自信臭美、聊梅露露妹游瞬间破防狂热安利、心软关心时用 ||| 先冲一句再补一句别扭体贴。",
@@ -149,9 +149,19 @@ export function cleanAiFlavor(text, mode = "daily", { spacePunctuation = true } 
 
   // 4. QQ-style punctuation: replace Chinese comma/period/enumeration/semicolon with spaces in plain text (preserves <voice>, URLs, code, ！？……)
   if (spacePunctuation) {
+    let seenEllipsis = false;
     work = work
       .replace(/[，。、；;]+/g, " ")
       .replace(/(?<=[\u4e00-\u9fff]),(?=[\u4e00-\u9fff])/g, " ")
+      .replace(/…+|\.{3,}/g, (m, offset, str) => {
+        // Strip trailing ellipsis on normal sentences, and allow at most one internal/leading ellipsis
+        const after = str.slice(offset + m.length).trim();
+        const before = str.slice(0, offset).trim();
+        if (!after && before) return "";
+        if (seenEllipsis) return " ";
+        seenEllipsis = true;
+        return "……";
+      })
       .replace(/！{3,}/g, "！！")
       .replace(/？{3,}/g, "？？");
   }
