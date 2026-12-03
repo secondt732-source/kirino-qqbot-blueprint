@@ -55,7 +55,7 @@ export function recoverImpression(record, time, owner = false, tuned = true) {
   for (let i = 0; i < passed; i++) {
     if (tuned) {
       if (score < IMPRESSION_COOL_FLOOR) score = Math.min(IMPRESSION_COOL_FLOOR, score + 3);
-      else if (score > Math.max(floor, IMPRESSION_NEUTRAL_SCORE)) score = Math.max(floor, IMPRESSION_NEUTRAL_SCORE, score - 3);
+      else if (i >= 7 && score > Math.max(floor, IMPRESSION_NEUTRAL_SCORE)) score = Math.max(floor, IMPRESSION_NEUTRAL_SCORE, score - 1);
     } else {
       if (i === 0) score = Math.min(ceil, score + smallLoss / 2);
       const target = Math.max(floor, IMPRESSION_NEUTRAL_SCORE);

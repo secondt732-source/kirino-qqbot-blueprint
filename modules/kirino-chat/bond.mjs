@@ -102,6 +102,49 @@ export function formatBondSummary({ score, dailyDelta = 0, impression, band = 3,
 
 const MEMBER_SCORE_CEIL = 74;
 const DEDUCTION_TTL_MS = 14 * 24 * 3600_000;
+const ZOMBIE_TTL_MS = 30 * 24 * 3600_000;
+const BOUNDARY_TITLE_RE = /(?:叫|喊|称呼|叫我|喊我).{0,6}(?:爸爸|巴巴|爹|爷|义父|主人|老公|宝宝)|(?:叫|喊).{0,4}(?:哥哥|欧尼酱|お兄ちゃん)/i;
+const MOCK_OTAKU_RE = /(?:梅露露|妹系|妹游|galgame|二次元|动画|宅).{0,8}(?:幼稚|恶心|垃圾|傻逼|无聊|低能|死宅|臭宅)/i;
+const FACE_ROUND_RE = /(?:脸.{0,3}(?:圆|胖|大)|腿粗|模特.{0,4}(?:不行|丑|假))/i;
+const RUDE_INSULT_RE = /(?:傻逼|煞笔|滚蛋|去死|闭嘴吧你|神经病|智障|废物)/i;
+const KIRINO_MENTION_RE = /桐乃|小桐桐|kirino|理乃/i;
+
+export function pruneZombieBonds(records, nowMs = Date.now(), ownerQQ = "") {
+  if (!records || typeof records !== "object") return 0;
+  let removed = 0;
+  for (const [key, rec] of Object.entries(records)) {
+    if (key === "private:owner") continue;
+    if (ownerQQ && String(rec?.uid || "") === String(ownerQQ)) continue;
+    const msgs = Number(rec?.msgs || 0);
+    const updatedAt = Number(rec?.updatedAt || 0);
+    if (msgs <= 2 && updatedAt > 0 && nowMs - updatedAt > ZOMBIE_TTL_MS) {
+      delete records[key];
+      removed++;
+    }
+  }
+  return removed;
+}
+
+export function classifyBondDelta(rawText, { isDirect = false, isOwner = false, isOwnerUid = false, score = 28, dailyDelta = 0, random = Math.random } = {}) {
+  const text = String(rawText || "");
+  if (!isOwner && !isOwnerUid && BOUNDARY_TITLE_RE.test(text)) return { delta: -4, reason: "占便宜越界" };
+  if (MOCK_OTAKU_RE.test(text)) return { delta: -3, reason: "贬低二次元" };
+  if (FACE_ROUND_RE.test(text)) return { delta: -2, reason: "踩脸圆雷点" };
+  if (isHarassment(text) || RUDE_INSULT_RE.test(text)) return { delta: -3, reason: "嘴欠骚扰" };
+  if (PROVOKE_RE.test(text)) return { delta: -1, reason: "拌嘴", teased: true };
+  if (isDirect) {
+    const step = score >= 55 ? 1 : 2;
+    if (OTAKU_RE.test(text)) return { delta: step, reason: "二次元共鸣", otaku: true };
+    if (PRAISE_RE.test(text)) return { delta: step, reason: "夸奖" };
+    if (text.length >= 6) return { delta: 1, reason: "互动聊天" };
+    return { delta: 0, reason: "" };
+  }
+  // Passive group chatter (not addressing Kirino): at most +1/day to prevent farming
+  if (dailyDelta === 0 && text.length >= 6 && random() < 0.25) {
+    return { delta: 1, reason: "群里眼熟" };
+  }
+  return { delta: 0, reason: "" };
+}
 export const DEDUCTION_QUERY_RE =
   /(?:为什么|干嘛|咋|怎么|啥|哪儿?|哪里|凭啥|凭什么).{0,8}(?:扣分|减分|扣了?我|减了?我|熟络度.{0,4}(?:降|少|跌|低|扣|减)|好感.{0,4}(?:降|少|跌|低|扣|减)|生气|不高兴|不理|讨厌|记仇)|(?:扣分|减分|熟络度(?:降|少|跌|扣|减)|好感(?:降|少|跌|低|扣|减)).{0,6}(?:原因|理由|干嘛|怎么回事|为啥|为什么|记录)|(?:哪里|哪儿)惹(?:你|到你|着你)/;
 
@@ -143,8 +186,8 @@ export function buildBondDeductionPromptHint(rec, { isOwner = false, queryText =
   return `【熟络度减分备忘（仅本轮参考，绝不报数字或照念条目）】当前关系：${tone}。近期减分事项：${summary}。请用高坂桐乃符合当前关系的自然口吻说出来。`;
 }
 
-export function evolveBondScore(score, dailyDelta, delta, isOwner, floor = isOwner ? 88 : 5, ceil = isOwner ? 100 : MEMBER_SCORE_CEIL) {
-  const nextDaily = Math.max(-8, Math.min(8, dailyDelta + delta));
+export function evolveBondScore(score, dailyDelta, delta, isOwner, floor = isOwner ? 88 : 5, ceil = isOwner ? 100 : MEMBER_SCORE_CEIL, maxPos = 8) {
+  const nextDaily = Math.max(-8, Math.min(maxPos, dailyDelta + delta));
   return {
     dailyDelta: nextDaily,
     score: Math.max(floor, Math.min(ceil, score + nextDaily - dailyDelta)),
@@ -171,6 +214,7 @@ export function registerBond(api, { interactions, experience } = {}) {
   try {
     if (existsSync(storeFile)) store = JSON.parse(readFileSync(storeFile, "utf8")) || { records: {} };
     if (!store.records) store.records = {};
+    if (pruneZombieBonds(store.records, Date.now(), api.config?.()?.ownerQQ) > 0) scheduleSave();
   } catch {
     store = { records: {} };
   }
@@ -401,12 +445,22 @@ export function registerBond(api, { interactions, experience } = {}) {
       rec.samples = [...(rec.samples || []), rawText.slice(0, 36)].slice(-8);
     }
 
-    let delta = 0;
-    let deltaReason = "";
-    if (OTAKU_RE.test(rawText)) { rec.otakuHits++; delta += 2; deltaReason = "二次元共鸣"; }
-    else if (PRAISE_RE.test(rawText)) { delta += 2; deltaReason = "夸奖"; }
-    else if (PROVOKE_RE.test(rawText)) { rec.teased++; delta -= 1; deltaReason = "拌嘴"; }
-    else if (rawText.length >= 6 && Math.random() < 0.35) { delta += 1; deltaReason = "日常聊天"; }
+    const botQQ = String(api.config().botQQ || "");
+    const segs = Array.isArray(msg.raw?.message) ? msg.raw.message : [];
+    const atBot = Boolean(msg.mentioned || (botQQ && segs.some((s) => s?.type === "at" && String(s.data?.qq || "") === botQQ)));
+    const isDirect = msg.kind === "private" || atBot || KIRINO_MENTION_RE.test(rawText);
+
+    const outcome = classifyBondDelta(rawText, {
+      isDirect,
+      isOwner,
+      isOwnerUid,
+      score: rec.score,
+      dailyDelta: rec.dailyDelta,
+    });
+    const delta = outcome.delta;
+    const deltaReason = outcome.reason;
+    if (outcome.otaku) rec.otakuHits++;
+    if (outcome.teased) rec.teased++;
 
     // Kirino grudge & favor private notebook (0 extra LLM cost!)
     const nowTs = Date.now();
@@ -435,7 +489,8 @@ export function registerBond(api, { interactions, experience } = {}) {
           delta,
           isOwner,
           isOwner ? 88 : isOwnerUid ? IMPRESSION_OWNER_FLOOR : 5,
-          isOwner || isOwnerUid ? 100 : MEMBER_SCORE_CEIL
+          isOwner || isOwnerUid ? 100 : MEMBER_SCORE_CEIL,
+          isOwner || isOwnerUid ? 8 : 4
         )
       );
       const actualDelta = rec.score - prevScore;

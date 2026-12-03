@@ -50,17 +50,19 @@ test("limits, recovery, and hysteresis are independent from familiarity", () => 
   assert.equal(applyImpression(recoverImpression(null, T), "spam", T).score, 46);
   assert.equal(applyImpression(init(80, 4), "doublesDown", T, true).score, 80);
   assert.equal(recoverImpression(init(50, 2), T + 5 * DAY, true).score, 80);
-  assert.equal(recoverImpression(init(95, 4), T + 10 * DAY, true).score, 80);
+  assert.equal(recoverImpression(init(95, 4), T + 10 * DAY, true).score, 92);
+  assert.equal(recoverImpression(init(83, 4), T + 15 * DAY, true).score, 80);
   assert.deepEqual([applyImpression(init(70, 2), "help", T).band, applyImpression(init(10, 3), "spam", T).band], [3, 2]);
 });
 
-test("daily recovery caps gains at 35, holds the middle range and declines toward 55", () => {
+test("daily recovery caps gains at 35, holds the middle/high range for 7 days and gently declines after 7 inactive days", () => {
   assert.equal(recoverImpression(init(19, 1), T + DAY).score, 22);
   assert.equal(recoverImpression(init(33, 1), T + DAY).score, 35);
   assert.equal(recoverImpression(init(2, 0), T + 20 * DAY).score, 35);
-  for (const score of [35, 44, 54, 55]) assert.equal(recoverImpression(init(score, 2), T + DAY).score, score);
-  assert.equal(recoverImpression(init(70, 3), T + DAY).score, 67);
-  assert.equal(recoverImpression(init(57, 3), T + DAY).score, 55);
+  for (const score of [35, 44, 54, 55, 70]) assert.equal(recoverImpression(init(score, 2), T + DAY).score, score);
+  assert.equal(recoverImpression(init(70, 3), T + 7 * DAY).score, 70);
+  assert.equal(recoverImpression(init(70, 3), T + 10 * DAY).score, 67);
+  assert.equal(recoverImpression(init(57, 3), T + 10 * DAY).score, 55);
 });
 
 test("existing member archives start neutral and only newcomers start at fifty", () => {
@@ -169,11 +171,11 @@ test("audit records actual writes, keeps one recovery entry and survives restart
   assert.equal(existsSync(file), false);
   f.bond.applyImpression(chatId, uid, "help", T, { messageId: mid, text: body, managed: true });
   assert.equal(f.bond.repairView(chatId, uid).signal, "help");
-  assert.equal(f.bond.impressionView(chatId, uid, T + DAY).score, 57);
+  assert.equal(f.bond.impressionView(chatId, uid, T + 10 * DAY).score, 57);
   assert.equal(f.status().recentChanges.length, 1);
-  f.bond.applyImpression(chatId, uid, "normal", T + DAY, { messageId: mid, text: body });
-  f.bond.applyImpression(chatId, uid, "apology", T + DAY);
-  assert.equal(f.bond.takeImpressionJab(chatId, uid, T + DAY), true);
+  f.bond.applyImpression(chatId, uid, "normal", T + 10 * DAY, { messageId: mid, text: body });
+  f.bond.applyImpression(chatId, uid, "apology", T + 10 * DAY);
+  assert.equal(f.bond.takeImpressionJab(chatId, uid, T + 10 * DAY), true);
   f.flush();
   const { impressionAuditKey: key, impressionAudit: audit } = JSON.parse(readFileSync(file, "utf8"));
   assert.deepEqual(audit.map(({ reason, before, after }) => [reason, before, after]), [["help", 50, 60], ["recovery", 60, 57], ["normal", 57, 59]]);
@@ -183,7 +185,7 @@ test("audit records actual writes, keeps one recovery entry and survives restart
   assert.equal(audit[0].messageRef, audit[2].messageRef);
   assert.equal(audit[0].scopeRef, audit[2].scopeRef);
   assert.equal(audit[1].messageRef, null);
-  assert.equal(audit[2].at, T + DAY);
+  assert.equal(audit[2].at, T + 10 * DAY);
   const saved = readFileSync(file, "utf8");
   for (const value of [key, body, scope, mid, chatId]) assert(!JSON.stringify(f.status()).includes(value));
   assert(!saved.includes(body) && !saved.includes(mid));
@@ -191,8 +193,8 @@ test("audit records actual writes, keeps one recovery entry and survives restart
   assert.deepEqual(restarted.status().recentChanges, [...audit].reverse());
   restarted.flush();
   assert.equal(readFileSync(file, "utf8"), saved);
-  restarted.bond.applyImpression(chatId, uid, "normal", T + DAY, { messageId: mid, text: body });
-  restarted.bond.applyImpression("group:420", uid, "help", T + DAY, { messageId: mid, text: body });
+  restarted.bond.applyImpression(chatId, uid, "normal", T + 10 * DAY, { messageId: mid, text: body });
+  restarted.bond.applyImpression("group:420", uid, "help", T + 10 * DAY, { messageId: mid, text: body });
   const changes = restarted.status().recentChanges;
   assert.equal(changes[1].messageRef, audit[0].messageRef);
   assert.notEqual(changes[0].messageRef, changes[1].messageRef);

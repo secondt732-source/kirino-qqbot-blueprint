@@ -8,7 +8,7 @@ import { classifyOutboundMode } from "../outbound-mode.mjs";
 import { registerCircadian } from "../circadian.mjs";
 import { eligibleVoiceText } from "../voice-replies.mjs";
 import { registerKirinoExpressions } from "../kirino-expressions.mjs";
-import { buildBondDeductionPromptHint, formatBondSummary, recordBondDeduction } from "../bond.mjs";
+import { buildBondDeductionPromptHint, classifyBondDelta, formatBondSummary, pruneZombieBonds, recordBondDeduction } from "../bond.mjs";
 import { buildCommandListText, registerHealthCmd } from "../health-cmd.mjs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -221,4 +221,30 @@ test("bond deduction memory stays silent on normal chat and injects familiarity-
   const ownerClean = buildBondDeductionPromptHint({ score: 92, bondDeductions: [] }, { isOwner: true, queryText: "干嘛生气啊", nowMs });
   assert.match(ownerClean, /近期没有减分记录/);
   assert.match(ownerClean, /哥哥私聊/);
+});
+
+test("bond scoring prevents passive farming, applies Kirino deductions, and prunes zombie records", () => {
+  // Passive group chatter gives at most +1/day (0 once dailyDelta > 0)
+  assert.equal(classifyBondDelta("梅露露太好看了吧", { isDirect: false, dailyDelta: 1 }).delta, 0);
+  assert.equal(classifyBondDelta("今天天气真不错啊", { isDirect: false, dailyDelta: 0, random: () => 0.1 }).delta, 1);
+  // Direct interaction gets +2 below 55, +1 at/above 55
+  assert.equal(classifyBondDelta("梅露露太好看了", { isDirect: true, score: 40 }).delta, 2);
+  assert.equal(classifyBondDelta("梅露露太好看了", { isDirect: true, score: 60 }).delta, 1);
+  // 4 Kirino-specific deductions
+  assert.equal(classifyBondDelta("快叫我爸爸", { isOwner: false }).reason, "占便宜越界");
+  assert.equal(classifyBondDelta("梅露露太幼稚了", { isDirect: true }).reason, "贬低二次元");
+  assert.equal(classifyBondDelta("你脸圆得像包子", { isDirect: true }).reason, "踩脸圆雷点");
+  assert.equal(classifyBondDelta("闭嘴吧你废物", { isDirect: true }).reason, "嘴欠骚扰");
+  // Zombie pruning removes >30d <=2 msg non-owner records, keeps owner & active members
+  const nowMs = Date.parse("2026-12-03T17:35:00+08:00");
+  const records = {
+    "private:owner": { uid: "300", msgs: 1, updatedAt: nowMs - 40 * 86400_000 },
+    "group:1:user:300": { uid: "300", msgs: 1, updatedAt: nowMs - 40 * 86400_000 },
+    "group:1:user:201": { uid: "201", msgs: 2, updatedAt: nowMs - 35 * 86400_000 },
+    "group:1:user:202": { uid: "202", msgs: 5, updatedAt: nowMs - 35 * 86400_000 },
+  };
+  assert.equal(pruneZombieBonds(records, nowMs, "300"), 1);
+  assert.equal("group:1:user:201" in records, false);
+  assert.equal("group:1:user:202" in records, true);
+  assert.equal("group:1:user:300" in records, true);
 });
