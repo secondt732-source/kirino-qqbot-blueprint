@@ -74,7 +74,8 @@ export function buildCommandListText(isOwner = false) {
     sections.push(
       "",
       "🔧 哥哥专属管理",
-      "• 状态 / 体检：实时运行体检看板（网关/记忆/余额/资源）",
+      "• 状态 / 体检：实时运行体检看板（网关/记忆/余额/省钱/资源）",
+      "• /省钱 / /立即瘦身：查看上下文水位或立刻压缩超标会话",
       "• /余额 / /余额校准：查 DeepSeek 与硅基/语音账单",
       "• 补漏：手动检索离线漏回消息",
       "• /停止主动 / /恢复主动：全局暂停或恢复主动搭话",
@@ -101,7 +102,7 @@ export function registerHealthCmd(api) {
       }
     }
 
-    const [deai, react, catchup, weather, circ, ess, bond, cold, remind, wallet, scopes, disk] = await Promise.all([
+    const [deai, react, catchup, weather, circ, ess, bond, cold, remind, wallet, scopes, opt, disk] = await Promise.all([
       fetchLocalJson("kirino-chat/deai/status"),
       fetchLocalJson("kirino-chat/emoji-react/status"),
       fetchLocalJson("kirino-chat/catchup/status"),
@@ -113,6 +114,7 @@ export function registerHealthCmd(api) {
       fetchLocalJson("kirino-remind/remind/status"),
       fetchLocalJson("api-wallet/summary"),
       fetchLocalJson("../memory/scopes"),
+      fetchLocalJson("kirino-chat/token-optimizer/status"),
       getDiskUsage(),
     ]);
 
@@ -145,6 +147,7 @@ export function registerHealthCmd(api) {
       `• 记忆档案：群友印象 ${bond?.trackedUsers ?? 0} 人｜群×人档案 ${scopes?.profiles?.counts?.member ?? 0} 份｜群精华 ${ess?.totalEssences ?? 0} 条｜待办闹钟 ${remind?.activeCount ?? 0} 个`,
       `• 生活锚点：千叶 ${chiba}｜此刻：${scene}`,
       `• API 余额：DeepSeek ${wallet?.deepseekBalance != null ? `¥${Number(wallet.deepseekBalance).toFixed(2)}` : "—"}｜硅基今日估耗 ¥${Number(wallet?.sfTodayCny || 0).toFixed(2)}｜语音今日估耗 ¥${Number(wallet?.mmTodayCny || 0).toFixed(2)}`,
+      `• 自动省钱：${opt?.enabled ? "开启" : "关闭"}｜累计瘦身 ${opt?.totalRotations ?? 0} 次｜最高上下文 ${opt?.maxEstimatedTokens ? `${Math.round(opt.maxEstimatedTokens / 1000)}K` : "—"}`,
       `• 云端资源：RAM ${usedMemGb}/${totalMemGb}G｜磁盘 ${disk}｜进程运行 ${upHours}h`,
       `本姑娘状态好着呢 少操心啦 哼 (￣∀￣)`,
     ].join("\n");

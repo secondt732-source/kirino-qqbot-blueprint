@@ -12,7 +12,7 @@ const files = [
   "reconnect-catchup", "health-cmd", "hippocampus", "essence-like", "typing-presence", "weather-chiba",
   "cold-war", "emoji-react", "expression-learner", "memory-graph",
   "profile-learner", "memory-pack", "kirino-expressions", "private-reasoning", "group-pacing",
-  "media-guard", "selfie", "impression", "fidelity-review", "quiet-ctl", "time-windows", "voice-tail", "voice-replies", "interaction-events", "experience-settings",
+  "media-guard", "selfie", "impression", "fidelity-review", "quiet-ctl", "time-windows", "voice-tail", "voice-replies", "interaction-events", "experience-settings", "token-optimizer",
 ];
 const imports = await Promise.allSettled(files.map((file) => import("./" + file + ".mjs")));
 const modules = new Map(files.map((file, index) => [file, imports[index]]));
@@ -194,12 +194,14 @@ export default {
       return outboundModesEnabled(config) ? smartBubbleLimit(items, info, rel?.replyContext(info), config.ownerQQ) : smartBubbleLimit(items);
     }));
     add("typo-humanizer", "typo-humanizer", "registerTypoHumanizer", { replyContext: rel?.replyContext });
+    const tokenOptimizer = add("token-optimizer", "token-optimizer", "registerTokenOptimizer");
 
     return {
       quiet,
       groupPacing,
       groupMemoryPrivacy: learner?.groupMemoryPrivacy,
       timeWindows: windows,
+      tokenOptimizer,
       memoryScopes() {
         const graphHealth = graph?.health();
         return {
