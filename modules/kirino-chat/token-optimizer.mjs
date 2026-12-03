@@ -218,11 +218,15 @@ export function registerTokenOptimizer(api, deps = {}) {
     }
   }
 
+  function getHub() {
+    return api.core?.hub || api.hub;
+  }
+
   function inspectSessions() {
     const cfg = api.config?.() || {};
     const opts = resolveOptimizerConfig(cfg);
     const ownerQQ = cfg.ownerQQ;
-    const rawSessions = api.hub?.sessions?.() || {};
+    const rawSessions = getHub()?.sessions?.() || {};
     const t = now();
     const list = [];
 
@@ -271,7 +275,8 @@ export function registerTokenOptimizer(api, deps = {}) {
     const cfg = api.config?.() || {};
     const opts = resolveOptimizerConfig(cfg);
     if (!force && !opts.enabled) return { ok: true, rotated: [], skipped: "disabled" };
-    if (typeof api.hub?.resetChat !== "function") return { ok: false, rotated: [], error: "no-resetChat" };
+    const hub = getHub();
+    if (typeof hub?.resetChat !== "function") return { ok: false, rotated: [], error: "no-resetChat" };
 
     const t = now();
     const night = isBeijingNightWindow(t, opts);
@@ -289,7 +294,7 @@ export function registerTokenOptimizer(api, deps = {}) {
       });
       if (!decision.rotate) continue;
       try {
-        const done = api.hub.resetChat(item.chatId);
+        const done = hub.resetChat(item.chatId);
         if (!done) continue;
         pathCache.delete(item.sessionId);
         // 每次轮转保守估算未来 5 轮可少发的冗余上下文 token
