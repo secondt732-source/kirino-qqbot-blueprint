@@ -48,6 +48,44 @@ async function getDiskUsage() {
   return "未知";
 }
 
+const CMD_LIST_RE = /^[/／]?(?:指令|指令清单|命令|命令清单|菜单|帮助|help|commands)$/i;
+
+export function buildCommandListText(isOwner = false) {
+  const sections = [
+    "【高坂桐乃指令清单】",
+    "📌 互动与档案",
+    "• 我的印象 / 印象卡：看熟络度、印象分和近期加减（群里可 @某人）",
+    "• 赞我：资料卡 10 连赞",
+    "• 我的提醒 / 取消提醒 <编号>：查或删闹钟（直接说「10分钟后提醒我…」也能设）",
+    "• 天气 <城市> / 千叶天气 / 北京天气：查实时天气",
+    "",
+    "🎮 群聊娱乐与工具",
+    "• 群聊总结 / 昨日总结 / 今日词云：生成杂志日报或词云",
+    "• 入典 / 语录 / 随机语录 / 删语录 <编号>：引用金句做语录海报",
+    "• 敲打 / 摸头 / 垃圾桶 / 逮捕 / 举牌 @某人：做头像表情包",
+    "• 解析 <BV号或链接>：B 站视频解析｜发图说「出处」：识图找番",
+    "",
+    "🧠 记忆与偏好",
+    "• /记忆 查看 | 删除 <词> | 本群 | 忘掉本群 | 别记这个 | 别学这个 | 停止本群建档",
+    "• /安静 [1h] / /取消安静：暂停或恢复本群主动插话",
+    "• /别理我 / /可以理我 / /别语音 / /可以语音 / /别发表情 / /可以发表情",
+  ];
+  if (isOwner) {
+    sections.push(
+      "",
+      "🔧 哥哥专属管理",
+      "• 状态 / 体检：实时运行体检看板（网关/记忆/余额/资源）",
+      "• /余额 / /余额校准：查 DeepSeek 与硅基/语音账单",
+      "• 补漏：手动检索离线漏回消息",
+      "• /停止主动 / /恢复主动：全局暂停或恢复主动搭话",
+      "• /边界 解除 <作用域> <羞辱|二选一|偏好>：解除边界限制",
+      "• /记忆 通过黑话 <词>：审核群黑话",
+    );
+  }
+  sections.push("", "拿去吧 记不住别老来问我 哼");
+  return sections.join("\n");
+}
+
 export function registerHealthCmd(api) {
   async function buildDashboardText(showPrivate = true) {
     const ownerQQ = Number(api.config().ownerQQ || 0);
@@ -113,8 +151,15 @@ export function registerHealthCmd(api) {
   }
 
   api.on("message", async (msg) => {
-    if (!msg || !msg.chatId || !api.isOwner(msg.userId)) return false;
+    if (!msg || !msg.chatId) return false;
     const text = String(msg.text || msg.wakeText || "").replace(/^@\S+\s*/, "").trim();
+    if (msg.kind === "private" && CMD_LIST_RE.test(text)) {
+      const owner = Boolean(api.isOwner(msg.userId));
+      await api.reply(msg, buildCommandListText(owner));
+      api.log.info(`[health-cmd] 已向${owner ? "哥哥" : "私聊用户"}发送指令清单`);
+      return true;
+    }
+    if (!api.isOwner(msg.userId)) return false;
     const hitPrivate = msg.kind === "private" && /^[/／]?(?:状态|体检|系统状态|运行状态)$/.test(text);
     const hitGroup = msg.kind === "group" && /^[/／](?:状态|体检)$/.test(text);
     if (!hitPrivate && !hitGroup) return false;

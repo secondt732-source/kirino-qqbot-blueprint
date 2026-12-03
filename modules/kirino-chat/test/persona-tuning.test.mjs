@@ -9,6 +9,7 @@ import { registerCircadian } from "../circadian.mjs";
 import { eligibleVoiceText } from "../voice-replies.mjs";
 import { registerKirinoExpressions } from "../kirino-expressions.mjs";
 import { formatBondSummary } from "../bond.mjs";
+import { buildCommandListText, registerHealthCmd } from "../health-cmd.mjs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -177,4 +178,28 @@ test("kaomoji gate strips (￣_￣) flood, voice accepts Kirino short phrases, a
   });
   assert.match(summary, /熟络度 82\/100（今日 \+3）｜印象分 80\/100（好感）/);
   assert.match(summary, /近期变动：熟络·二次元共鸣\+2 · 印象·实质帮忙\+10/);
+});
+
+test("private chat command list replies with general commands and shows admin commands only to owner", async () => {
+  let msgHandler;
+  const replies = [];
+  registerHealthCmd({
+    config: () => ({ ownerQQ: "300" }),
+    isOwner: (uid) => String(uid) === "300",
+    on: (ev, fn) => { if (ev === "message") msgHandler = fn; },
+    route() {},
+    reply: async (msg, text) => { replies.push({ uid: msg.userId, text }); },
+    log: { info() {}, warn() {} },
+  });
+
+  // Group chat ignores command list trigger
+  assert.equal(await msgHandler({ kind: "group", chatId: "group:101", userId: "300", text: "指令清单" }), false);
+  // Non-owner private chat gets general commands without owner-admin section
+  assert.equal(await msgHandler({ kind: "private", chatId: "private:201", userId: "201", text: "指令清单" }), true);
+  assert.match(replies[0].text, /我的印象/);
+  assert.doesNotMatch(replies[0].text, /哥哥专属管理/);
+  // Owner private chat gets full list including admin commands
+  assert.equal(await msgHandler({ kind: "private", chatId: "private:300", userId: "300", text: "/指令" }), true);
+  assert.match(replies[1].text, /哥哥专属管理/);
+  assert.match(buildCommandListText(true), /\/余额/);
 });
