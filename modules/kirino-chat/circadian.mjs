@@ -394,11 +394,13 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
     const noClasses = calendar(now) !== "school";
     const plan = isPrivateOwner ? getLivePlan(now) : fallbackSlots(noClasses, now.dateKey);
 
-    if (replyMode(chat, undefined, now).filming) return "【今天】有杂志拍摄";
+    const beijing = interactionTime();
+    const dateTag = `【日期】${beijing.dateKey} ${beijing.dayLabel}`;
+    if (replyMode(chat, undefined, now).filming) return `${dateTag}｜【今天】有杂志拍摄`;
 
     if (!isPrivateOwner) {
-      if (slotId === "deep_sleep") return "【暗背景·对方没问不提】睡觉时间";
-      return "";
+      if (slotId === "deep_sleep") return `${dateTag}｜【暗背景·对方没问不提】睡觉时间`;
+      return dateTag;
     }
     const cur = plan.slots?.[slotId] || {};
     const curText = typeof cur === "string" ? cur : `${cur.place || ""}·${cur.activity || ""}`;
@@ -416,7 +418,7 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
     const ms = getTodayMilestone(now, milestoneFile);
     const msLine = ms ? `｜🎉今日:${ms.name}(${ms.note})` : "";
 
-    return `【暗背景·对方没问绝不主动提日程或穿搭】${cur.place || curText.slice(0, 14)}｜穿搭:${plan.outfit}${moodNote}${msLine}`;
+    return `${dateTag}｜【暗背景·对方没问绝不主动提日程或穿搭】${cur.place || curText.slice(0, 14)}｜穿搭:${plan.outfit}${moodNote}${msLine}`;
   });
 
   // 2. SpeakUp living seed + Brother private-only voice easter egg

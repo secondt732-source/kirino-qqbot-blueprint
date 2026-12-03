@@ -4,8 +4,8 @@
 
 | 环境 | 观察项 | 实测 |
 | --- | --- | --- |
-| 公开蓝图 | 最新主干基线 | 15 个模块（`kirino-chat 5.4.8` 47 子文件 + `kirino-perception 1.0.0` + `kirino-ambient 1.0.0`）、人设 `1.0.3`、12 补丁收口至 `scripts/patch-aurabot-all.mjs` |
-| 生产 | Aurabot 加载模块 | 15 个用户模块全部健康运行：`kirino-chat 5.4.8`、`kirino-perception 1.0.0`、`kirino-ambient 1.0.0`、`memory 1.1.5`、`poke-pro 1.0.0` 等（总览已聚合感知与氛围子系统） |
+| 公开蓝图 | 最新主干基线 | 15 个模块（`kirino-chat 5.4.9` 47 子文件 + `kirino-perception 1.0.0` + `kirino-ambient 1.0.0`）、人设 `1.0.3`、12 补丁收口至 `scripts/patch-aurabot-all.mjs` |
+| 生产 | Aurabot 加载模块 | 15 个用户模块全部健康运行：`kirino-chat 5.4.9`、`kirino-perception 1.0.0`、`kirino-ambient 1.0.0`、`memory 1.1.5`、`poke-pro 1.0.0` 等（总览已聚合感知与氛围子系统） |
 | 本地/CI | 自动化测试与门禁 | `node --test` 380 项（无宿主夹具时 362 通过、0 失败、18 跳过）；`check-versions.mjs` 全项通过（含模块数、补丁清单与零 `/home/ubuntu` 门禁） |
 | 生产 | 健康总览、网关及定时器 | 51 个桐乃子系统健康，QQ 只读探活通过，维护、看门狗及人格状态自动备份定时器运行 |
 | 生产 | 群聊与私聊默认推理档 | 群聊 `off`，私聊 `high`（日常路由 `medium`） |

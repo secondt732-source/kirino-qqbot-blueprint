@@ -132,8 +132,8 @@ test("circadian keeps schedule silent on ordinary daytime banter and activates w
   // 2026-12-02 10:00 JST (school morning_class slot)
   registerCircadian(api, null, { clock: () => Date.parse("2026-12-02T10:00:00+09:00") });
 
-  // Group ordinary banter -> no timeline context and no scene.hint injected
-  assert.equal(contextHook({ chat: { kind: "group", chatId: "group:101" } }), "");
+  // Group ordinary banter -> only lightweight date+weekday anchor (no schedule words) and no scene.hint injected
+  assert.equal(contextHook({ chat: { kind: "group", chatId: "group:101" } }), "【日期】2026-12-02 周三");
   const banter = promptHook([{ type: "text", text: "今天抽卡又歪了" }], {
     chat: { kind: "group", chatId: "group:101" }, senderId: "201", queryText: "今天抽卡又歪了",
   });
