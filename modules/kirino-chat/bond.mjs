@@ -100,11 +100,13 @@ export function formatBondSummary({ score, dailyDelta = 0, impression, band = 3,
   return `${base}\n近期变动：${recentChanges.slice(0, 4).join(" · ")}`;
 }
 
-export function evolveBondScore(score, dailyDelta, delta, isOwner, floor = isOwner ? 88 : 5) {
+const MEMBER_SCORE_CEIL = 74;
+
+export function evolveBondScore(score, dailyDelta, delta, isOwner, floor = isOwner ? 88 : 5, ceil = isOwner ? 100 : MEMBER_SCORE_CEIL) {
   const nextDaily = Math.max(-8, Math.min(8, dailyDelta + delta));
   return {
     dailyDelta: nextDaily,
-    score: Math.max(floor, Math.min(100, score + nextDaily - dailyDelta)),
+    score: Math.max(floor, Math.min(ceil, score + nextDaily - dailyDelta)),
   };
 }
 
@@ -209,9 +211,15 @@ export function registerBond(api, { interactions, experience } = {}) {
     else if (isOwnerUid && (!Number.isFinite(rec.score) || rec.score < IMPRESSION_OWNER_FLOOR)) {
       rec.score = IMPRESSION_OWNER_FLOOR;
       scheduleSave();
+    } else if (!isOwner && !isOwnerUid && Number.isFinite(rec.score) && rec.score > MEMBER_SCORE_CEIL) {
+      rec.score = MEMBER_SCORE_CEIL;
+      scheduleSave();
     }
     if (isOwnerUid && (!Number.isFinite(rec.impression) || rec.impression < IMPRESSION_OWNER_FLOOR)) {
       rec.impression = IMPRESSION_OWNER_FLOOR;
+      scheduleSave();
+    } else if (!isOwnerUid && Number.isFinite(rec.impression) && rec.impression > 79) {
+      rec.impression = 79;
       scheduleSave();
     }
     return { key, rec, isOwner, isOwnerUid };
@@ -378,7 +386,17 @@ export function registerBond(api, { interactions, experience } = {}) {
 
     if (delta !== 0) {
       const prevScore = rec.score;
-      Object.assign(rec, evolveBondScore(rec.score, rec.dailyDelta, delta, isOwner, isOwner ? 88 : isOwnerUid ? IMPRESSION_OWNER_FLOOR : 5));
+      Object.assign(
+        rec,
+        evolveBondScore(
+          rec.score,
+          rec.dailyDelta,
+          delta,
+          isOwner,
+          isOwner ? 88 : isOwnerUid ? IMPRESSION_OWNER_FLOOR : 5,
+          isOwner || isOwnerUid ? 100 : MEMBER_SCORE_CEIL
+        )
+      );
       const actualDelta = rec.score - prevScore;
       if (actualDelta !== 0 && deltaReason) {
         rec.recentBondChanges = [...(rec.recentBondChanges || []), { at: nowTs, reason: deltaReason, delta: actualDelta }].slice(-6);

@@ -39,7 +39,8 @@ test("limits, recovery, and hysteresis are independent from familiarity", () => 
   assert.deepEqual([close.score, close.band], [59, 2]);
   const clear = applyImpression(init(58, 2), "normal", T);
   assert.deepEqual([clear.score, clear.band], [60, 3]);
-  assert.equal(applyImpression(init(90, 4), "apology", T).score, 90);
+  assert.equal(applyImpression(init(90, 4), "apology", T, true).score, 90);
+  assert.equal(applyImpression(init(75, 3), "help", T, false).score, 79);
   assert.equal(applyImpression(init(47, 2), "apology", T).score, 55);
   const minor = applyImpression(init(43, 2), "repeat", T);
   assert.equal(minor.score, 37);
@@ -52,7 +53,7 @@ test("limits, recovery, and hysteresis are independent from familiarity", () => 
   assert.equal(applyImpression(init(80, 4), "doublesDown", T, true).score, 80);
   assert.equal(recoverImpression(init(50, 2), T + 5 * DAY, true).score, 80);
   assert.equal(recoverImpression(init(95, 4), T + 10 * DAY, true).score, 80);
-  assert.deepEqual([applyImpression(init(80, 2), "help", T).band, applyImpression(init(10, 3), "spam", T).band], [3, 2]);
+  assert.deepEqual([applyImpression(init(80, 2), "help", T, true).band, applyImpression(init(10, 3), "spam", T).band], [3, 2]);
 });
 
 test("daily recovery caps gains at 35, holds the middle range and declines toward 55", () => {
