@@ -135,7 +135,7 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
           const value = values?.[i];
           if (Array.isArray(value) && value.length && value.every(Number.isFinite)) embeddings.set(key, value);
         });
-        while (embeddings.size > 100) embeddings.delete(embeddings.keys().next().value);
+        while (embeddings.size > 500) embeddings.delete(embeddings.keys().next().value);
         return "ready";
       }).catch(() => "failed").finally(() => { vectorBusy = false; });
       let timeout;

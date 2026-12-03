@@ -547,7 +547,7 @@
     "gistEnabled": true,
     "gistDays": 180,
     "impressionDays": 365,
-    "gistDailyBatches": 6,
+    "gistDailyBatches": 3,
     "tierDays": {
       "1": 7,
       "2": 30,
@@ -555,7 +555,7 @@
     },
     "extractIdleMinutes": 0,
     "extractMinLines": 20,
-    "extractDailyBatches": 24,
+    "extractDailyBatches": 8,
     "capacity": {
       "auto": 2000,
       "event": 600,

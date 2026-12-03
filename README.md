@@ -33,7 +33,7 @@ flowchart TB
   end
 
   subgraph Core["15 个精简模块 · 13 个清晰 LLM 工具"]
-    KC["kirino-chat v5.4.6 (核心拟人/生活线/好感/防护/重连补漏/体检)"]
+    KC["kirino-chat v5.4.7 (核心拟人/生活线/好感/防护/重连补漏/体检)"]
     KP["kirino-perception v1.0.0 (图文/链接/GIF/B站/转发/语音转写)"]
     KA["kirino-ambient v1.0.0 (复读/社交雷达/主动戳/BGM)"]
     MEM["memory v1.1.5 (四层作用域存储 + 健康/真人感总览)"]
@@ -75,7 +75,7 @@ kirino-qqbot-blueprint/
 ├── tools/
 │   └── kirino-panel-launcher.example.sh   # macOS 一键拉起 SSH 隧道 + 真假掉线探测 + 重启脚本模板
 └── modules/                               # 全部 15 个生产运行模块完整源码
-    ├── kirino-chat/                       # 核心大脑 v5.4.6（47 个子文件 + Typst 印象卡 + 315 颜文字库）
+    ├── kirino-chat/                       # 核心大脑 v5.4.7（47 个子文件 + Typst 印象卡 + 315 颜文字库）
     ├── kirino-perception/                 # 多模态感知桥 v1.0.0（图文/链接/GIF/B站/合并转发/语音转写）
     ├── kirino-ambient/                    # 群聊氛围与整活 v1.0.0（复读/社交雷达/主动戳/BGM）
     ├── memory/                            # 四层作用域记忆替换扩展 v1.1.5（含健康总览与真人感接口）
@@ -120,7 +120,7 @@ community/
 
 四层作用域记忆的配置、迁移和验收见[四层作用域记忆](docs/memory-scopes.md)。
 
-### 3.1 `kirino-chat v5.4.6` 核心子系统
+### 3.1 `kirino-chat v5.4.7` 核心子系统
 
 | 类别 | 文件 | 核心能力 |
 | :--- | :--- | :--- |

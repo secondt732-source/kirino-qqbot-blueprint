@@ -317,14 +317,22 @@ export default async function tts({ text, outDir, log }) {
   const useSf = Boolean(sf.enabled && sf.apiKey);
   if (!useMiniMax && !useSf) throw new Error("未配置 MiniMax 或 SiliconFlow TTS，回退内置语音");
 
-  // 1. Check SHA-256 disk cache (includes resolved emotion + speed so mood changes produce distinct voices)
+  // 1. Check SHA-256 disk cache (normalized punctuation/whitespace + 0.05 speed bucket for high catchphrase reuse)
   mkdirSync(CACHE_DIR, { recursive: true });
-  const providerTag = useMiniMax ? `mm28:${mm.voiceId}:${emotion || "auto"}:${speed}` : `sf:${sf.voices?.[mood] || sf.voiceUri}`;
-  const cacheKey = createHash("sha256").update(`v51|${providerTag}|${mood}|${cleanText}`).digest("hex").slice(0, 24);
+  const speedBucket = (Math.round(Number(speed || 1) * 20) / 20).toFixed(2);
+  const normCacheText = cleanText.normalize("NFKC").replace(/[\s，、。！？!?…~～,.]+/gu, "").toLowerCase() || cleanText;
+  const providerTag = useMiniMax ? `mm28:${mm.voiceId}:${emotion || "auto"}:${speedBucket}` : `sf:${sf.voices?.[mood] || sf.voiceUri}`;
+  const cacheKey = createHash("sha256").update(`v52|${providerTag}|${mood}|${normCacheText}`).digest("hex").slice(0, 24);
   const cacheFile = join(CACHE_DIR, `${cacheKey}.wav`);
   if (existsSync(cacheFile) && Date.now() - statSync(cacheFile).mtimeMs < CACHE_TTL_MS) {
     const outFile = join(outDir, `kirino-tts-${Date.now()}-${randomUUID().slice(0, 6)}.wav`);
     copyFileSync(cacheFile, outFile);
+    recordTtsSpend(
+      useMiniMax ? "minimax" : "siliconflow",
+      useMiniMax ? (mm.model || "speech-2.8-hd") : (sf.model || "FunAudioLLM/CosyVoice2-0.5B"),
+      cleanText.length,
+      true
+    );
     log?.info(`[tts-v5.1] CACHE_HIT [${mood}/${emotion || "auto"} spd=${speed} auraMood=${auraMoodValue} src=${source}]: ${cleanText.slice(0, 24)}`);
     return outFile;
   }
