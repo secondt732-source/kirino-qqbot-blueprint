@@ -9,7 +9,8 @@ import { registerCircadian } from "../circadian.mjs";
 import { eligibleVoiceText } from "../voice-replies.mjs";
 import { registerKirinoExpressions } from "../kirino-expressions.mjs";
 import { buildBondDeductionPromptHint, classifyBondDelta, formatBondSummary, pruneZombieBonds, recordBondDeduction } from "../bond.mjs";
-import { buildCommandListText, registerHealthCmd } from "../health-cmd.mjs";
+import { buildCommandListText, buildDailyBriefText, registerHealthCmd } from "../health-cmd.mjs";
+import { tierFromBondScore } from "../relationship.mjs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -247,4 +248,23 @@ test("bond scoring prevents passive farming, applies Kirino deductions, and prun
   assert.equal("group:1:user:201" in records, false);
   assert.equal("group:1:user:202" in records, true);
   assert.equal("group:1:user:300" in records, true);
+});
+
+test("relationship tier maps cleanly from bond score and daily brief renders 3-line summary", () => {
+  assert.equal(tierFromBondScore(28, false), 0);
+  assert.equal(tierFromBondScore(40, false), 1);
+  assert.equal(tierFromBondScore(58, false), 2);
+  assert.equal(tierFromBondScore(70, false), 3);
+  assert.equal(tierFromBondScore(70, true), 1); // surface group capped at L1
+
+  const brief = buildDailyBriefText({
+    date: "2026-12-03",
+    wallet: { deepseekBalance: 42.5, sfTodayCny: 0.08, mmTodayCny: 0.02 },
+    optimizer: { totalRotations: 5, maxEstimatedTokens: 28_000, activeSessions: 4 },
+    bond: { todayMovers: [{ name: "群友甲", score: 48, dailyDelta: 3 }, { name: "群友乙", score: 31, dailyDelta: -2 }] },
+  });
+  assert.match(brief, /桐乃晚报 · 2026-12-03/);
+  assert.match(brief, /DeepSeek 余额 ¥42\.50/);
+  assert.match(brief, /累计瘦身 5 次｜最高上下文 28K/);
+  assert.match(brief, /群友甲\(\+3·48\)、群友乙\(-2·31\)/);
 });

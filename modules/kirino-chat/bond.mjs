@@ -626,13 +626,23 @@ export function registerBond(api, { interactions, experience } = {}) {
     return { ok: true, python, trackedUsers: Object.keys(store.records).length };
   }
 
-  api.route("/bond/status", () => ({
-    ...status(),
-    top: Object.values(store.records)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 8)
-      .map((r) => ({ uid: r.uid, name: r.name, score: r.score, msgs: r.msgs, tags: r.tags })),
-  }));
+  api.route("/bond/status", () => {
+    const today = bjDateStr();
+    const ownerQQ = String(api.config().ownerQQ || "");
+    const todayMovers = Object.entries(store.records)
+      .filter(([key, r]) => key !== "private:owner" && (!ownerQQ || String(r.uid) !== ownerQQ) && r.dailyKey === today && Number(r.dailyDelta || 0) !== 0)
+      .sort((a, b) => Math.abs(b[1].dailyDelta) - Math.abs(a[1].dailyDelta))
+      .slice(0, 3)
+      .map(([, r]) => ({ name: r.name, score: Math.round(r.score), dailyDelta: Number(r.dailyDelta) }));
+    return {
+      ...status(),
+      todayMovers,
+      top: Object.values(store.records)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 8)
+        .map((r) => ({ uid: r.uid, name: r.name, score: r.score, msgs: r.msgs, tags: r.tags })),
+    };
+  });
 
   api.route("/bond/smoke", async () => {
     if (!python.ok) return { ok: false, error: python.error };

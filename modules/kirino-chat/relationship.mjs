@@ -97,7 +97,16 @@ function advanceTier(rec, state, text, time, { initiated, familiar, surface }) {
     coolTurns: Math.max(0, coolTurns - 1) };
 }
 
-export function registerRelationship(api, { now = Date.now, interactions, readRepair, canonQuotes } = {}) {
+export function tierFromBondScore(score, surface = false) {
+  if (!Number.isFinite(score) || score <= 0) return null;
+  if (surface) return score >= 35 ? 1 : 0;
+  if (score >= 68) return 3;
+  if (score >= 55) return 2;
+  if (score >= 35) return 1;
+  return 0;
+}
+
+export function registerRelationship(api, { now = Date.now, interactions, readRepair, readBondScore, canonQuotes } = {}) {
   const file = api.dataDir("relations.json");
   const chatTurns = new Map();
   const replyTurns = new Map();
@@ -152,7 +161,10 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
         store.users[scope] = Object.assign(rec, progress, { tier: LEVELS[level] });
       }
       const maxLevel = state.coolTurns > 0 ? (known ? 2 : 1) : 3;
-      return LEVELS[Math.min(state.level, maxLevel)];
+      const bondScore = typeof readBondScore === "function" ? readBondScore(chatId, uid) : null;
+      const bondLevel = tierFromBondScore(bondScore, surface);
+      const merged = bondLevel === null ? state.level : Math.max(state.level, bondLevel);
+      return LEVELS[Math.min(merged, surface ? 1 : maxLevel)];
     }
     if (scope && advance) {
       if (LANDMINE_RE.test(text || "")) rec.coolTurns = 2;

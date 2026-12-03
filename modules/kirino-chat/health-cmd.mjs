@@ -4,7 +4,8 @@
 import { join } from "node:path";
 import { aurabotPath } from "./runtime.mjs";
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import os from "node:os";
 import { promisify } from "node:util";
 
@@ -70,6 +71,7 @@ export function buildCommandListText(isOwner = false) {
       "",
       "🔧 哥哥专属管理",
       "• 状态 / 体检：实时运行体检看板（网关/记忆/余额/省钱/资源）",
+      "• /晚报：查看今日 3 行极简运营晚报（每晚 23:30 自动私发）",
       "• /省钱 / /立即瘦身：查看上下文水位或立刻压缩超标会话",
       "• /余额 / /余额校准：查 DeepSeek 与硅基/语音账单",
       "• 补漏：手动检索离线漏回消息",
@@ -79,6 +81,24 @@ export function buildCommandListText(isOwner = false) {
   }
   sections.push("", "拿去吧 记不住别老来问我 哼");
   return sections.join("\n");
+}
+
+export function buildDailyBriefText({ date = bjDateStr(), wallet, optimizer, bond } = {}) {
+  const ds = wallet?.deepseekBalance != null ? `¥${Number(wallet.deepseekBalance).toFixed(2)}` : "—";
+  const sf = `¥${Number(wallet?.sfTodayCny || 0).toFixed(2)}`;
+  const mm = `¥${Number(wallet?.mmTodayCny || 0).toFixed(2)}`;
+  const rot = optimizer?.totalRotations ?? 0;
+  const maxK = optimizer?.maxEstimatedTokens ? `${Math.round(optimizer.maxEstimatedTokens / 1000)}K` : "—";
+  const active = optimizer?.activeSessions ?? 0;
+  const movers = Array.isArray(bond?.todayMovers) && bond.todayMovers.length
+    ? bond.todayMovers.slice(0, 2).map((m) => `${m.name}(${m.dailyDelta > 0 ? "+" : ""}${m.dailyDelta}·${m.score})`).join("、")
+    : "今日平稳";
+  return [
+    `【桐乃晚报 · ${date}】`,
+    `• 账单：DeepSeek 余额 ${ds}｜硅基今日 ${sf}｜语音 ${mm}`,
+    `• 省钱：累计瘦身 ${rot} 次｜最高上下文 ${maxK}（活跃 ${active} 个会话）`,
+    `• 好感变动：${movers}`,
+  ].join("\n");
 }
 
 export function registerHealthCmd(api) {
@@ -151,6 +171,15 @@ export function registerHealthCmd(api) {
       return true;
     }
     if (!api.isOwner(msg.userId)) return false;
+    if (msg.kind === "private" && /^[/／]?晚报$/.test(text)) {
+      const [wallet, optimizer, bond] = await Promise.all([
+        fetchLocalJson("api-wallet/summary"),
+        fetchLocalJson("kirino-chat/token-optimizer/status"),
+        fetchLocalJson("kirino-chat/bond/status"),
+      ]);
+      await api.reply(msg, buildDailyBriefText({ wallet, optimizer, bond }));
+      return true;
+    }
     const hitPrivate = msg.kind === "private" && /^[/／]?(?:状态|体检|系统状态|运行状态)$/.test(text);
     const hitGroup = msg.kind === "group" && /^[/／](?:状态|体检)$/.test(text);
     if (!hitPrivate && !hitGroup) return false;
@@ -160,6 +189,45 @@ export function registerHealthCmd(api) {
     api.log.info(`[health-cmd] 已向哥哥发送实时运行体检`);
     return true;
   });
+
+  // 哥哥专属每日 23:30 极简 3 行晚报（0 LLM 成本）
+  const briefStateFile = api.dataDir?.("daily-brief.json");
+  let lastBriefDate = "";
+  if (briefStateFile && existsSync(briefStateFile)) {
+    try { lastBriefDate = String(JSON.parse(readFileSync(briefStateFile, "utf8"))?.lastDate || ""); } catch {}
+  }
+  async function maybeSendDailyBrief() {
+    const cfg = api.config?.() || {};
+    if (!cfg.enabled || cfg.dryRun || cfg.ext?.["kirino-chat"]?.dailyBriefEnabled === false) return;
+    const ownerQQ = String(cfg.ownerQQ || "");
+    if (!ownerQQ) return;
+    const bj = new Date(Date.now() + 8 * 3600_000);
+    const today = bj.toISOString().slice(0, 10);
+    if (bj.getUTCHours() !== 23 || bj.getUTCMinutes() < 30 || lastBriefDate === today) return;
+    const sendText = api.core?.hub?.sendText;
+    if (typeof sendText !== "function") return;
+    lastBriefDate = today;
+    if (briefStateFile) {
+      try {
+        mkdirSync(dirname(briefStateFile), { recursive: true });
+        const tmp = briefStateFile + ".tmp";
+        writeFileSync(tmp, JSON.stringify({ lastDate: today }) + "\n", { mode: 0o600 });
+        renameSync(tmp, briefStateFile);
+      } catch {}
+    }
+    try {
+      const [wallet, optimizer, bond] = await Promise.all([
+        fetchLocalJson("api-wallet/summary"),
+        fetchLocalJson("kirino-chat/token-optimizer/status"),
+        fetchLocalJson("kirino-chat/bond/status"),
+      ]);
+      await sendText(`private:${ownerQQ}`, buildDailyBriefText({ date: today, wallet, optimizer, bond }));
+      api.log?.info?.(`[health-cmd] 已向哥哥发送今日 23:30 运营晚报`);
+    } catch (err) {
+      api.log?.warn?.(`[health-cmd] 每日晚报发送失败: ${err?.message || err}`);
+    }
+  }
+  api.every?.(5 * 60_000, maybeSendDailyBrief, "daily-brief");
 
   api.route("/health/dashboard", async () => ({
     ok: true,
