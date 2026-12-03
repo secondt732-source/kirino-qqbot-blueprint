@@ -235,7 +235,7 @@ test("boundary duration overrides are read for new writes and invalid values fal
   assert.equal(f.rel.getAxes(PRIVATE, "300").jealous, 2);
 });
 
-test("one spam threshold hit charges impression once and bypasses familiar-score changes", async (t) => {
+test("one spam threshold hit charges unified score & impression once", async (t) => {
   const f = fixture(t);
   for (let i = 0; i < 8; i++) {
     await f.incoming("我在看窗外风景");
@@ -247,7 +247,7 @@ test("one spam threshold hit charges impression once and bypasses familiar-score
   await f.incoming(turn.msg.text, { mid: "88" });
   const after = f.bonds()[SCOPE];
   assert.equal(after.impression, before.impression - 4);
-  assert.equal(after.dailyDelta, before.dailyDelta);
+  assert.equal(after.score, before.score - 4);
   assert.equal(f.rel.getAxes(A, UID).tailLeft, 0);
   assert.equal(f.status().impression, 1);
   assert.equal(f.cold().globalFlags, 0);

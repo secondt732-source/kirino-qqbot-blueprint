@@ -170,15 +170,21 @@ test("kaomoji gate strips (￣_￣) flood, voice accepts Kirino short phrases, a
   const delay = replyDelayMs({ chatId: "group:101", chars: 80, impression: 50, time: Date.parse("2026-12-02T15:00:00+08:00") }, () => 0.99);
   assert.ok(delay <= 2200, `expected group delay <= 2200ms, got ${delay}`);
 
-  const summary = formatBondSummary({
-    score: 82,
+  const ownerSummary = formatBondSummary({
+    score: 88,
     dailyDelta: 3,
-    impression: 80,
-    band: 4,
-    recentChanges: ["熟络·二次元共鸣+2", "印象·实质帮忙+10"],
+    isOwner: true,
+    recentChanges: ["二次元共鸣+2", "实质帮忙+4"],
   });
-  assert.match(summary, /熟络度 82\/100（今日 \+3）｜印象分 80\/100（好感）/);
-  assert.match(summary, /近期变动：熟络·二次元共鸣\+2 · 印象·实质帮忙\+10/);
+  assert.match(ownerSummary, /好感度 88\/100（今日 \+3）/);
+  assert.match(ownerSummary, /近期变动：二次元共鸣\+2 · 实质帮忙\+4/);
+  const memberSummary = formatBondSummary({
+    score: 45,
+    dailyDelta: 1,
+    isOwner: false,
+    recentChanges: ["互动聊天+1"],
+  });
+  assert.match(memberSummary, /友谊力 45\/100（今日 \+1）/);
 });
 
 test("private chat command list replies with general commands and shows admin commands only to owner", async () => {

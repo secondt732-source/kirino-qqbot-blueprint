@@ -92,12 +92,17 @@ function fmtSigned(n) {
   return num > 0 ? `+${num}` : String(num);
 }
 
-export function formatBondSummary({ score, dailyDelta = 0, impression, band = 3, recentChanges = [] }) {
-  const bandLabel = IMPRESSION_BAND_LABELS[band] || "正常";
+export function metricLabelFor(isOwner = false) {
+  return isOwner ? "好感度" : "友谊力";
+}
+
+export function formatBondSummary({ score, dailyDelta = 0, isOwner = false, recentChanges = [] }) {
+  const label = metricLabelFor(isOwner);
   const todayStr = dailyDelta ? `（今日 ${fmtSigned(dailyDelta)}）` : "";
-  const base = `熟络度 ${Math.round(score)}/100${todayStr}｜印象分 ${Math.round(impression)}/100（${bandLabel}）`;
-  if (!recentChanges.length) return base;
-  return `${base}\n近期变动：${recentChanges.slice(0, 4).join(" · ")}`;
+  const base = `${label} ${Math.round(score)}/100${todayStr}`;
+  const clean = (recentChanges || []).filter(Boolean);
+  if (!clean.length) return base;
+  return `${base}\n近期变动：${clean.slice(0, 4).join(" · ")}`;
 }
 
 const MEMBER_SCORE_CEIL = 74;
@@ -344,10 +349,9 @@ export function registerBond(api, { interactions, experience } = {}) {
         tierLabel: t.label,
         scopeLabel,
         accentHex: t.accent,
+        metricLabel: extra.metricLabel || metricLabelFor(isOwner),
         score: Math.round(rec.score),
         dailyDelta: Number(rec.dailyDelta || 0),
-        impression: Math.round(extra.impression ?? rec.impression ?? IMPRESSION_NEWCOMER_SCORE),
-        impressionLabel: extra.impressionLabel || "正常",
         recentChanges: Array.isArray(extra.recentChanges) ? extra.recentChanges : [],
         msgs: rec.msgs,
         days: Math.max(1, (rec.days || []).length),
@@ -389,25 +393,27 @@ export function registerBond(api, { interactions, experience } = {}) {
       if (Date.now() - (target.rec.summaryAt || 0) > 6 * 3600_000 || target.rec.tags.length < 2) {
         await refreshPersonaNote(target.rec, target.isOwner);
       }
-      const impState = impressionView(msg.chatId, targetUid);
-      const impLabel = IMPRESSION_BAND_LABELS[impState.band] || "正常";
-      const bondChanges = (target.rec.recentBondChanges || []).slice(-2).reverse()
-        .map((c) => `熟络·${c.reason}${fmtSigned(c.delta)}`);
-      const impChanges = recentImpressionChangesFor(target.key, 2)
-        .map((c) => `印象·${REASON_LABELS[c.reason] || c.reason}${fmtSigned(c.after - c.before)}`);
-      const recentChanges = [...bondChanges, ...impChanges].slice(0, 4);
+      const ownerMetric = target.isOwner || target.isOwnerUid;
+      const metricLabel = metricLabelFor(ownerMetric);
+      const bondChanges = (target.rec.recentBondChanges || [])
+        .filter((c) => Math.round(Number(c?.delta || 0)) !== 0)
+        .slice(-3)
+        .reverse()
+        .map((c) => `${c.reason}${fmtSigned(c.delta)}`);
+      const impChanges = recentImpressionChangesFor(target.key, 3)
+        .filter((c) => Math.round(Number(c.after - c.before)) !== 0)
+        .map((c) => `${REASON_LABELS[c.reason] || c.reason}${fmtSigned(c.after - c.before)}`);
+      const recentChanges = [...new Set([...bondChanges, ...impChanges])].slice(0, 4);
       const summaryText = formatBondSummary({
         score: target.rec.score,
         dailyDelta: target.rec.dailyKey === bjDateStr() ? target.rec.dailyDelta : 0,
-        impression: impState.score,
-        band: impState.band,
+        isOwner: ownerMetric,
         recentChanges,
       });
       try {
         const scopeLabel = msg.kind === "private" ? "私聊专属档案" : "本群互动档案";
         const png = await renderCardPng(target.rec, target.isOwner, scopeLabel, {
-          impression: impState.score,
-          impressionLabel: impLabel,
+          metricLabel,
           recentChanges,
         });
         await api.sendSegments(msg.chatId, [
@@ -589,6 +595,32 @@ export function registerBond(api, { interactions, experience } = {}) {
     if (managed && ["apology", "help", "praise"].includes(signal)) {
       const previous = rec.impressionRepair?.at || 0;
       rec.impressionRepair = { at: time, signal, previous };
+    }
+    // Fold meaningful integer impression deltas into the single unified score
+    const foldedDelta = Math.round(next.score - recovered.score);
+    if (foldedDelta !== 0 && signal !== "normal") {
+      const today = bjDateStr();
+      if (rec.dailyKey !== today) { rec.dailyKey = today; rec.dailyDelta = 0; }
+      const isPrivateOwner = key === "private:owner";
+      const prevUnified = rec.score;
+      Object.assign(
+        rec,
+        evolveBondScore(
+          rec.score,
+          rec.dailyDelta,
+          foldedDelta,
+          isPrivateOwner,
+          isPrivateOwner ? 88 : owner ? IMPRESSION_OWNER_FLOOR : 5,
+          isPrivateOwner || owner ? 100 : MEMBER_SCORE_CEIL,
+          isPrivateOwner || owner ? 8 : 4
+        )
+      );
+      const actual = rec.score - prevUnified;
+      if (actual !== 0) {
+        const lbl = REASON_LABELS[signal] || signal;
+        rec.recentBondChanges = [...(rec.recentBondChanges || []), { at: time, reason: lbl, delta: actual }].slice(-6);
+        if (actual < 0) recordBondDeduction(rec, { at: time, reason: lbl, delta: actual, snippet: text });
+      }
     }
     return persistImpression(rec, next);
   }

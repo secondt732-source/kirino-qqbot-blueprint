@@ -60,7 +60,7 @@
         inset: (x: 14pt, y: 10pt),
       )[
         #align(center)[
-          #text(fill: white, size: 10pt)[熟络印象分]
+          #text(fill: white, size: 10pt)[#d.metricLabel]
           #v(2pt)
           #text(fill: white, size: 26pt, weight: "bold")[#d.score]
         ]
@@ -70,28 +70,17 @@
 
   // Body
   #block(width: 100%, inset: 22pt)[
-    // Bond & Impression Progress Bars
+    // Unified Progress Bar (好感度 for owner / 友谊力 for others)
     #let delta-str = if d.dailyDelta > 0 { "（今日 +" + str(d.dailyDelta) + "）" } else if d.dailyDelta < 0 { "（今日 " + str(d.dailyDelta) + "）" } else { "" }
     #grid(
       columns: (1fr, auto),
       align: horizon,
-      text(size: 11.5pt, weight: "bold", fill: c-muted)[熟络度进度 #text(fill: c-primary)[#delta-str]],
+      text(size: 11.5pt, weight: "bold", fill: c-muted)[#(d.metricLabel)进度 #text(fill: c-primary)[#delta-str]],
       text(size: 11.5pt, weight: "bold", fill: c-primary)[#(d.score) / 100],
     )
-    #v(5pt)
-    #block(width: 100%, height: 10pt, radius: 5pt, fill: rgb("#f3eae2"), clip: true)[
-      #rect(width: calc.max(4%, d.score * 1%), height: 10pt, fill: gradient.linear(c-primary, rgb("#ff922b")), radius: 5pt)
-    ]
-    #v(10pt)
-    #grid(
-      columns: (1fr, auto),
-      align: horizon,
-      text(size: 11.5pt, weight: "bold", fill: c-muted)[当前印象分 · #d.impressionLabel],
-      text(size: 11.5pt, weight: "bold", fill: rgb("#0f766e"))[#(d.impression) / 100],
-    )
-    #v(5pt)
-    #block(width: 100%, height: 10pt, radius: 5pt, fill: rgb("#e6f4f1"), clip: true)[
-      #rect(width: calc.max(4%, d.impression * 1%), height: 10pt, fill: gradient.linear(rgb("#0f766e"), rgb("#2dd4bf")), radius: 5pt)
+    #v(6pt)
+    #block(width: 100%, height: 11pt, radius: 5.5pt, fill: rgb("#f3eae2"), clip: true)[
+      #rect(width: calc.max(4%, d.score * 1%), height: 11pt, fill: gradient.linear(c-primary, rgb("#ff922b")), radius: 5.5pt)
     ]
     #if d.recentChanges.len() > 0 [
       #v(10pt)
