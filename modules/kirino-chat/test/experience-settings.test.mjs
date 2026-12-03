@@ -70,6 +70,7 @@ test("all three feature entry points use an audited change immediately and one-s
   writeFileSync(join(f.dir, "stickers", "index.json"), JSON.stringify({ items: [{ file: "fixture.png", tags: ["微笑"] }] }));
   t.mock.method(Math, "random", () => 0.5);
   registerCircadian(f.api, null, { experience, clock: f.clock, random: () => 0.5 });
+  const circadianPrompt = f.hook("prompt");
   registerKirinoExpressions(f.api, () => ({ tier: "L2" }), { experience, clock: f.clock, random: () => 0.24 });
   const decorate = f.hook("reply/items");
   registerVoiceReplies(f.api, { experience });
@@ -77,7 +78,7 @@ test("all three feature entry points use an audited change immediately and one-s
   const cue = () => {
     const content = [{ type: "text", text: "今天风挺大" }];
     const chat = { kind: "private", chatId: "private:300", userId: "300" };
-    return f.hook("prompt")(content, { chat, senderId: "300", queryText: content[0].text }).some(({ text }) => text.includes("【本轮可用语音"));
+    return circadianPrompt(content, { chat, senderId: "300", queryText: content[0].text }).some(({ text }) => text.includes("【本轮可用语音"));
   };
   const sticker = () => decorate([{ kind: "text", value: "今天风挺大" }], { chatId: "group:401" }).some(({ kind }) => kind === "sticker");
   const score = (uid) => bond.applyImpression("group:401", uid, "normal", f.clock()).score;

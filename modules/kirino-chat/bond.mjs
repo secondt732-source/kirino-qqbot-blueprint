@@ -101,6 +101,47 @@ export function formatBondSummary({ score, dailyDelta = 0, impression, band = 3,
 }
 
 const MEMBER_SCORE_CEIL = 74;
+const DEDUCTION_TTL_MS = 14 * 24 * 3600_000;
+export const DEDUCTION_QUERY_RE =
+  /(?:为什么|干嘛|咋|怎么|啥|哪儿?|哪里|凭啥|凭什么).{0,8}(?:扣分|减分|扣了?我|减了?我|熟络度.{0,4}(?:降|少|跌|低|扣|减)|好感.{0,4}(?:降|少|跌|低|扣|减)|生气|不高兴|不理|讨厌|记仇)|(?:扣分|减分|熟络度(?:降|少|跌|扣|减)|好感(?:降|少|跌|低|扣|减)).{0,6}(?:原因|理由|干嘛|怎么回事|为啥|为什么|记录)|(?:哪里|哪儿)惹(?:你|到你|着你)/;
+
+export function recordBondDeduction(rec, { at = Date.now(), reason = "", delta = -1, snippet = "" } = {}) {
+  if (!rec || !reason || Number(delta) >= 0) return;
+  const cleanSnippet = String(snippet || "")
+    .replace(/\[CQ:[^\]]+\]/g, "")
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 18);
+  const prev = Array.isArray(rec.bondDeductions) ? rec.bondDeductions : [];
+  rec.bondDeductions = [
+    ...prev,
+    { at, reason: String(reason).slice(0, 16), delta: Number(delta), ...(cleanSnippet ? { snippet: cleanSnippet } : {}) },
+  ].slice(-5);
+}
+
+export function buildBondDeductionPromptHint(rec, { isOwner = false, queryText = "", nowMs = Date.now() } = {}) {
+  if (!queryText || !DEDUCTION_QUERY_RE.test(String(queryText))) return "";
+  const score = Number.isFinite(Number(rec?.score)) ? Number(rec.score) : (isOwner ? 92 : 28);
+  const tone = isOwner
+    ? "哥哥私聊（嘴硬心软傲娇拌嘴，别太凶，绝不报具体分数）"
+    : score < 35
+      ? "初识/不太熟（礼貌疏离带过，不骂人不露宅，绝不报具体分数）"
+      : score < 60
+        ? "刚熟一点（略带傲娇嫌弃，点到为止，绝不报具体分数）"
+        : "熟人群友（傲娇毒舌吐槽翻旧账，绝不报具体分数）";
+  const items = (Array.isArray(rec?.bondDeductions) ? rec.bondDeductions : [])
+    .filter((x) => x && x.reason && nowMs - Number(x.at || 0) <= DEDUCTION_TTL_MS)
+    .slice(-3)
+    .reverse();
+  if (!items.length) {
+    return `【熟络度减分备忘（仅本轮参考）】近期没有减分记录，当前关系：${tone}。顺手用高坂桐乃的自然傲娇口吻否认或敷衍即可。`;
+  }
+  const summary = items
+    .map((x) => (x.snippet ? `${x.reason}（提到「${x.snippet}」）` : x.reason))
+    .join("；");
+  return `【熟络度减分备忘（仅本轮参考，绝不报数字或照念条目）】当前关系：${tone}。近期减分事项：${summary}。请用高坂桐乃符合当前关系的自然口吻说出来。`;
+}
 
 export function evolveBondScore(score, dailyDelta, delta, isOwner, floor = isOwner ? 88 : 5, ceil = isOwner ? 100 : MEMBER_SCORE_CEIL) {
   const nextDaily = Math.max(-8, Math.min(8, dailyDelta + delta));
@@ -400,6 +441,7 @@ export function registerBond(api, { interactions, experience } = {}) {
       const actualDelta = rec.score - prevScore;
       if (actualDelta !== 0 && deltaReason) {
         rec.recentBondChanges = [...(rec.recentBondChanges || []), { at: nowTs, reason: deltaReason, delta: actualDelta }].slice(-6);
+        if (actualDelta < 0) recordBondDeduction(rec, { at: nowTs, reason: deltaReason, delta: actualDelta, snippet: rawText });
       }
     }
 
@@ -409,6 +451,21 @@ export function registerBond(api, { interactions, experience } = {}) {
     }
     scheduleSave();
     return false;
+  });
+
+  // 按需检索熟络度减分记录（仅问到扣分/生气原因时临时注入，平时 0 Token）
+  api.on("prompt", (content, info) => {
+    if (!Array.isArray(content) || !info?.chat || info.chat.kind === "system") return content;
+    const queryText = String(info.queryText || content.filter((c) => c?.type === "text").map((c) => c.text || "").join(" "));
+    if (!DEDUCTION_QUERY_RE.test(queryText)) return content;
+    const uid = String(info.senderId || info.chat.userId || "");
+    if (!uid) return content;
+    const scope = memberScope(info.chat.chatId, uid, api.config().ownerQQ);
+    const hint = buildBondDeductionPromptHint(store.records[scope], {
+      isOwner: scope === "private:owner",
+      queryText,
+    });
+    return hint ? [{ type: "text", text: hint }, ...content] : content;
   });
 
   function view(chatId, uid) {

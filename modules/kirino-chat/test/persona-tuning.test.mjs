@@ -8,7 +8,7 @@ import { classifyOutboundMode } from "../outbound-mode.mjs";
 import { registerCircadian } from "../circadian.mjs";
 import { eligibleVoiceText } from "../voice-replies.mjs";
 import { registerKirinoExpressions } from "../kirino-expressions.mjs";
-import { formatBondSummary } from "../bond.mjs";
+import { buildBondDeductionPromptHint, formatBondSummary, recordBondDeduction } from "../bond.mjs";
 import { buildCommandListText, registerHealthCmd } from "../health-cmd.mjs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -202,4 +202,23 @@ test("private chat command list replies with general commands and shows admin co
   assert.equal(await msgHandler({ kind: "private", chatId: "private:300", userId: "300", text: "/指令" }), true);
   assert.match(replies[1].text, /哥哥专属管理/);
   assert.match(buildCommandListText(true), /\/余额/);
+});
+
+test("bond deduction memory stays silent on normal chat and injects familiarity-appropriate hint only when asked", () => {
+  const nowMs = Date.parse("2026-12-03T16:50:00+08:00");
+  const rec = { score: 68, bondDeductions: [] };
+  recordBondDeduction(rec, { at: nowMs - 3600_000, reason: "嘴欠踩雷", delta: -2, snippet: "梅露露也就那样吧" });
+  // Ordinary banter -> zero injection
+  assert.equal(buildBondDeductionPromptHint(rec, { isOwner: false, queryText: "今天吃什么", nowMs }), "");
+  // Asked why deducted -> injects familiarity-matched tsundere prompt with reason
+  const asked = buildBondDeductionPromptHint(rec, { isOwner: false, queryText: "为什么扣我熟络度了", nowMs });
+  assert.match(asked, /熟人群友（傲娇毒舌吐槽翻旧账/);
+  assert.match(asked, /嘴欠踩雷（提到「梅露露也就那样吧」）/);
+  // Stranger tone stays polite/distant
+  const stranger = buildBondDeductionPromptHint({ score: 25, bondDeductions: rec.bondDeductions }, { isOwner: false, queryText: "怎么扣分了", nowMs });
+  assert.match(stranger, /初识\/不太熟（礼貌疏离带过/);
+  // Owner private with no deductions -> tsundere denial hint
+  const ownerClean = buildBondDeductionPromptHint({ score: 92, bondDeductions: [] }, { isOwner: true, queryText: "干嘛生气啊", nowMs });
+  assert.match(ownerClean, /近期没有减分记录/);
+  assert.match(ownerClean, /哥哥私聊/);
 });
