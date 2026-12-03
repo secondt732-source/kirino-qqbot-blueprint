@@ -500,7 +500,7 @@
   },
   "chat": {
     "seedHistory": true,
-    "seedHistoryCount": 20
+    "seedHistoryCount": 10
   },
   "memory": {
     "enabled": true,

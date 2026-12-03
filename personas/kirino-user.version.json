@@ -1,8 +1,13 @@
 {
-  "version": "1.0.3",
-  "updatedAt": "2026-12-02",
-  "sha256": "2fb80890a297f6362640fcd5417c29604e018b89070ae95d8ee3bcaed3a008e9",
+  "version": "1.0.4",
+  "updatedAt": "2026-12-03",
+  "sha256": "a913f5bea11381aa73ff354df7c50e0ac881b9af2d4ed30b11e0b51875776039",
   "changelog": [
+    {
+      "version": "1.0.4",
+      "date": "2026-12-03",
+      "summary": "按奥卡姆剃刀精炼人设卡体积约 55%，保留全部性格、称呼红线、语气与语音规范，降低冷启动 token 消耗。"
+    },
     {
       "version": "1.0.3",
       "date": "2026-12-02",

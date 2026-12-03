@@ -4,7 +4,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-const MODULES = ["kirino-chat", "kirino-perception", "kirino-ambient", "memory"];
+const MODULES = ["kirino-chat", "kirino-perception", "memory"];
 
 function sortKeys(value) {
   if (Array.isArray(value)) return value.map(sortKeys);

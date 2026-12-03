@@ -25,19 +25,19 @@ test("token-optimizer classifies chat kinds and estimates tokens linearly from z
 
 test("token-optimizer rotation rules enforce idle guard, soft cap, hard cap, system idle, and night sweep", () => {
   const opts = resolveOptimizerConfig({});
-  // Active group right under hard cap should wait for idle
+  // Active group right under hard cap (75K) should wait for idle
   assert.deepEqual(
-    shouldRotateSession({ kind: "group", estimatedTokens: 70_000, idleMs: 3 * 60_000, opts }),
+    shouldRotateSession({ kind: "group", estimatedTokens: 40_000, idleMs: 3 * 60_000, opts }),
     { rotate: false, reason: "ok" }
   );
-  // Idle group above 60K soft cap rotates
+  // Idle group above 30K soft cap rotates
   assert.deepEqual(
-    shouldRotateSession({ kind: "group", estimatedTokens: 65_000, idleMs: 20 * 60_000, opts }),
+    shouldRotateSession({ kind: "group", estimatedTokens: 35_000, idleMs: 20 * 60_000, opts }),
     { rotate: true, reason: "soft-cap-idle" }
   );
-  // Emergency hard cap (150K) rotates even after 2 minutes
+  // Emergency hard cap (75K) rotates even after 2 minutes
   assert.deepEqual(
-    shouldRotateSession({ kind: "group", estimatedTokens: 160_000, idleMs: 120_000, opts }),
+    shouldRotateSession({ kind: "group", estimatedTokens: 80_000, idleMs: 120_000, opts }),
     { rotate: true, reason: "hard-cap" }
   );
   // Owner private gets higher 120K soft cap
@@ -50,9 +50,9 @@ test("token-optimizer rotation rules enforce idle guard, soft cap, hard cap, sys
     shouldRotateSession({ kind: "system", estimatedTokens: 15_000, idleMs: 11 * 60_000, opts }),
     { rotate: true, reason: "system-idle" }
   );
-  // Night sweep rotates 40K group chat when idle
+  // Night sweep rotates 25K group chat when idle
   assert.deepEqual(
-    shouldRotateSession({ kind: "group", estimatedTokens: 40_000, idleMs: 20 * 60_000, isNightWindow: true, opts }),
+    shouldRotateSession({ kind: "group", estimatedTokens: 25_000, idleMs: 20 * 60_000, isNightWindow: true, opts }),
     { rotate: true, reason: "night-sweep" }
   );
 });
@@ -79,8 +79,8 @@ test("registerTokenOptimizer sweeps bloated sessions, preserves active ones, and
       mkdirSync(sdir, { recursive: true });
       writeFileSync(join(sdir, "session.v4.jsonl.zstd"), Buffer.alloc(kb * 1024, 1));
     };
-    makeSess("session-aaa111", 300); // ~90K group -> should rotate when idle
-    makeSess("session-bbb222", 100); // ~30K group -> keep
+    makeSess("session-aaa111", 150); // ~45K group -> should rotate when idle
+    makeSess("session-bbb222", 60);  // ~18K group -> keep
     makeSess("session-sys333", 80);  // ~24K system -> rotate
 
     const sessions = {

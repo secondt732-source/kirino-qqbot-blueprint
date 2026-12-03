@@ -55,11 +55,10 @@ export function buildCommandListText(isOwner = false) {
     "【高坂桐乃指令清单】",
     "📌 互动与档案",
     "• 我的印象 / 印象卡：看熟络度、印象分和近期加减（群里可 @某人）",
-    "• 我的提醒 / 取消提醒 <编号>：查或删闹钟（直接说「10分钟后提醒我…」也能设）",
     "",
     "🎮 群聊工具",
     "• 群聊总结 / 昨日总结 / 今日词云：生成杂志日报或词云",
-    "• 解析 <BV号或链接>：B 站视频解析｜发图说「出处」：识图找番",
+    "• 解析 <BV号或链接>：B 站视频解析",
     "",
     "🧠 记忆与偏好",
     "• /记忆 查看 | 删除 <词> | 本群 | 忘掉本群 | 别记这个 | 停止本群建档",
@@ -97,13 +96,12 @@ export function registerHealthCmd(api) {
       }
     }
 
-    const [deai, catchup, circ, bond, cold, remind, wallet, scopes, opt, disk] = await Promise.all([
+    const [deai, catchup, circ, bond, cold, wallet, scopes, opt, disk] = await Promise.all([
       fetchLocalJson("kirino-chat/deai/status"),
       fetchLocalJson("kirino-chat/catchup/status"),
       fetchLocalJson("kirino-chat/circadian/status"),
       fetchLocalJson("kirino-chat/bond/status"),
       fetchLocalJson("kirino-chat/cold-war/status"),
-      fetchLocalJson("kirino-remind/remind/status"),
       fetchLocalJson("api-wallet/summary"),
       fetchLocalJson("../memory/scopes"),
       fetchLocalJson("kirino-chat/token-optimizer/status"),
@@ -135,7 +133,7 @@ export function registerHealthCmd(api) {
       `• 网关探活：${ntqqLine}｜哨兵：${wdStatus}`,
       `• 今日互动：共 ${todayLog.total} 条（桐乃回 ${todayLog.bot} 条）｜AI味泄露：${leakPct}`,
       `• 拟人状态：补漏 ${recovered}｜冷战中 ${cold?.active?.length ?? 0}｜私聊语音彩蛋 ${privVoice}｜此刻：${scene}`,
-      `• 记忆档案：群友印象 ${bond?.trackedUsers ?? 0} 人｜群×人档案 ${scopes?.profiles?.counts?.member ?? 0} 份｜待办闹钟 ${remind?.activeCount ?? 0} 个`,
+      `• 记忆档案：群友印象 ${bond?.trackedUsers ?? 0} 人｜群×人档案 ${scopes?.profiles?.counts?.member ?? 0} 份`,
       `• API 余额：DeepSeek ${wallet?.deepseekBalance != null ? `¥${Number(wallet.deepseekBalance).toFixed(2)}` : "—"}｜硅基今日估耗 ¥${Number(wallet?.sfTodayCny || 0).toFixed(2)}｜语音今日估耗 ¥${Number(wallet?.mmTodayCny || 0).toFixed(2)}`,
       `• 自动省钱：${opt?.enabled ? "开启" : "关闭"}｜累计瘦身 ${opt?.totalRotations ?? 0} 次｜最高上下文 ${opt?.maxEstimatedTokens ? `${Math.round(opt.maxEstimatedTokens / 1000)}K` : "—"}`,
       `• 云端资源：RAM ${usedMemGb}/${totalMemGb}G｜磁盘 ${disk}｜进程运行 ${upHours}h`,

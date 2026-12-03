@@ -17,14 +17,12 @@ test("drift check detects loaded versions, missing patches and altered effective
   put("config.json", JSON.stringify(config));
   put("modules/kirino-chat/module.json", JSON.stringify({ version: "5.4.0" }));
   put("modules/kirino-perception/module.json", JSON.stringify({ version: "1.0.0" }));
-  put("modules/kirino-ambient/module.json", JSON.stringify({ version: "1.0.0" }));
   put("modules/memory/module.json", JSON.stringify({ version: "1.1.5" }));
   put("src/chat/hub.js", "patched");
   const options = { dataDir: dir, hostDir: dir, files: ["src/chat/hub.js"],
     fields: ["ext.kirino-chat.voiceTailMs", "group.overrides"], loaded: [
       { id: "kirino-chat", running: "user", version: "5.4.0" },
       { id: "kirino-perception", running: "user", version: "1.0.0" },
-      { id: "kirino-ambient", running: "user", version: "1.0.0" },
       { id: "memory", running: "user", version: "1.1.5" },
     ] };
   const manifest = captureRelease(options);
