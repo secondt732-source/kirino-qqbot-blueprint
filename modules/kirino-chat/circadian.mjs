@@ -380,43 +380,16 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
     return transition ? { ...scene, hint: transition } : scene;
   }
 
-  // 1. Live flowing circadian context injection (刚才 -> 此刻 -> 晚点 + 工作日哥哥互动钩子)
+  // 1. Lightweight date+weekday anchor only (never spam schedule/outfit/filming into ordinary chat)
   api.context(({ chat }) => {
     if (!chat || chat.kind === "system") return "";
     const now = sceneTime();
-    const slotId = sceneSlot(now);
-    const idx = SLOT_ORDER.indexOf(slotId);
-    const prevId = SLOT_ORDER[(idx - 1 + SLOT_ORDER.length) % SLOT_ORDER.length];
-    const nextId = SLOT_ORDER[(idx + 1) % SLOT_ORDER.length];
     const isPrivateOwner = chat.kind === "private" && api.isOwner(chat.userId);
-    const noClasses = calendar(now) !== "school";
-    const plan = isPrivateOwner ? getLivePlan(now) : fallbackSlots(noClasses, now.dateKey);
-
     const beijing = interactionTime();
     const dateTag = `【日期】${beijing.dateKey} ${beijing.dayLabel}`;
-    if (replyMode(chat, undefined, now).filming) return `${dateTag}｜【今天】有杂志拍摄`;
-
-    if (!isPrivateOwner) {
-      if (slotId === "deep_sleep") return `${dateTag}｜【暗背景·对方没问不提】睡觉时间`;
-      return dateTag;
-    }
-    const cur = plan.slots?.[slotId] || {};
-    const curText = typeof cur === "string" ? cur : `${cur.place || ""}·${cur.activity || ""}`;
-
-    const moodApi = api.use("mood");
-    let moodNote = "";
-    try {
-      const st = moodApi?.state?.();
-      if (st && typeof st.value === "number") {
-        const eff = Math.max(KIRINO_MOOD_FLOOR, Math.round(st.value));
-        moodNote = `｜状态:${kirinoMoodVibe(eff)}`;
-      }
-    } catch {}
-
+    if (!isPrivateOwner) return dateTag;
     const ms = getTodayMilestone(now, milestoneFile);
-    const msLine = ms ? `｜🎉今日:${ms.name}(${ms.note})` : "";
-
-    return `${dateTag}｜【暗背景·对方没问绝不主动提日程或穿搭】${cur.place || curText.slice(0, 14)}｜穿搭:${plan.outfit}${moodNote}${msLine}`;
+    return ms ? `${dateTag}｜🎉今日:${ms.name}(${ms.note})` : dateTag;
   });
 
   // 2. SpeakUp living seed + Brother private-only voice easter egg
@@ -435,11 +408,11 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
     const curSlot = plan.slots?.[slotId] || {};
     const hints = [];
     const scene = replyMode(info.chat, info.senderId, now);
-    const askedSchedule = /在干嘛|干什么|忙吗|下课|上课|训练|拍摄|睡了吗|醒着|几点|在哪|穿搭|衣服|回家|到家|晚安|熬夜|睡觉/.test(
+    const askedSchedule = /(?:你在干嘛|在干什么|干嘛呢|忙什么呢|你在哪|在哪呢|穿什么|今天穿啥|什么穿搭)/.test(
       String(info?.queryText || joined)
     );
     const isSpeakupTurn = info.source === "speakup" || (!info.senderId && SPEAKUP_PROMPT_RE.test(joined));
-    if (scene.hint && (scene.filming || sleeping || isSpeakupTurn || askedSchedule)) {
+    if (scene.hint && (isSpeakupTurn || askedSchedule)) {
       hints.push(scene.hint);
     }
 
@@ -491,7 +464,7 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
       groupVoiceCount.clear();
     }
 
-    const canSpontaneousVoice = config.voice?.enabled !== false && !sleeping && !scene.filming && !followup &&
+    const canSpontaneousVoice = config.voice?.enabled !== false && !sleeping && !followup &&
       Boolean(userOnly) && !ALREADY_VOICE_RE.test(userOnly) && !VOICE_SKIP_RE.test(userOnly);
 
     if (isPrivateOwner && canSpontaneousVoice) {

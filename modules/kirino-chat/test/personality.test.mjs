@@ -127,7 +127,8 @@ test("calendar keeps approximate windows and owner-derived daily scenes out of g
     dataDir, config: () => ({}), log: { info() {} }, every() {}, later() {}, on() {}, route() {}, use() {},
     isOwner: (id) => id === "300", context: (callback) => { context = callback; },
   }, null, { clock: () => Date.parse(date + "T15:00:00+08:00") });
-  assert.match(context({ chat: { kind: "private", userId: "300" } }), /隔离私聊夹具/);
+  assert.equal(context({ chat: { kind: "private", userId: "300" } }), "【日期】2026-12-01 周二");
+  assert.doesNotMatch(context({ chat: { kind: "private", userId: "300" } }), /隔离私聊夹具/);
   assert.doesNotMatch(context({ chat: { kind: "group", userId: "300" } }), /隔离私聊夹具/);
 });
 
@@ -141,11 +142,14 @@ test("reply scenes distinguish late night, school, training and filming", (t) =>
     isOwner: (id) => id === "300", on: (_name, callback) => { hook = callback; },
   };
   registerCircadian(api, null, { clock: () => now });
-  const prompt = () => hook([{ type: "text", text: "还醒着吗" }], { chat, senderId: "300", queryText: "还醒着吗" })[0].text;
-  assert.match(prompt(), /起床气.*短回.*催睡/);
-  assert.doesNotMatch(prompt(), /直接用语音/);
+  const prompt = (q = "你在干嘛") => hook([{ type: "text", text: q }], { chat, senderId: "300", queryText: q })[0].text;
+  // Ordinary banter stays clean without schedule hijack
+  assert.equal(prompt("还醒着吗"), "还醒着吗");
+  // Explicit schedule question gets on-demand scene hint
+  assert.match(prompt("你在干嘛"), /起床气.*短回.*催睡/);
+  assert.doesNotMatch(prompt("你在干嘛"), /直接用语音/);
   now = Date.parse("2026-11-30T00:30:00+08:00");
-  assert.match(prompt(), /被窝.*真心话/);
+  assert.match(prompt("你在干嘛"), /被窝.*真心话/);
   assert.match(replyScene("morning_class", { isWeekend: false }).hint, /上课.*短/);
   assert.equal(replyScene("morning_class", { isWeekend: true }).hint, "");
   assert.match(replyScene("afternoon", { activity: "在操场冲刺训练（或去拍摄）" }).hint, /在训练/);
