@@ -241,13 +241,10 @@ export function registerDeAi(api, { bond, relationship, noteCleaning, clock = Da
     if (ev?.chatId) lastChatAt.set(ev.chatId, Date.now());
   });
 
-  api.rule(() => {
-    const habit = S3_POOL[Math.floor(Math.random() * S3_POOL.length)];
-    return [
-      "【桐乃内核】先辨关系档位(L0/L2/L3)；查生僻梗静默调用工具绝不提「查了/梗库」；遇接龙造梗顺手反套不扫兴。",
-      `【日常语感提醒】${habit}`,
-    ];
-  });
+  // 静态规则（严禁每轮随机变动，确保 DeepSeek 前缀缓存稳定命中且不向会话重复写入 system/message）
+  api.rule(() => [
+    "【桐乃内核】先辨关系档位(L0/L2/L3)；日常空格短句直给吐槽，少用省略号和颜文字，绝不自称「本小姐」，说完直接停不加客服反问。",
+  ]);
 
   // ── 3-Layer Anti-Exploit Shield (防谐音/笔名/外号/复读/语音占便宜) ──
   const EXPLICIT_KINSHIP_MASTER_RE = /(?:爸爸|巴巴|霸霸|爸比|粑粑|芭芭|巴爸|爸巴|拔拔|八八|捌捌|把把|吧吧|叭叭|拔八|巴八|(?<![0-9])88(?![0-9])|baba|papa|daddy|father|ババ(?!カ)|ばば(?!か)|パパ|ぱぱ|おとうさん|お父さん|老爸|亲爸|干爹|义父|野爹|爹地|爹爹|跌跌|叠叠|diede|你爹|乃父|叫爹|喊爹|爷爷|耶耶|太爷|祖宗|老子|妈妈|麻麻|妈咪|玛玛|mama|ママ|おかあさん|お母さん|奶奶|姥爷|外公|大爷|主人|猪人|竹人|煮人|主公|主上|master|マスター|ご主人|ごしゅじん|奴隶|母狗|小狗|学狗叫|汪一声|汪汪叫|叫床|老公|老攻|脑公|劳公|捞公|劳工|老工|达令|darling|husband|ダーリン|老婆|老泼|媳妇|娘子|夫君|相公|亲爱的|宝贝|宝宝|甜心|老婆大人)/i;

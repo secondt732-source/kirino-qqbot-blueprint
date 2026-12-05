@@ -14,7 +14,7 @@ const FORCE_ACTIVE_GUARD_MS = 10_000;
 export const DEFAULT_OPTIMIZER_CONFIG = Object.freeze({
   enabled: true,
   downgradeSystemReasoning: true,
-  sweepIntervalMs: 15 * 60 * 1000,
+  sweepIntervalMs: 5 * 60 * 1000,
   tokensPerKb: TOKENS_PER_KB_ZSTD,
   groupSoftCapTokens: 30_000,
   privateSoftCapTokens: 30_000,

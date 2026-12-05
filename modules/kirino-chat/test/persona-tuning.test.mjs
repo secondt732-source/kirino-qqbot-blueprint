@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { nextEmotion } from "../emotion.mjs";
 import { matchMicroBehavior } from "../micro-behavior.mjs";
 import { IMPRESSION_NEWCOMER_SCORE, registerImpression } from "../impression.mjs";
-import { cleanAiFlavor, replyDelayMs } from "../deai.mjs";
+import { cleanAiFlavor, registerDeAi, replyDelayMs } from "../deai.mjs";
 import { classifyOutboundMode } from "../outbound-mode.mjs";
 import { registerCircadian } from "../circadian.mjs";
 import { eligibleVoiceText } from "../voice-replies.mjs";
@@ -273,4 +273,20 @@ test("relationship tier maps cleanly from bond score and daily brief renders 3-l
   assert.match(brief, /DeepSeek 余额 ¥42\.50/);
   assert.match(brief, /累计瘦身 5 次｜最高上下文 28K/);
   assert.match(brief, /群友甲\(\+3·48\)、群友乙\(-2·31\)/);
+});
+
+test("deai api.rule output is 100% deterministic to preserve DeepSeek prompt prefix cache", () => {
+  const rules = [];
+  registerDeAi({
+    config: () => ({ ownerQQ: "300", ext: { "kirino-chat": {} } }),
+    on() {},
+    route() {},
+    rule: (fn) => rules.push(fn),
+    log: { info() {}, warn() {} },
+  });
+  assert.ok(rules.length > 0);
+  const first = JSON.stringify(rules.map((fn) => fn()));
+  for (let i = 0; i < 20; i++) {
+    assert.equal(JSON.stringify(rules.map((fn) => fn())), first);
+  }
 });
