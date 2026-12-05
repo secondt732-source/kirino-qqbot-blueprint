@@ -316,18 +316,38 @@ export function registerBond(api, { interactions, experience } = {}) {
   }
 
   async function refreshPersonaNote(rec, isOwner) {
+    const blackHistory = (rec.bondDeductions || [])
+      .slice(-3)
+      .map((x) => (x.snippet ? `${x.reason}(「${x.snippet}」)` : x.reason))
+      .join("、");
     const j = await askLiteJson({
       system: isOwner
-        ? "你是《我的妹妹哪有这么可爱》高坂桐乃。正在给「唯一哥哥」写私密印象卡（严禁恋爱/色情，保持傲娇毒舌兄妹感）。输出严格 JSON：{\"tags\":[\"4到6字标签1\",\"标签2\",\"标签3\"],\"verdict\":\"28到52字傲娇别扭但藏着在乎的私密评价\"}"
-        : "你是《我的妹妹哪有这么可爱》高坂桐乃。正在给一位QQ群友写私密印象卡（绝不发展恋爱或兄妹关系，保持傲娇毒舌但有趣的二次元少女口吻；注意：如果对方发图/表情包多但文字样本少，说明他爱斗图/晒图，绝不要误判成潜水党、冷场王或隐形人！）。输出严格 JSON：{\"tags\":[\"4到6字精准标签1\",\"标签2\",\"标签3\"],\"verdict\":\"28到52字桐乃毒舌又带点反差感的评价\"}",
-      prompt: `昵称：${rec.name}\n熟络度：${rec.score}/100\n互动消息：${rec.msgs}条（其中发图/表情包/转发 ${rec.mediaMsgs || 0} 次），活跃${rec.days.length}天，二次元共鸣${rec.otakuHits}次，拌嘴${rec.teased}次\n近期发言样本：${(rec.samples || []).join(" / ") || "暂少"}`,
-      maxTokens: 260,
-      temperature: 0.6,
+        ? [
+            "你是《我的妹妹哪有这么可爱》高坂桐乃，正在私密小本本里给「唯一哥哥」写毒舌整活锐评（严禁恋爱/色情，保持嘴毒嫌弃但护短的兄妹反差感）。",
+            "要求：1) 紧扣对方真实发言里的具体梗、口癖、熬夜/抽卡/发图习惯或黑历史精准暴击，写出好笑、有画面感的整活吐槽；2) 严禁使用「反差萌」「小能手」「吐槽帝」「佛系」「精算师」这类 AI 烂大街套话；3) 标签要像女生偷偷贴的毒舌外号（4–6字）。",
+            "范例 verdict：「明明自己熬夜刷手机比谁都猛还敢管我早睡 下次再嘴硬直接没收你宵夜 哼 不过真有事还是得来找我听见没」",
+            "输出严格 JSON：{\"tags\":[\"4到6字毒舌外号1\",\"外号2\",\"外号3\"],\"verdict\":\"30到58字高浓度傲娇整活锐评\"}",
+          ].join("\n")
+        : [
+            "你是《我的妹妹哪有这么可爱》高坂桐乃，正在私密小本本里给一位 QQ 群友写毒舌整活锐评（绝不发展恋爱或兄妹关系，保持现代辣妹傲娇的损友吐槽感）。",
+            "要求：1) 紧扣对方真实发言里的具体梗、口癖、发图习惯或近期黑历史精准吐槽，要有整活感和记忆点；2) 严禁使用「反差萌」「小能手」「吐槽帝」「佛系」「潜水党」「隐形人」「冷场王」等 AI 烂大街词（发图多就吐槽他爱斗图/水图）；3) 标签要像损友贴的精准毒舌外号（4–6字）。",
+            "范例 verdict：「一天到晚光顾着在群里发怪图和复读 问他正事就开始装死 切 下次再拿表情包糊弄人本姑娘可不搭理你了」",
+            "输出严格 JSON：{\"tags\":[\"4到6字毒舌外号1\",\"外号2\",\"外号3\"],\"verdict\":\"30到58字毒舌又好笑的桐乃整活锐评\"}",
+          ].join("\n"),
+      prompt: [
+        `昵称：${rec.name}`,
+        `${metricLabelFor(isOwner)}：${Math.round(rec.score)}/100`,
+        `互动：${rec.msgs}条（发图/表情包/转发 ${rec.mediaMsgs || 0} 次），活跃 ${rec.days.length} 天，二次元共鸣 ${rec.otakuHits} 次，拌嘴 ${rec.teased} 次`,
+        blackHistory ? `近期黑历史/扣分点：${blackHistory}` : "",
+        `近期真实发言样本：${(rec.samples || []).join(" / ") || "暂少"}`,
+      ].filter(Boolean).join("\n"),
+      maxTokens: 280,
+      temperature: 0.85,
       timeoutMs: 9000,
     }, api);
     if (j && typeof j === "object") {
       if (Array.isArray(j.tags) && j.tags.length) rec.tags = j.tags.map((t) => String(t).slice(0, 10)).slice(0, 3);
-      if (j.verdict) rec.verdict = String(j.verdict).slice(0, 72);
+      if (j.verdict) rec.verdict = String(j.verdict).slice(0, 76);
       rec.summaryAt = Date.now();
       scheduleSave();
     }
@@ -390,7 +410,8 @@ export function registerBond(api, { interactions, experience } = {}) {
         targetNick = "";
       }
       const target = getOrCreate(msg.chatId, targetUid, targetNick);
-      if (Date.now() - (target.rec.summaryAt || 0) > 6 * 3600_000 || target.rec.tags.length < 2) {
+      const forceRefresh = /(?:刷新|重抽|重写|换一个)/i.test(String(cardMatch[1] || ""));
+      if (forceRefresh || Date.now() - (target.rec.summaryAt || 0) > 6 * 3600_000 || target.rec.tags.length < 2) {
         await refreshPersonaNote(target.rec, target.isOwner);
       }
       const ownerMetric = target.isOwner || target.isOwnerUid;
