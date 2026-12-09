@@ -114,6 +114,16 @@ function saveJson(file, data) {
   } catch { return false; }
 }
 
+const COMMAND_NOISE_RE = /(?:指令|菜单|帮助|我的印象|\/[a-z\u4e00-\u9fff]+)/i;
+const FICTIONAL_DIARY_RE = /(?:妹☆空|妹空|私图|私照|识图|偷发|藏图|图库|宅展|告白段落|写小说|小说片段)/;
+
+function filterLearnedStrings(incomingArr) {
+  return (Array.isArray(incomingArr) ? incomingArr : []).filter((raw) => {
+    const s = String(raw || "").trim();
+    return s.length >= 2 && !COMMAND_NOISE_RE.test(s) && !FICTIONAL_DIARY_RE.test(s);
+  });
+}
+
 function mergeUniqueStrings(baseArr, incomingArr, maxLen = 8, maxItemChars = 28) {
   const out = Array.isArray(baseArr) ? baseArr.filter((x) => typeof x === "string" && x.trim()) : [];
   const seen = new Set(out.map((s) => s.toLowerCase()));
@@ -304,6 +314,7 @@ export function registerLifeMemory(api, { clock = Date.now } = {}) {
               .join("；")}`
           : `常规千叶初中生日常（上课/田径或原宿模特工作/晚上隐宅时间）`;
 
+      const ownerSpokeCount = ownerLines.filter((l) => l.startsWith("哥哥:")).length;
       const chatSample = ownerLines.slice(-45).join("\n") || "（今天和哥哥私聊很少，大概各自在忙）";
       const currentArcsStr = JSON.stringify(arcsData.arcs, null, 0);
       const existingProfileStr = JSON.stringify(ownerMem.profile, null, 0);
@@ -312,9 +323,9 @@ export function registerLifeMemory(api, { clock = Date.now } = {}) {
         system:
           "你是《我的妹妹哪有这么可爱》原著 14 岁高坂桐乃的私密手账与记忆整理引擎。" +
           "严格遵守原著：千叶初中生（住千叶高坂家自己粉红卧室，绝不住校/无宿舍）、田径部+原宿/涉谷读者模特、无宠物、死守隐宅秘密（绝不直播/不发公开动态）、对哥哥（唯一私聊对象）嘴硬毒舌但内心非常在意。" +
-          "绝不编造聊天记录里没出现过的哥哥隐私，只提炼真实出现的习惯/喜好/近况。" +
+          "绝不编造聊天记录里没出现过的哥哥隐私或未发生的互动（严禁编造偷发小说、查哥哥图库/相册/识图、藏私照等剧情），只提炼今天私聊里哥哥本人真实说出的习惯/喜好/近况；机器人命令词（如“指令”“菜单”）不算性格特征。" +
           "只输出严格 JSON：" +
-          '{"mood":"4-8字心情标签","entry":"110-160字桐乃第一人称傲娇私密手账（自然写今天的事和对哥哥的别扭真心话）","brotherMoments":"30字内今天和哥哥互动精华（没聊就写今天没怎么搭理他）","carryover":"35字内明天要延续的事情或约定","arcUpdate":{"key":"novel|model|track|otaku","stage":"24字内推进后的新进展","nextBeat":"24字内下一步打算","delta":5},"learnedProfile":{"schedule":[],"hobbies":[],"traits":[],"insideJokes":[]},"newConcern":"26字内哥哥最近提到的累/忙/烦心事或待办（没有就留空字符串）","newMilestone":{"title":"","note":""}}',
+          '{"mood":"4-8字心情标签","entry":"110-160字桐乃第一人称傲娇私密手账（自然写今天的事和对哥哥的别扭真心话）","brotherMoments":"30字内今天和哥哥互动精华（没聊就写今天没怎么搭理他）","carryover":"35字内明天要延续的事情或约定（无真实约定就留空字符串）","arcUpdate":{"key":"novel|model|track|otaku","stage":"24字内推进后的新进展","nextBeat":"24字内下一步打算","delta":5},"learnedProfile":{"schedule":[],"hobbies":[],"traits":[],"insideJokes":[]},"newConcern":"26字内哥哥今天亲口提到的累/忙/烦心事或待办（没聊到就留空字符串）","newMilestone":{"title":"","note":""}}',
         prompt:
           `日期：${dateKey}\n` +
           `今日生活线：${dayPlanText}\n` +
@@ -333,6 +344,7 @@ export function registerLifeMemory(api, { clock = Date.now } = {}) {
 
       const dObj = new Date(Date.parse(`${dateKey}T12:00:00Z`));
       const dayNames = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+      const rawCarry = String(j.carryover || "").trim().slice(0, 60);
       const diaryItem = {
         date: dateKey,
         dayLabel: dayNames[dObj.getUTCDay()] || "",
@@ -340,7 +352,7 @@ export function registerLifeMemory(api, { clock = Date.now } = {}) {
         mood: String(j.mood || "嘴硬但挺充实").slice(0, 16),
         entry: String(j.entry).trim().slice(0, 220),
         brotherMoments: String(j.brotherMoments || "").trim().slice(0, 60),
-        carryover: String(j.carryover || "").trim().slice(0, 60),
+        carryover: FICTIONAL_DIARY_RE.test(rawCarry) ? "" : rawCarry,
         createdAt: Date.now(),
       };
 
@@ -364,34 +376,33 @@ export function registerLifeMemory(api, { clock = Date.now } = {}) {
         saveJson(arcsFile, arcsData);
       }
 
-      // Incrementally learn Owner profile & short-term concerns
-      const lp = j.learnedProfile || {};
-      ownerMem.profile.schedule = mergeUniqueStrings(ownerMem.profile.schedule, lp.schedule, 6, 24);
-      ownerMem.profile.hobbies = mergeUniqueStrings(ownerMem.profile.hobbies, lp.hobbies, 8, 24);
-      ownerMem.profile.traits = mergeUniqueStrings(ownerMem.profile.traits, lp.traits, 6, 24);
-      ownerMem.profile.insideJokes = mergeUniqueStrings(ownerMem.profile.insideJokes, lp.insideJokes, 6, 24);
-      ownerMem.lastLearnedDate = dateKey;
+      // Incrementally learn Owner profile & short-term concerns ONLY when Owner actually spoke today
+      if (ownerSpokeCount >= 1) {
+        const lp = j.learnedProfile || {};
+        ownerMem.profile.schedule = mergeUniqueStrings(ownerMem.profile.schedule, filterLearnedStrings(lp.schedule), 6, 24);
+        ownerMem.profile.hobbies = mergeUniqueStrings(ownerMem.profile.hobbies, filterLearnedStrings(lp.hobbies), 8, 24);
+        ownerMem.profile.traits = mergeUniqueStrings(ownerMem.profile.traits, filterLearnedStrings(lp.traits), 6, 24);
+        ownerMem.profile.insideJokes = mergeUniqueStrings(ownerMem.profile.insideJokes, filterLearnedStrings(lp.insideJokes), 6, 24);
+        ownerMem.lastLearnedDate = dateKey;
 
-      const nc = String(j.newConcern || "").trim().slice(0, 36);
-      if (nc && !ownerMem.concerns.some((c) => c.topic === nc)) {
-        const expDate = new Date(Date.parse(`${dateKey}T12:00:00Z`) + 5 * 86400_000).toISOString().slice(0, 10);
-        ownerMem.concerns.push({ topic: nc, addedDate: dateKey, expiresAt: expDate, mentioned: false });
-        ownerMem.concerns = ownerMem.concerns.slice(-5);
-      }
-
-      const nm = j.newMilestone;
-      if (nm?.title && String(nm.title).trim().length >= 3) {
-        const title = String(nm.title).trim().slice(0, 24);
-        if (!ownerMem.milestones.some((m) => m.title === title)) {
-          ownerMem.milestones.push({
-            date: dateKey,
-            title,
-            note: String(nm.note || "").trim().slice(0, 48),
-          });
-          ownerMem.milestones = ownerMem.milestones.slice(-20);
+        const nc = String(j.newConcern || "").trim().slice(0, 36);
+        if (nc && !FICTIONAL_DIARY_RE.test(nc) && !COMMAND_NOISE_RE.test(nc) && !ownerMem.concerns.some((c) => c.topic === nc)) {
+          const expDate = new Date(Date.parse(`${dateKey}T12:00:00Z`) + 5 * 86400_000).toISOString().slice(0, 10);
+          ownerMem.concerns.push({ topic: nc, addedDate: dateKey, expiresAt: expDate, mentioned: false });
+          ownerMem.concerns = ownerMem.concerns.slice(-5);
         }
+
+        const nm = j.newMilestone;
+        if (nm?.title && String(nm.title).trim().length >= 3) {
+          const title = String(nm.title).trim().slice(0, 24);
+          const note = String(nm.note || "").trim().slice(0, 48);
+          if (!FICTIONAL_DIARY_RE.test(title) && !FICTIONAL_DIARY_RE.test(note) && !ownerMem.milestones.some((m) => m.title === title)) {
+            ownerMem.milestones.push({ date: dateKey, title, note });
+            ownerMem.milestones = ownerMem.milestones.slice(-20);
+          }
+        }
+        saveJson(ownerFile, ownerMem);
       }
-      saveJson(ownerFile, ownerMem);
 
       api.log.info(`[life-memory] 已写完 ${dateKey} 私密手账并更新专属记忆 (${diaryItem.mood})`);
       return { ok: true, date: dateKey, diary: diaryItem };

@@ -82,7 +82,7 @@ export function registerMemoryCycle(api, now = Date.now) {
         save({ dueAt: now() + INTERVAL, retryAt: 0, lastCompletedAt: now() });
         api.log.info("三天群聊记忆整理完成");
       } else {
-        save({ ...state, retryAt: now() + (result.budgetExhausted ? DAY : RETRY) });
+        save({ ...state, retryAt: now() + (result.budgetExhausted ? 4 * 3600_000 : RETRY) });
         api.log.warn("三天记忆整理本轮尚未完成，将从已保存的进度继续");
       }
     } finally {

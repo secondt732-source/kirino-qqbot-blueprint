@@ -19,6 +19,7 @@ const GROUP_VIBE_HINTS = {
   "<GROUP_ID_3>": "【本群·桐乃周边群】资深同好口吻聊谷子手办",
   "<GROUP_ID_4>": "【本群·二次元水群】利落接梗反将一军",
   "<GROUP_ID_5>": "【本群·熟人生活群】收点中二度像毒舌损友",
+  "<GROUP_ID_6>": "【本群·桐乃同好群】自在聊俺妹日常与二次元吐槽",
 };
 
 export function registerGroupEq(api) {
@@ -96,6 +97,16 @@ export function registerGroupEq(api) {
               writeFileSync(speakupFile, JSON.stringify(st, null, 2), "utf8");
               api.log.info(`[group-eq] ${chatId} 连续 ${cnt} 次主动搭话无人理，自动降频延后 4 小时`);
             }
+          }
+        } catch {}
+      } else if (cnt >= 2 && chatId.startsWith("private:")) {
+        try {
+          if (existsSync(speakupFile)) {
+            const st = JSON.parse(readFileSync(speakupFile, "utf8"));
+            const delayHours = cnt >= 3 ? 12 : 6;
+            st.nextAt = Math.max(Number(st.nextAt || 0), Date.now() + delayHours * 3600_000);
+            writeFileSync(speakupFile, JSON.stringify(st, null, 2), "utf8");
+            api.log.info(`[group-eq] ${chatId} 连续 ${cnt} 次私聊主动搭话未回，自动延后 ${delayHours} 小时防刷屏`);
           }
         } catch {}
       }

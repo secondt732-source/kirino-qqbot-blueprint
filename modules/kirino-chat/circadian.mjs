@@ -411,8 +411,7 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
     const askedSchedule = /(?:你在干嘛|在干什么|干嘛呢|忙什么呢|你在哪|在哪呢|穿什么|今天穿啥|什么穿搭)/.test(
       String(info?.queryText || joined)
     );
-    const isSpeakupTurn = info.source === "speakup" || (!info.senderId && SPEAKUP_PROMPT_RE.test(joined));
-    if (scene.hint && (isSpeakupTurn || askedSchedule)) {
+    if (scene.hint && askedSchedule) {
       hints.push(scene.hint);
     }
 
@@ -440,7 +439,7 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
         const pool = KNOWN_L2_GROUPS.has(gid) ? GROUP_SPEAKUP_ANGLES : SURFACE_SPEAKUP_ANGLES;
         const angle = pool[groupAngleCursor % pool.length];
         groupAngleCursor++;
-        hints.push(`【主动搭话生活线参考（本群专属切入点，严禁和其他群复读同一句抱怨）】结合今日背景「${plan.theme}」但从这个独立角度自然开场：${angle}（1–2 句极短活人口语，绝不报时，绝不说“好久没人说话了”）。`);
+        hints.push(`【主动搭话参考（本群专属切入点，严禁和其他群复读）】从这个独立角度自然抛一句容易接茬的活人口语：${angle}（1–2 句短口语，绝不报时，绝不硬塞“在上课/快下课/别来吵我”或“好久没人说话了”）。`);
       }
     }
 
