@@ -2,7 +2,7 @@ import { beijingHour, deepSleepBehaviorEnabled, inTimeWindow, timeWindows } from
 import { askLite } from "./sf-lite.mjs";
 import { eligibleVoiceText, VOICE_REPLY_HINT } from "./voice-replies.mjs";
 import { classifyOutboundMode, dailyBubbleDelay, familiarOutbound, outboundModesEnabled } from "./outbound-mode.mjs";
-import { groupPacingEnabled } from "./group-pacing.mjs";
+import { groupPacingEnabled } from "./runtime.mjs";
 // 去 AI 味 + 高坂桐乃保真双守卫 + 8 场景保真自动化验收探针
 const BLACKLIST = [
   "首先", "其次", "最后", "综上所述", "总而言之", "总的来说", "值得注意的是", "此外",

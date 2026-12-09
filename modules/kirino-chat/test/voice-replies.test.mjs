@@ -39,7 +39,7 @@ function circadian(t) {
     cue(chat, queryText = "今天风挺大") {
       const content = [{ type: "text", text: queryText }];
       const prompt = f.hooks.get("prompt")(content, { chat, queryText, senderId: chat.userId || "301" });
-      return prompt.some((part) => part.text.includes("【本轮可用语音"));
+      return prompt.some((part) => part.text.includes("【本轮发语音"));
     },
     time: (time) => { at = time; },
     advance: (minutes) => { at += minutes * 60_000; },
@@ -101,10 +101,10 @@ test("voice hints cap at ten for owner private and five per group before Beijing
   assert.equal(f.cue(GROUP_A), false);
 });
 
-test("speech validation uses eighteen spoken characters, excludes names/traps and allows natural short reactions", () => {
+test("speech validation uses twenty-four spoken characters, excludes names/traps and allows natural short reactions", () => {
   const fifteen = "うるさいな、やめてってば、バカバカ！";
   assert.equal(eligibleVoiceText("[nag] " + fifteen), fifteen);
-  assert.equal(eligibleVoiceText("[nag] うるさいな、やめてってば、バカバカっもう本当に！"), "");
+  assert.equal(eligibleVoiceText("[nag] うるさいな、やめてってば、バカバカっもう本当にいい加減にしてよ！"), "");
   for (const body of ["もう！", "そのままでいいよ", "バカ！ 早く寝なよ", "谢了，辛苦了", "おはよう！", "笨蛋 自己骂去", "别这样 太丢人了", "恥ずかしいからやめてよ"]) {
     assert.equal(eligibleVoiceText(body), body);
   }

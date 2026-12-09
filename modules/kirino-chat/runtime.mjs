@@ -35,3 +35,33 @@ export function probePython(api, consumer, imports) {
 export function gatewayExtensionsEnabled(api) {
   return api.config?.()?.ext?.["kirino-chat"]?.onebotStandardOnly !== true;
 }
+
+export const groupPacingEnabled = (config) => config?.ext?.["kirino-chat"]?.groupPacingEnabled === true;
+
+const EXP_RULES = {
+  voiceReplies: {
+    private: { normalChance: [0.20, 0, 1], highEmotionChance: [0.40, 0, 1], cooldownSec: [120, 0], dailyMax: [10, 0, Infinity, true] },
+    group: { normalChance: [0.10, 0, 1], highEmotionChance: [0.20, 0, 1], cooldownSec: [240, 0], dailyMax: [5, 0, Infinity, true] },
+  },
+  stickerReplies: { normalChance: [0.22, 0, 1], highEmotionChance: [0.38, 0, 1], cooldownSec: [45, 0] },
+  impressionDeltas: {
+    spam: [-8, -20, 0], night: [-10, -20, 0], repeat: [-6, -20, 0], doublesDown: [-12, -20, 0], hurry: [-5, -20, 0],
+    help: [10, 0, 20], praise: [4, 0, 20], apology: [8, 0, 20], normal: [2, 0, 20],
+  },
+};
+
+function readNumericRule(rules, raw) {
+  return Object.fromEntries(Object.entries(rules).map(([key, [fallback, min, max = Infinity, integer = false]]) => {
+    const value = Number.isFinite(raw?.[key]) ? Math.min(max, Math.max(min, raw[key])) : fallback;
+    return [key, integer ? Math.floor(value) : value];
+  }));
+}
+
+export const voiceReplySettings = (config, kind) =>
+  readNumericRule(EXP_RULES.voiceReplies[kind], config?.ext?.["kirino-chat"]?.voiceReplies?.[kind]);
+
+export const stickerReplySettings = (config) =>
+  readNumericRule(EXP_RULES.stickerReplies, config?.ext?.["kirino-chat"]?.stickerReplies);
+
+export const impressionDeltaSettings = (config) =>
+  readNumericRule(EXP_RULES.impressionDeltas, config?.ext?.["kirino-chat"]?.impressionDeltas);

@@ -1,6 +1,5 @@
 import { EFFORT_PRAISE_RE, LANDMINE_RE, REAL_HELP_RE } from "./emotion.mjs";
-import { impressionDeltaSettings } from "./experience-settings.mjs";
-import { groupPacingEnabled } from "./group-pacing.mjs";
+import { impressionDeltaSettings, groupPacingEnabled } from "./runtime.mjs";
 import { DAY, groupScope, memberScope, normalizedText, promptSpeaker } from "./memory-scope.mjs";
 import { beijingHour, inTimeWindow, timeWindows } from "./time-windows.mjs";
 

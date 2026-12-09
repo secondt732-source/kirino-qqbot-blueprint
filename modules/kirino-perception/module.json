@@ -1,7 +1,7 @@
 {
   "id": "kirino-perception",
   "name": "桐乃多模态感知桥（图文/链接/GIF/B站/合并转发/语音转写）",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "api": 1,
   "description": "从 kirino-chat 拆出的无状态多模态感知模块，可独立启停与发版，不影响人格核心对话。",
   "entry": "index.mjs"

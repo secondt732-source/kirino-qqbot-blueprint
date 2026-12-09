@@ -1,10 +1,10 @@
 import { qqId } from "./memory-scope.mjs";
-import { voiceReplySettings } from "./experience-settings.mjs";
+import { voiceReplySettings } from "./runtime.mjs";
 
 export { voiceReplySettings };
 
-export const VOICE_REPLY_HINT = "只念不超过18字的自然情绪短句，如「もう！」「うるさいな！」「べ、別に！」「バカじゃないの！」。别念数字、链接和专名，拿不准就用文字。";
-const MAX_SPOKEN_CHARS = 18;
+export const VOICE_REPLY_HINT = "第一行务必用 <voice>[情绪] 15字内自然日语情绪短句</voice>（如「もう！」「うるさいな！」「べ、別に！」「バカじゃないの！」「へぇ、やるじゃん！」），第二行配同情绪中文短句。别念数字、链接和专名。";
+const MAX_SPOKEN_CHARS = 24;
 const EMOTION_TAG = /^\[(?:default|angry|nag|shy|excited|smug|cry)\][ \t]*/i;
 const UNKNOWN_TAG = /^\[[^\]]+\]/;
 const SEPARATORS = /[\s。！？!?…，、,.]+/u;

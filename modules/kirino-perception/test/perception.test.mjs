@@ -19,7 +19,7 @@ function makeFakeApi() {
   };
 }
 
-test("kirino-perception manifest matches entry version and registers all 6 bridges cleanly", () => {
+test("kirino-perception manifest matches entry version and registers all 5 bridges cleanly", () => {
   const manifest = JSON.parse(readFileSync(new URL("../module.json", import.meta.url), "utf8"));
   assert.equal(perception.id, manifest.id);
   assert.equal(perception.version, manifest.version);
@@ -30,7 +30,6 @@ test("kirino-perception manifest matches entry version and registers all 6 bridg
   assert.deepEqual(Object.keys(status).sort(), [
     "bili-parser",
     "forward-reader",
-    "gif-grid",
     "img-bridge",
     "link-reader",
     "voice-stt",

@@ -1,7 +1,7 @@
 // 群聊高情商节奏 v2.0：严肃静默 + 晒卡/手办围观 + 分群氛围适配 + 主动搭话防尴尬自适应 + 颜文字/生活彩蛋（零旧表情包冲突）
 import { aurabotPath } from "./runtime.mjs";
 import { inTimeWindow } from "./time-windows.mjs";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 
 const SERIOUS_RE = /吵起来|滚出去|真生气了|别开玩笑|严肃点|报警|去世|住院|抢救|抑郁|不想活|自杀|自残|分手了|裁员|被骗|出车祸|救命啊/i;
 const SHOWOFF_IMG_RE = /出货|十连|单抽|抽卡|歪了|沉船|保底|满命|满星|手办|谷子|景品|周边|到货|战绩|通关|晒欧|立牌|补款/i;
@@ -113,11 +113,36 @@ export function registerGroupEq(api) {
     }
   });
 
-  // 3. Per-group subtle atmosphere context (zero sticker tag conflict!)
+  // 3. Per-group subtle atmosphere context + zero-cost dynamic group vibe from group-daily chronicle.json
+  const chronicleFile = aurabotPath(api, "modules-data", "group-daily", "chronicle.json");
+  let chronicleCache = { mtimeMs: 0, data: null };
+  function readDynamicVibe(gid) {
+    try {
+      if (!existsSync(chronicleFile)) return "";
+      const mtimeMs = statSync(chronicleFile).mtimeMs;
+      if (mtimeMs !== chronicleCache.mtimeMs) {
+        chronicleCache = { mtimeMs, data: JSON.parse(readFileSync(chronicleFile, "utf8")) };
+      }
+      const rows = chronicleCache.data?.[`group:${gid}`] || chronicleCache.data?.[gid];
+      const latest = Array.isArray(rows) ? rows.at(-1) : null;
+      if (!latest?.date) return "";
+      const ageDays = (Date.now() - Date.parse(`${latest.date}T12:00:00+08:00`)) / 86400_000;
+      if (!Number.isFinite(ageDays) || ageDays > 3.5) return "";
+      const headline = String(latest.headline || "").trim();
+      const topics = Array.isArray(latest.topTopics) ? latest.topTopics.map((t) => String(t || "").trim()).filter(Boolean).slice(0, 2) : [];
+      const bits = [headline, topics.length ? topics.join("/") : ""].filter(Boolean).join("·");
+      return bits ? `｜近期群风:${bits.slice(0, 32)}` : "";
+    } catch {
+      return "";
+    }
+  }
+
   api.context(({ chat }) => {
     if (!chat || chat.kind !== "group") return "";
     const gid = String(chat.groupId || String(chat.chatId || "").replace(/^group:/, ""));
-    return GROUP_VIBE_HINTS[gid] || "";
+    const baseHint = GROUP_VIBE_HINTS[gid] || "";
+    const dynVibe = readDynamicVibe(gid);
+    return baseHint ? `${baseHint}${dynVibe}` : (dynVibe ? `【本群动态】${dynVibe.slice(1)}` : "");
   });
 
   // 4. Contextual prompt hints: kaomoji banter, gacha showoff, subtle Kuroneko/Saori life Easter egg

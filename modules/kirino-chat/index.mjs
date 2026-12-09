@@ -11,8 +11,8 @@ const files = [
   "life-memory", "bond",
   "reconnect-catchup", "health-cmd", "typing-presence",
   "cold-war",
-  "profile-learner", "memory-pack", "kirino-expressions", "private-reasoning", "group-pacing",
-  "media-guard", "selfie", "impression", "quiet-ctl", "time-windows", "voice-tail", "voice-replies", "interaction-events", "experience-settings", "token-optimizer",
+  "profile-learner", "memory-pack", "kirino-expressions", "private-reasoning",
+  "media-guard", "impression", "time-windows", "voice-tail", "voice-replies", "interaction-events", "token-optimizer",
 ];
 const imports = await Promise.allSettled(files.map((file) => import("./" + file + ".mjs")));
 const modules = new Map(files.map((file, index) => [file, imports[index]]));
@@ -116,11 +116,9 @@ export default {
       ));
     });
     registry.start("memory-cycle", registerMemoryCycle);
-    const experience = add("experience-settings", "experience-settings", "registerExperienceSettings");
     add("rhythm", "behavior", "registerRhythm");
     add("presence", "behavior", "registerPresence");
     add("private-reasoning", "private-reasoning", "registerPrivateReasoning");
-    const groupPacing = add("group-pacing", "group-pacing", "registerGroupPacing");
     let coldWar;
     let bond;
     const interactions = api.config().ext?.["kirino-chat"]?.interactionRoutingEnabled === false ? undefined :
@@ -130,7 +128,7 @@ export default {
       readRepair: interactions ? (chatId, uid) => bond?.repairView(chatId, uid) : undefined,
       readBondScore: (chatId, uid) => bond?.familiarityScore?.(chatId, uid),
     });
-    bond = add("bond", "bond", "registerBond", { interactions, experience });
+    bond = add("bond", "bond", "registerBond", { interactions });
     let controls;
     const learner = add("profile-learner", "profile-learner", "registerProfileLearner", {
       bond: bond?.view,
@@ -153,23 +151,21 @@ export default {
     });
     add("group-eq", "group-eq", "registerGroupEq");
     const lifeMem = add("life-memory", "life-memory", "registerLifeMemory");
-    circadian = add("circadian", "circadian", "registerCircadian", lifeMem, { experience });
+    circadian = add("circadian", "circadian", "registerCircadian", lifeMem);
     add("reconnect-catchup", "reconnect-catchup", "registerReconnectCatchup");
     add("health-cmd", "health-cmd", "registerHealthCmd");
     coldWar = add("cold-war", "cold-war", "registerColdWar", { interactions });
     add("impression", "impression", "registerImpression", { bond, relationship: rel, replyMode: circadian?.replyMode, interactions, coldWar });
     add("media-guard", "media-guard", "registerMediaGuard");
-    add("selfie", "selfie", "registerKirinoSelfie");
     const deai = add("deai", "deai", "registerDeAi", { bond, relationship: rel });
-    const quiet = add("quiet-ctl", "quiet-ctl", "registerQuietControls");
     const windows = add("time-windows", "time-windows", "registerTimeWindows");
     if (interactions && rel) add("interaction-observer", "interaction-events", "registerInteractionObserver", {
       interactions, relationship: rel, canObserve: (scope) => !store?.control(scope).frozenAt,
     });
     add("typing-presence", "typing-presence", "registerTypingPresence");
     add("voice-tail", "voice-tail", "registerVoiceTail");
-    add("voice-replies", "voice-replies", "registerVoiceReplies", { ...deai, experience });
-    add("kirino-expressions", "kirino-expressions", "registerKirinoExpressions", rel?.replyContext, { experience });
+    add("voice-replies", "voice-replies", "registerVoiceReplies", { ...deai });
+    add("kirino-expressions", "kirino-expressions", "registerKirinoExpressions", rel?.replyContext);
     registry.start("dialogue-bubbles", (child) => child.on("reply/items", (items, info) => {
       const config = child.config();
       return outboundModesEnabled(config) ? smartBubbleLimit(items, info, rel?.replyContext(info), config.ownerQQ) : smartBubbleLimit(items);
@@ -177,8 +173,6 @@ export default {
     const tokenOptimizer = add("token-optimizer", "token-optimizer", "registerTokenOptimizer");
 
     return {
-      quiet,
-      groupPacing,
       groupMemoryPrivacy: learner?.groupMemoryPrivacy,
       timeWindows: windows,
       tokenOptimizer,

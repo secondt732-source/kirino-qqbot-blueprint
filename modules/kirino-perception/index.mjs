@@ -4,7 +4,6 @@ const { version } = JSON.parse(readFileSync(new URL("./module.json", import.meta
 const SUBSYSTEMS = [
   ["img-bridge", "registerImgBridge"],
   ["link-reader", "registerLinkReader"],
-  ["gif-grid", "registerGifGrid"],
   ["bili-parser", "registerBiliParser"],
   ["forward-reader", "registerForwardReader"],
   ["voice-stt", "registerVoiceStt"],

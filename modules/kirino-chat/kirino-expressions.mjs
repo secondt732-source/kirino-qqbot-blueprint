@@ -3,7 +3,7 @@
 // 2. 纯文字的颜文字和网聊符号共用低概率、冷却及最少轮次间隔
 // 3. 按配置和冷却自动附发表情包；保留 `/颜文字 [情绪]` 查看词库指令
 
-import { stickerReplySettings } from "./experience-settings.mjs";
+import { stickerReplySettings } from "./runtime.mjs";
 import { outboundModesEnabled } from "./outbound-mode.mjs";
 import { aurabotPath, gatewayExtensionsEnabled } from "./runtime.mjs";
 import { voiceAsText } from "./voice-replies.mjs";

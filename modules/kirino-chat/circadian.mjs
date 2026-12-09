@@ -464,7 +464,7 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
     }
 
     const canSpontaneousVoice = config.voice?.enabled !== false && !sleeping && !followup &&
-      Boolean(userOnly) && !ALREADY_VOICE_RE.test(userOnly) && !VOICE_SKIP_RE.test(userOnly);
+      info.source !== "speakup" && Boolean(userOnly) && !ALREADY_VOICE_RE.test(userOnly) && !VOICE_SKIP_RE.test(userOnly);
 
     if (isPrivateOwner && canSpontaneousVoice) {
       const settings = experience?.read().voiceReplies.private ?? voiceReplySettings(config, "private");
@@ -475,7 +475,7 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
           lastPrivateVoiceAt = at;
           voiceCountToday++;
           const emoHint = slotId === "late_night" ? "shy 或 nag" : "angry/nag/shy/excited/smug/default 视语气任选";
-          hints.push(`【本轮可用语音（私聊）】第一行用 <voice>[情绪] 日语口语</voice>（${emoHint}），第二行配同情绪中文。${VOICE_REPLY_HINT}`);
+          hints.push(`【本轮发语音（私聊）】情绪选 ${emoHint}。${VOICE_REPLY_HINT}`);
           api.log.info(`[circadian v4] 触发私聊语音 (${voiceCountToday}/${settings.dailyMax}, hot=${isHot}, slot=${slotId})`);
         }
       }
@@ -489,7 +489,7 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
         if (random() < (isHot ? settings.highEmotionChance : settings.normalChance)) {
           groupVoiceLastAt.set(cid, at);
           groupVoiceCount.set(cid, used + 1);
-          hints.push(`【本轮可用语音（群聊）】第一行用 <voice>[情绪] 日语口语</voice>，第二行配同情绪中文。${VOICE_REPLY_HINT}`);
+          hints.push(`【本轮发语音（群聊）】${VOICE_REPLY_HINT}`);
           api.log.info(`[circadian v4] 触发群聊语音 (${used + 1}/${settings.dailyMax}, hot=${isHot})`);
         }
       }

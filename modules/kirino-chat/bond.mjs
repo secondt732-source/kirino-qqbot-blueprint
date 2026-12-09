@@ -20,7 +20,7 @@ import {
   impressionTuningEnabled,
   recoverImpression,
 } from "./impression.mjs";
-import { impressionDeltaSettings } from "./experience-settings.mjs";
+import { impressionDeltaSettings } from "./runtime.mjs";
 import { isHarassment } from "./cold-war.mjs";
 
 const execFileAsync = promisify(execFile);
