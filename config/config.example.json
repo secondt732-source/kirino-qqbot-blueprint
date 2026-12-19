@@ -110,7 +110,7 @@
     "groupMaxSec": 5
   },
   "imageGen": {
-    "enabled": true,
+    "enabled": false,
     "provider": "openai",
     "baseUrl": "https://api.siliconflow.cn/v1",
     "apiKey": "<YOUR_APIKEY>",
@@ -590,7 +590,14 @@
   "modules": {},
   "safeMode": false,
   "ext": {
+    "kirino-perception": {
+      "worldFactsEnabled": true,
+      "acgGroundingV2Enabled": true
+    },
     "kirino-chat": {
+      "naturalDialogueEnabled": true,
+      "humanTurnV2Enabled": true,
+      "lifeContinuityV2Enabled": true,
       "pythonBin": "",
       "gatewayContainer": "kirino-snowluma",
       "onebotStandardOnly": false,
@@ -626,7 +633,7 @@
       "canonQuoteLimits": { "weeklyMax": 3, "dedupeDays": 7 },
       "sceneClockEnabled": true,
       "sceneTransitionMinutes": 20,
-      "selfieEnabled": true,
+      "selfieEnabled": false,
       "selfieReferenceVersion": "",
       "voiceReplies": {
         "private": { "normalChance": 0.2, "highEmotionChance": 0.4, "cooldownSec": 120, "dailyMax": 10 },

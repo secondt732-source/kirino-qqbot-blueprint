@@ -30,9 +30,20 @@ const rules = [
   },
 ];
 
-export function matchMicroBehavior(text, tier) {
+const naturalHints = {
+  repair: "确实误会了就直接改口，不推给对方",
+  repay: "有具体帮助才简短致谢，不许诺现实回礼",
+  consult: "有明确话题才提，不编造烦恼",
+  care: "关心对方提到的具体事，不训人",
+  fluster: "确实在说自己时才接梗，不套固定口头禅",
+  win: "若确有所指才接话，不编造比赛经历",
+  loss: "若确有所指才接话，不编造比赛经历",
+};
+
+export function matchMicroBehavior(text, tier, humanTurn = false) {
   if (!["L2", "L2_PARTNER", "L3"].includes(tier) || !text || /[「」『』]|帮我(?:查|写)|跟我念/u.test(text)) return null;
   const entry = rules.find(({ privateOnly, pattern }) => (!privateOnly || tier === "L3") && pattern.test(text));
   if (!entry) return null;
+  if (humanTurn) return { id: entry.id, hint: naturalHints[entry.id] ?? entry.hint };
   return { id: entry.id, hint: tier === "L3" && entry.ownerHint ? entry.ownerHint : entry.hint };
 }

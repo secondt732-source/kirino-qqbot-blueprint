@@ -9,13 +9,28 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "
 import { dirname, join } from "node:path";
 import { askLiteJson } from "./sf-lite.mjs";
 import { DAY, memberScope, normalizedText } from "./memory-scope.mjs";
+import { guardedOwner } from "./owner-speakup.mjs";
 import { factRef, profileLearningEnabled, strictProfileText } from "./profile-facts.mjs";
 
+const continuityEnabled = (cfg) => cfg.ext?.["kirino-chat"]?.lifeContinuityV2Enabled === true;
 const PEEK_RE = /^[/／]?(?:偷看手[账帐]|看手[账帐]|偷看日记|看日记|桐乃手[账帐]|手[账帐]|生活长线|成长线|我的记忆)(?:\s+(\d+))?$/;
 const CONCERN_QUESTION = /[？?]|怎么样|怎样|咋样|了吗|了没|没呢|后来呢/u;
 const DIRECT_ANSWER = /^(?:还没|没弄完|已经好了|做完了|搞定了|过了|没过|解决了|找到了|没找到|成了|没成)[！!。……\s]*$/u;
 const STOP_FOLLOWUP = /别(?:再)?问|不用再问|先不聊这个|不想说这件事/u;
 const FOLLOWUP_ANSWER_WINDOW = DAY;
+const DONE = /搞定了|完成了|解决了|弄好了|做完了|结束了|取消了|不用了|不做了|已完成|已解决|已搞定/u;
+const matchesFollowup = (topic, text) => CONCERN_QUESTION.test(text) && concernMatches(topic, text);
+
+// A diary prediction is not evidence. Accept a short, literal topic from the owner's unfinished task only.
+function pendingTopic(topic, lines) {
+  if (!strictProfileText(topic, 26) || !/^[\p{L}\p{N}· ]{2,26}$/u.test(topic) ||
+      /^(?:我|今天|明天|晚点|还没|准备|计划|待办|作业|任务)$/u.test(topic)) return false;
+  const index = lines.findLastIndex(line => strictProfileText(line, 120) &&
+    /^我(?:今天|这周|现在|今晚|明天|最近)?(?:还没|还得|还要|要|得|打算|准备|计划|有个|的)/u.test(line) &&
+    /还没|还得|还要|明天要|打算|准备|计划|没做完|没写完/u.test(line) && line.includes(topic) &&
+    !/[“”‘’"'「」『』？?：:]|说|同事|朋友|他|她|假如|如果|没打算|不准备|不用|取消/u.test(line));
+  return index >= 0 && !lines.slice(index).some(line => STOP_FOLLOWUP.test(line) || DONE.test(line));
+}
 
 function concernKey(topic) {
   return normalizedText(topic).replace(/(?:的事|进度|进展|情况|怎么样|后来)+$/u, "");
@@ -138,7 +153,7 @@ function mergeUniqueStrings(baseArr, incomingArr, maxLen = 8, maxItemChars = 28)
   return out.slice(-maxLen);
 }
 
-function readOwnerPrivateChatForDate(chatlogDir, dateKey, ownerQQ) {
+function readOwnerPrivateChatForDate(chatlogDir, dateKey, ownerQQ, evidence) {
   const file = join(chatlogDir, `${dateKey}.jsonl`);
   if (!existsSync(file)) return [];
   const targetChat = `private:${ownerQQ}`;
@@ -151,6 +166,7 @@ function readOwnerPrivateChatForDate(chatlogDir, dateKey, ownerQQ) {
         if (r.chatId !== targetChat) continue;
         const text = String(r.text || "").replace(/\s+/g, " ").trim();
         if (!text || text.startsWith("[系统")) continue;
+        if (r.who !== "bot" && String(r.uid) === ownerQQ && !r.forgottenAt && r.kind !== "seen") evidence.push(text);
         const who = r.who === "bot" ? "桐乃" : "哥哥";
         out.push(`${who}: ${text.slice(0, 90)}`);
       } catch {}
@@ -159,7 +175,7 @@ function readOwnerPrivateChatForDate(chatlogDir, dateKey, ownerQQ) {
   return out;
 }
 
-export function registerLifeMemory(api, { clock = Date.now } = {}) {
+export function registerLifeMemory(api, { clock = Date.now, ask = askLiteJson } = {}) {
   const chatlogDir = aurabotPath(api, "chatlog");
   const arcsFile = api.dataDir("life-arcs.json");
   const diaryFile = api.dataDir("kirino-diary.json");
@@ -241,9 +257,12 @@ export function registerLifeMemory(api, { clock = Date.now } = {}) {
       if (turn?.source !== "speakup" || (offeredFollowup && time - offeredFollowup.at < 180_000)) return "";
       finishUnanswered(time);
     }
+    const cfg = api.config();
     const concerns = getActiveConcerns(dateKey);
     const concern = concerns.find((item) => (v2 ?
-      ((!item.mentioned || item.followup) && !item.followup?.askedAt && !item.followup?.stoppedAt && !item.followup?.answeredAt &&
+      ((!guardedOwner(cfg) || (!item.mentioned && item.evidence === factRef(chat.chatId + ":" + item.topic) &&
+        Number.isFinite(Date.parse(item.expiresAt)) && cfg.enabled !== false && cfg.memory?.enabled !== false)) &&
+        (!item.mentioned || item.followup) && !item.followup?.askedAt && !item.followup?.stoppedAt && !item.followup?.answeredAt &&
         !ownerMem.concernStopped?.[factRef(concernKey(item.topic))] && concernKey(item.topic).length >= 2 && strictProfileText(item.topic, 36)) :
       !item.mentioned && typeof item.topic === "string" && normalizedText(item.topic)));
     if (!concern) return "";
@@ -272,7 +291,7 @@ export function registerLifeMemory(api, { clock = Date.now } = {}) {
       offeredFollowup = undefined;
       const item = ownerMem.concerns.find((row) => normalizedText(row.topic) === key);
       const text = String(event.confirmedText || "");
-      if (!item || !event.confirmed || !CONCERN_QUESTION.test(text) || !concernMatches(item.topic, text)) return;
+      if (!item || !event.confirmed || !matchesFollowup(item.topic, text)) return;
       const recent = (Array.isArray(ownerMem.concernFollowups) ? ownerMem.concernFollowups : [])
         .filter((at) => Number.isFinite(at) && at > time - 7 * DAY && at <= time);
       saveConcernChanges(ownerMem.concerns.map((row) => row === item ? {
@@ -281,6 +300,15 @@ export function registerLifeMemory(api, { clock = Date.now } = {}) {
     } else if (event.kind === "in" && String(event.userId) === owner) {
       finishUnanswered(time);
       const text = String(event.text || "").trim();
+      if (guardedOwner(cfg) && !/^[/／]/u.test(text) && (STOP_FOLLOWUP.test(text) || DONE.test(text))) {
+        const stop = STOP_FOLLOWUP.test(text);
+        const updated = ownerMem.concerns.map(row => {
+          if (!row.evidence || row.mentioned || row.followup?.answeredAt || row.followup?.stoppedAt ||
+              !(stop || concernMatches(row.topic, text))) return row;
+          return { ...row, followup: stop ? { stoppedAt: time } : { answeredAt: time } };
+        });
+        if (updated.some((row, i) => row !== ownerMem.concerns[i])) saveConcernChanges(updated);
+      }
       const item = ownerMem.concerns.find((row) => !row.followup?.stoppedAt && !row.followup?.answeredAt &&
         (row.followup?.askedAt ? time >= row.followup.askedAt : row.followup?.lastAskedAt && concernMatches(row.topic, text)));
       if (!item || !text || /^[/／]/u.test(text)) return;
@@ -304,7 +332,8 @@ export function registerLifeMemory(api, { clock = Date.now } = {}) {
     reflecting = true;
     try {
       const ownerQQ = String(api.config?.()?.ownerQQ || "");
-      const ownerLines = ownerQQ ? readOwnerPrivateChatForDate(chatlogDir, dateKey, ownerQQ) : [];
+      const evidence = [];
+      const ownerLines = ownerQQ ? readOwnerPrivateChatForDate(chatlogDir, dateKey, ownerQQ, evidence) : [];
       const plan = readJson(planFile, null);
       const dayPlanText =
         plan && plan.date === dateKey
@@ -319,20 +348,20 @@ export function registerLifeMemory(api, { clock = Date.now } = {}) {
       const currentArcsStr = JSON.stringify(arcsData.arcs, null, 0);
       const existingProfileStr = JSON.stringify(ownerMem.profile, null, 0);
 
-      const j = await askLiteJson({
+      const j = await ask({
         system:
           "你是《我的妹妹哪有这么可爱》原著 14 岁高坂桐乃的私密手账与记忆整理引擎。" +
           "严格遵守原著：千叶初中生（住千叶高坂家自己粉红卧室，绝不住校/无宿舍）、田径部+原宿/涉谷读者模特、无宠物、死守隐宅秘密（绝不直播/不发公开动态）、对哥哥（唯一私聊对象）嘴硬毒舌但内心非常在意。" +
           "绝不编造聊天记录里没出现过的哥哥隐私或未发生的互动（严禁编造偷发小说、查哥哥图库/相册/识图、藏私照等剧情），只提炼今天私聊里哥哥本人真实说出的习惯/喜好/近况；机器人命令词（如“指令”“菜单”）不算性格特征。" +
           "只输出严格 JSON：" +
-          '{"mood":"4-8字心情标签","entry":"110-160字桐乃第一人称傲娇私密手账（自然写今天的事和对哥哥的别扭真心话）","brotherMoments":"30字内今天和哥哥互动精华（没聊就写今天没怎么搭理他）","carryover":"35字内明天要延续的事情或约定（无真实约定就留空字符串）","arcUpdate":{"key":"novel|model|track|otaku","stage":"24字内推进后的新进展","nextBeat":"24字内下一步打算","delta":5},"learnedProfile":{"schedule":[],"hobbies":[],"traits":[],"insideJokes":[]},"newConcern":"26字内哥哥今天亲口提到的累/忙/烦心事或待办（没聊到就留空字符串）","newMilestone":{"title":"","note":""}}',
+          '{"mood":"4-8字心情标签","entry":"110-160字桐乃第一人称傲娇私密手账（自然写今天的事和对哥哥的别扭真心话）","brotherMoments":"30字内今天和哥哥互动精华（没聊就写今天没怎么搭理他）","carryover":"35字内明天要延续的事情或约定（无真实约定就留空字符串）","arcUpdate":{"key":"novel|model|track|otaku","stage":"24字内推进后的新进展","nextBeat":"24字内下一步打算","delta":5},"learnedProfile":{"schedule":[],"hobbies":[],"traits":[],"insideJokes":[]},"newConcern":"26字内只摘哥哥亲口提到的未完成事项原文短语，不含主语和时间（没有就留空）","newMilestone":{"title":"","note":""}}',
         prompt:
           `日期：${dateKey}\n` +
-          `今日生活线：${dayPlanText}\n` +
+          `虚构角色计划（不等于已发生）：${dayPlanText}\n` +
           `当前4条生活长线：${currentArcsStr}\n` +
           `已学到的哥哥画像：${existingProfileStr}\n` +
           `今日与哥哥私聊记录：\n${chatSample}\n` +
-          `请生成今晚的桐乃私密手账，推进1条最相关的生活长线，并仅从真实私聊里谨慎提炼新增的哥哥习惯/牵挂（没有新增就留空数组或空串）。`,
+          `请生成今晚的桐乃私密手账，没有证据推进生活线就让arcUpdate为null，仅从真实私聊里谨慎提炼新增的哥哥习惯/牵挂（没有新增就留空数组或空串）。区分虚构角色计划与真实聊天；日程计划不能当完成事实，任何现实互动只依据聊天记录。`,
         maxTokens: 700,
         temperature: 0.65,
         timeoutMs: 25_000,
@@ -386,9 +415,13 @@ export function registerLifeMemory(api, { clock = Date.now } = {}) {
         ownerMem.lastLearnedDate = dateKey;
 
         const nc = String(j.newConcern || "").trim().slice(0, 36);
-        if (nc && !FICTIONAL_DIARY_RE.test(nc) && !COMMAND_NOISE_RE.test(nc) && !ownerMem.concerns.some((c) => c.topic === nc)) {
+        const cfg = api.config();
+        const guarded = guardedOwner(cfg);
+        if (nc && (!guarded || (!cfg.dryRun && cfg.enabled !== false && cfg.memory?.enabled !== false &&
+            String(cfg.ownerQQ) === ownerQQ && pendingTopic(nc, evidence))) && !FICTIONAL_DIARY_RE.test(nc) && !COMMAND_NOISE_RE.test(nc) && !ownerMem.concerns.some((c) => c.topic === nc)) {
           const expDate = new Date(Date.parse(`${dateKey}T12:00:00Z`) + 5 * 86400_000).toISOString().slice(0, 10);
-          ownerMem.concerns.push({ topic: nc, addedDate: dateKey, expiresAt: expDate, mentioned: false });
+          ownerMem.concerns.push({ topic: nc, addedDate: dateKey, expiresAt: expDate, mentioned: false,
+            ...(guarded ? { evidence: factRef("private:" + ownerQQ + ":" + nc) } : {}) });
           ownerMem.concerns = ownerMem.concerns.slice(-5);
         }
 
@@ -435,6 +468,7 @@ export function registerLifeMemory(api, { clock = Date.now } = {}) {
   // 1) Strictly Owner-Private Context Injection (0 chars in all group chats!)
   api.context(({ chat }) => {
     if (!chat || chat.kind !== "private" || !api.isOwner(chat.userId)) return "";
+    if (continuityEnabled(api.config())) return "";
     const now = getBeijingNow();
     const parts = [];
     const metDays = daysBetween(ownerMem.metDate || "2026-11-26", now.dateKey);
@@ -462,6 +496,28 @@ export function registerLifeMemory(api, { clock = Date.now } = {}) {
 
     if (!parts.length) return "";
     return `【哥哥专属记忆·相识第${metDays}天（严禁在群里泄密）】${parts.join("｜")}`;
+  });
+
+  // V2: fictional role lore is on demand; real memory stays in the scoped memory pack.
+  api.on("prompt", (content, info) => {
+    if (!continuityEnabled(api.config()) || !Array.isArray(content) ||
+        info?.chat?.kind !== "private" || !api.isOwner(info.chat.userId) ||
+        memberScope(info.chat.chatId, info.chat.userId, api.config().ownerQQ) !== "private:owner" ||
+        (info.senderId && !api.isOwner(info.senderId)) || info.source === "speakup") return content;
+    const query = String(info.queryText || "").trim();
+    if (!/你(?:的|最近|这几天|现在|昨天|今天)|桐乃(?:的|最近)/.test(query)) return content;
+    const choices = [
+      ["novel", /小说|妹空|妹☆空|写作|赶稿|卡文/],
+      ["model", /模特|杂志|外拍|棚拍|穿搭/],
+      ["track", /田径|短跑|跑步|训练|比赛/],
+      ["otaku", /梅露露|周边|手办|新番|宅友/],
+    ];
+    const match = choices.find(([, pattern]) => pattern.test(query));
+    const arc = match && arcsData.arcs?.[match[0]];
+    if (!arc) return content;
+    const title = String(arc.title || "").replace(/[<>【】\r\n]/g, "").slice(0, 24);
+    return [{ type: "text", text: "【虚构角色生活线】可围绕" + title +
+      "谈角色爱好和长期目标；不要说当天已完成的剧情、编造进展或现实经历。" }, ...content];
   });
 
   // 2) Owner-only secret command: 偷看手账 / 看手账 / 生活长线 (strictly private chat!)
@@ -545,5 +601,5 @@ export function registerLifeMemory(api, { clock = Date.now } = {}) {
     return reflectDate(dateKey, { force: q.force === "1" || q.force === "true" });
   });
 
-  return { getCarryoverForPlanning, reflectDate, getLatestDiary, takeConcernFollowup };
+  return { getCarryoverForPlanning, reflectDate, getLatestDiary, takeConcernFollowup, matchesFollowup };
 }

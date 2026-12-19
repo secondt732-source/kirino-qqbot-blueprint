@@ -8,10 +8,23 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "
 import { dirname } from "node:path";
 import { askLiteJson } from "./sf-lite.mjs";
 import { inTimeWindow, timeWindows } from "./time-windows.mjs";
+import { registerOwnerSpeakup } from "./owner-speakup.mjs";
 import { VOICE_REPLY_HINT, voiceReplySettings } from "./voice-replies.mjs";
 import { localSceneTime, schoolDay, transitionHint } from "./scene-clock.mjs";
 
 const KIRINO_MOOD_FLOOR = 44;
+const continuityEnabled = (cfg) => cfg.ext?.["kirino-chat"]?.lifeContinuityV2Enabled === true;
+const PUBLIC_TOPICS = [
+  "聊近期动画或作品口味，不假设看过具体作品",
+  "聊穿搭或运动的喜好，不叙述当天发生的事",
+  "聊手办周边或游戏感兴趣的类型，不编造购买经历",
+  "顺着群里最近的话题发表一个简短的看法",
+];
+const SURFACE_TOPICS = [
+  "聊穿搭、颜色或季节偏好",
+  "聊运动或普通日常兴趣，不编造当天经历",
+  "顺着群里最近的话题说一句，保持公开礼貌",
+];
 
 const SLOT_ORDER = [
   "early_morning",
@@ -57,7 +70,7 @@ const GROUP_SPEAKUP_ANGLES = [
   "傲娇吐槽一句今天千叶天气和穿搭，顺手问群里都在摸鱼干嘛",
 ];
 
-const KNOWN_L2_GROUPS = new Set(["<GROUP_ID_1>", "<GROUP_ID_2>"]);
+const KNOWN_L2_GROUPS = new Set(["<GROUP_ID_6>", "<GROUP_ID_4>", "<GROUP_ID_1>", "<GROUP_ID_5>", "<GROUP_ID_2>", "<GROUP_ID_3>"]);
 const SURFACE_SPEAKUP_ANGLES = [
   "开朗自然地分享一句刚拍完杂志外景或练完田径有点小累但挺充实的日常",
   "随口聊聊今天千叶的天气、穿搭或者路过甜品店看到的新品，顺便问大家今天在忙什么",
@@ -115,6 +128,38 @@ function stabilizeKirinoMood(moodFile, logFn) {
       if (logFn) logFn(`[circadian v4] 桐乃元气韧性校准: mood ${cur} -> ${next}`);
     }
   } catch {}
+}
+
+// A role schedule is background, not evidence of what already happened.
+// Match the whole direct question, not a character's name or a quoted scene.
+function dailyQuestion(text) {
+  const q = text.trim().replace(/[啊呀啦呢吗吧？！?!。~～\s]+$/u, "")
+    .replace(/^(?:喂|桐乃)[，,\s]*/u, "").replace(/^你/u, "");
+  if (/^(?:为什么|怎么|咋)(?:这么晚|这么久|现在|才|一直|还|都|不|没|才肯|这么慢){1,4}回(?:我|消息|我消息)?$/u.test(q)) return "delay";
+  if (/^(?:刚刚|刚才|今天|昨天|昨晚|上午|下午|晚上|之前)(?:你)?(?:都|又|在)?(?:做|干|忙|去|穿)(?:了)?(?:什么|啥|嘛|哪儿|哪里|哪)(?:去了|了|去)?$/u.test(q) ||
+      /^(?:你)?(?:今天|下午|晚上)?(?:有|要|去)(?:训练|上课|拍摄|外拍|赶稿)(?:了)?$/u.test(q)) return "plan";
+  if (/^(?:现在|这会儿?|今天)?(?:你)?(?:正在|在)?(?:(?:干|忙|做|穿)(?:什么|啥|嘛)|哪儿?|哪里|什么穿搭)$/u.test(q)) return "now";
+  return "";
+}
+
+// Direct daily questions must not turn unverified virtual schedules into a
+// factual account. Keep other conversation and character plans untouched.
+export function guardDailyReply(reply, query, reliableScene = false) {
+  const kind = dailyQuestion(String(query || ""));
+  if (!kind || typeof reply !== "string") return reply;
+  const pieces = reply.split(/(?<=[。！？!?])|\n+/u).map(x => x.trim()).filter(Boolean);
+  const intent = /(?:想|打算|准备|计划|考虑|要不要|可以|想聊|想找)/u;
+  const claim = /(?:刚(?:刚|才)?|昨晚|昨天|今天|这两天|在家|刚看到|才看到|没注意|忘了回|忙着|耽误|熬了|补番|打(?:了)?游戏|玩(?:了|过|两|一)?游戏|新买|买了|到了|到货|追了|看完|看了|刚看|赶稿|拍摄|跑步|训练|上课|放学|出去|逛街|吃饭|睡着)/u;
+  const completed = /(?:刚(?:刚|才)?.{0,16}(?:完|了)|昨(?:晚|天)|已经|终于|完了|买了|到了|看了|熬了|归来|回来了)/u;
+  const safe = pieces.filter(line => {
+    if (kind === "now" && reliableScene) return !completed.test(line);
+    return !claim.test(line) || ((kind === "now" || kind === "plan") && intent.test(line) && !completed.test(line));
+  });
+  if (safe.length === pieces.length) return reply;
+  if (kind === "delay") return safe.length && safe[0].length <= 45 && /等|久|晚|回|继续|接着|刚才说到哪/u.test(safe[0]) ? safe[0] : "让你等久啦，接着说呗。";
+  if (safe.length && safe.some(line => intent.test(line))) return safe.join(" ");
+  if (kind === "now") return "想找点有意思的聊，你来得正好。";
+  return "想找点好玩的聊聊，别光问我啦。";
 }
 
 const SPEAKUP_PROMPT_RE = /冷场|主动|搭话|好久没说话|发一条|闲聊开场|speakup|破冰|打个招呼/i;
@@ -296,8 +341,8 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
       const ms = getTodayMilestone(now, milestoneFile);
       const msNote = ms ? `【今日节日/纪念日：${ms.name}】${ms.note}` : "";
       const carry = lifeMem?.getCarryoverForPlanning?.() || {};
-      const carryNote = carry.carryover ? `【最近手账延续事项（北京时间 ${carry.latestDate}）】${carry.carryover}` : "";
-      const arcNote = carry.arcSummary ? `【当前4条持续生活长线】${carry.arcSummary}` : "";
+      const carryNote = !continuityEnabled(cfg) && carry.carryover ? `【最近手账延续事项（北京时间 ${carry.latestDate}）】${carry.carryover}` : "";
+      const arcNote = carry.arcSummary ? `【当前4条虚构角色生活长线】${carry.arcSummary}` : "";
 
       const j = await askLiteJson({
         system:
@@ -311,7 +356,8 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
           `角色日期 ${now.dateKey}（${season}，${now.dayLabel}，季节安排：${cal}）。` +
           `${weatherNote}${msNote}${carryNote}${arcNote}` +
           (noClasses ? "当天安排普通非课堂场景，禁止写教室、课间、上课和放学，可以写外拍、跑步或赶稿。" : "按平常教学日安排玄关出门、课间、午休、田径或拍摄等活动。") +
-          "请生成连续、真实、无OOC的8时段双面日程（每项 place<=14字, activity<=28字, brotherHook<=24字，每段带和哥哥的自然互动钩子）。",
+          "请生成连续、真实、无OOC的8时段双面日程（每项 place<=14字, activity<=28字, brotherHook<=24字，每段带和哥哥的自然互动钩子）。" +
+          (continuityEnabled(cfg) ? "这是虚构角色的计划，不代表真实发生；不带入哥哥现实生活、私聊或未证实的共同经历。" : ""),
         maxTokens: 1100,
         temperature: 0.72,
         timeoutMs: 20_000,
@@ -350,8 +396,11 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
   }
 
   loadPlan();
-  stabilizeKirinoMood(aurabotPath(api, "mood.json"), (m) => api.log.info(m));
-  api.every(10 * 60_000, () => stabilizeKirinoMood(aurabotPath(api, "mood.json"), (m) => api.log.info(m)), "桐乃元气情绪韧性校准");
+  const stabilize = () => {
+    if (api.config().mood?.enabled !== false) stabilizeKirinoMood(aurabotPath(api, "mood.json"), (m) => api.log.info(m));
+  };
+  stabilize();
+  api.every(10 * 60_000, stabilize, "桐乃元气情绪韧性校准");
   const recentConsults = [];
   let groupAngleCursor = 0;
   api.later(4000, () => ensureDailyPlan(false));
@@ -372,12 +421,20 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
       (!senderId || api.isOwner(senderId));
     const slot = sceneSlot(now);
     const noClasses = calendar(now) !== "school";
-    const plan = ownerPrivate ? getLivePlan(now) : fallbackSlots(noClasses, now.dateKey);
-    const scene = replyScene(slot, { isWeekend: noClasses, activity: plan.slots?.[slot]?.activity, ownerPrivate });
+    const unified = continuityEnabled(api.config());
+    // Share only the coarse fictional scene class, never raw private plan contents.
+    const plan = unified ? currentPlan(now) : ownerPrivate ? getLivePlan(now) : fallbackSlots(noClasses, now.dateKey);
+    if (unified && (!plan || plan.generatedBy === "fallback")) {
+      return { filming: false, keepReply: true, hint: "【角色虚构日程】今日没有可靠角色日程，聊通常爱好或计划即可，不编已发生的活动。" };
+    }
+    const scene = replyScene(slot, { isWeekend: noClasses, activity: plan?.slots?.[slot]?.activity, ownerPrivate });
     const minutes = api.config().ext?.["kirino-chat"]?.sceneTransitionMinutes;
     const transition = !modern() || scene.filming ? "" :
-      transitionHint(now, plan.slots, !noClasses, Number.isInteger(minutes) ? Math.max(0, Math.min(30, minutes)) : 20);
-    return transition ? { ...scene, hint: transition } : scene;
+      transitionHint(now, plan.slots || {}, !noClasses, Number.isInteger(minutes) ? Math.max(0, Math.min(30, minutes)) : 20);
+    const result = transition ? { ...scene, hint: transition } : scene;
+    if (!unified) return result;
+    return { ...result, hint: result.hint ? "【虚构角色当前场景】" + result.hint.replace(/^【[^】]+】/, "") +
+      "；只作角色状态，不声称现实经历或当天已完成事件。" : "" };
   }
 
   // 1. Lightweight date+weekday anchor only (never spam schedule/outfit/filming into ordinary chat)
@@ -392,9 +449,25 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
     return ms ? `${dateTag}｜🎉今日:${ms.name}(${ms.note})` : dateTag;
   });
 
+  api.on("reply", (text, info) => {
+    if (!continuityEnabled(api.config()) || !dailyQuestion(String(info?.userText || ""))) return text;
+    const id = String(info?.chatId || "");
+    const chat = id.startsWith("private:") ? { kind: "private", chatId: id, userId: id.slice(8) } :
+      id.startsWith("group:") ? { kind: "group", chatId: id, groupId: id.slice(6) } : null;
+    const scene = chat ? replyMode(chat, chat.userId || "", sceneTime(clock())) : null;
+    const reliable = Boolean(scene?.hint && !/没有可靠角色日程/u.test(scene.hint));
+    return guardDailyReply(text, info?.userText, reliable);
+  });
+  const ownerPrompt = registerOwnerSpeakup(api, lifeMem, clock, (chat, at) => {
+    const now = sceneTime(at);
+    return sceneSlot(now) !== "deep_sleep" && !replyMode(chat, "", now).filming;
+  });
+
   // 2. SpeakUp living seed + Brother private-only voice easter egg
   api.on("prompt", (content, info) => {
     if (!Array.isArray(content) || !info?.chat || info.chat.kind === "system") return content;
+    const guarded = ownerPrompt(content, info);
+    if (guarded !== undefined) return guarded;
     const joined = content.filter((c) => c?.type === "text").map((c) => c.text || "").join(" ");
     const at = clock();
     const config = api.config();
@@ -408,10 +481,16 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
     const curSlot = plan.slots?.[slotId] || {};
     const hints = [];
     const scene = replyMode(info.chat, info.senderId, now);
-    const askedSchedule = /(?:你在干嘛|在干什么|干嘛呢|忙什么呢|你在哪|在哪呢|穿什么|今天穿啥|什么穿搭)/.test(
-      String(info?.queryText || joined)
-    );
-    if (scene.hint && askedSchedule) {
+    const unified = continuityEnabled(config);
+    const scheduleQuery = String(info?.queryText || (unified ? "" : joined));
+    const question = unified ? dailyQuestion(scheduleQuery) : "";
+    if (question === "delay") {
+      hints.push("【回应】先接对方等消息这件事，不编造迟回的原因或行踪。");
+    } else if (question === "plan") {
+      hints.push("【虚构角色日常】可以谈角色兴趣或计划，但计划不等于已经发生，不捏造今天经历或共同经历。");
+    } else if (question === "now") {
+      hints.push(scene.hint || "【角色状态】随口聊此刻的心情或打算，不补写刚发生的事。");
+    } else if (!unified && scene.hint && /(?:你在干嘛|在干什么|干嘛呢|忙什么呢|你在哪|在哪呢|穿什么|今天穿啥|什么穿搭|今天(?:都)?(?:做|干|忙)(?:了)?什么)/.test(scheduleQuery)) {
       hints.push(scene.hint);
     }
 
@@ -422,7 +501,14 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
     if (followup) {
       hints.push("【续话题】顺口问后来怎样了，用自己的话。「" + followup + "」");
     } else if (!scene.filming && (info.source === "speakup" || (!info.senderId && SPEAKUP_PROMPT_RE.test(joined)))) {
-      if (isPrivateOwner) {
+      if (unified && isPrivateOwner) {
+        hints.push("【主动搭话】优先接上真实未完话题或共同兴趣；没有自然话头可以沉默，不虚构刚发生的事或凭空发起人生咨询。");
+      } else if (unified) {
+        const gid = String(info.chat.chatId || "").replace(/^group:/, "");
+        const pool = KNOWN_L2_GROUPS.has(gid) ? PUBLIC_TOPICS : SURFACE_TOPICS;
+        const angle = pool[groupAngleCursor++ % pool.length];
+        hints.push("【主动搭话】" + angle + "；只说一两句话，没有合适话头可以沉默。");
+      } else if (isPrivateOwner) {
         if (Math.random() < 0.45) {
           const allArcs = getMergedConsultArcs(api);
           const pool = allArcs.filter((x) => !recentConsults.includes(x));

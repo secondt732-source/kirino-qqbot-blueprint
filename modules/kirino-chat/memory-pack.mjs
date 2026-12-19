@@ -4,6 +4,8 @@ import { beijingDay, PRIORITY_COUNT, PRIORITY_VALUE_LIMIT, safeDisplayName, safe
 import { activeProfileFact, factText, profileLearningEnabled, strictProfileAlias, strictProfileText } from "./profile-facts.mjs";
 
 export const PACK_LIMIT = 320;
+const VECTOR_LIMIT = 12;
+const LEXICAL_SLOTS = 8;
 const COOLDOWN = 2 * 3600_000;
 const HEAD = "【记忆资料，仅供参考】";
 const RECALL_STYLE = "记结论，用自己的话，可说记不准；别复述原话、日期或主动汇报。";
@@ -25,6 +27,25 @@ export function lexicalSimilarity(query, text) {
   const b = grams(s);
   const common = [...a].filter((token) => b.has(token)).length;
   return 2 * common / (a.size + b.size);
+}
+
+// Choose only from already scoped, eligible facts. Keep room for newer
+// paraphrases, and use stable ties so repeated prompts reuse cached vectors.
+function shortlist(items) {
+  if (items.length <= VECTOR_LIMIT) return items;
+  const newest = (a, b) => b.at - a.at;
+  const matches = items.filter((item) => item.lexical > 0)
+    .sort((a, b) => b.lexical - a.lexical || newest(a, b));
+  const selected = new Map();
+  for (const item of matches) {
+    selected.set(item.text, item);
+    if (selected.size === LEXICAL_SLOTS) break;
+  }
+  for (const item of [...items].sort(newest)) {
+    selected.set(item.text, item);
+    if (selected.size === VECTOR_LIMIT) break;
+  }
+  return [...selected.values()];
 }
 
 function cosine(a, b) {
@@ -111,7 +132,7 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     vectorSkippedRounds: 0, injectedRounds: 0, injectedCharacters: 0,
   };
 
-  async function vectorScores(query, items) {
+  async function vectorScores(query, items, humanTurn) {
     if (!items.length || !safeMemoryText(query, 120)) return { state: "skipped" };
     let vector = embed;
     if (!vector) {
@@ -122,7 +143,7 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
         vector = (texts) => vectorEngine.embed(texts);
       } catch { return { state: "failed" }; }
     }
-    const candidates = items.slice(0, 12);
+    const candidates = humanTurn ? shortlist(items) : items.slice(0, VECTOR_LIMIT);
     const texts = [...new Set([query, ...candidates.map((item) => item.text)])];
     const missing = texts.filter((text) => !embeddings.has(text));
     if (missing.length) {
@@ -208,6 +229,7 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     const profileFacts = profileItems(profile, scope, time, v2 && Boolean(group));
     const facts = [...new Map([...fromDb, ...profileFacts].filter((item) =>
       !store.blockedText(item.scope, item.text) && safeMemoryText(item.text)).map((item) => [itemKey(item), item])).values()];
+    for (const [key, session] of pendingReminders) if (session.at + 180_000 <= time) pendingReminders.delete(key);
     const priority = [];
     const reminders = [];
     const tabooTopics = [];
@@ -233,10 +255,11 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
       }
     }
     for (const [key, deadline] of shownAt) if (deadline <= time) shownAt.delete(key);
-    for (const [key, session] of pendingReminders) if (session.at + 180_000 <= time) pendingReminders.delete(key);
 
     const ordinary = query ? facts.filter((item) => !["taboo", "promise"].includes(item.kind) && !mandatoryText.has(normalizedText(item.text))) : [];
-    const { state: vectorState, scores: vectors } = await vectorScores(query, ordinary);
+    const humanTurn = cfg.ext?.["kirino-chat"]?.humanTurnV2Enabled === true;
+    const pool = humanTurn ? ordinary.map((item) => ({ ...item, lexical: lexicalSimilarity(query, item.text) })) : ordinary;
+    const { state: vectorState, scores: vectors } = await vectorScores(query, pool, humanTurn);
     metrics.rounds++;
     if (vectorState === "skipped") metrics.vectorSkippedRounds++;
     else metrics.vectorEligibleRounds++;
@@ -251,9 +274,9 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     }
     const configuredMin = Number(api.config()?.ext?.["kirino-chat"]?.vectorMinScore);
     const minVectorScore = Number.isFinite(configuredMin) && configuredMin >= 0.30 && configuredMin <= 0.90 ? configuredMin : 0.60;
-    const scored = ordinary.map((item) => {
+    const scored = pool.map((item) => {
       const semantic = vectors?.get(item.text) || 0;
-      const lexical = lexicalSimilarity(query, item.text);
+      const lexical = humanTurn ? item.lexical : lexicalSimilarity(query, item.text);
       const relevant = Math.max(semantic >= minVectorScore ? semantic : 0, lexical);
       const importance = item.kind === "preference" ? 0.6 : 0.4;
       const freshness = Math.max(0, 1 - Math.max(0, time - item.at) / (90 * DAY));

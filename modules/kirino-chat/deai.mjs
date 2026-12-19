@@ -1,3 +1,4 @@
+import { naturalDialogueEnabled, NATURAL_VOICE_RULE } from "./natural-dialogue.mjs";
 import { beijingHour, deepSleepBehaviorEnabled, inTimeWindow, timeWindows } from "./time-windows.mjs";
 import { askLite } from "./sf-lite.mjs";
 import { eligibleVoiceText, VOICE_REPLY_HINT } from "./voice-replies.mjs";
@@ -88,10 +89,39 @@ export function inspectAiFlavor(text) {
   return { chars, sents, hits, hasMd, hasUrl, hasCode, hasVoice, hasDoubleBubble };
 }
 
-export function cleanAiFlavor(text, mode = "daily", { spacePunctuation = true } = {}) {
+/** Daily QQ typography, not semantic rewriting. Preserve questions, emotion,
+ * quotes/code/URLs, long explanations, technical values and voice audio. */
+export function softenDailyPunctuation(text) {
+  const original = String(text ?? "");
+  if (/\x60\x60\x60/.test(original)) return original;
+  return original.split(/(\n|\|\|\|)/u).map((part, i) => {
+    if (i % 2 || !part.trim() || /https?:\/\/|\x60|<\/?voice\b/i.test(part)) return part;
+    const tags = /<[^>]+>/gu;
+    if ([...part.replace(tags, "").trim()].length > 60) return part;
+    // Drop only a sentence-final full stop outside a quotation. Keep meaningful
+    // mid-sentence separation and expressive punctuation such as ? ! and ….
+    let out = part.replace(/。(?=\s*(?:(?:<face:[^>]+>|<sticker:[^>]+>|\[(?:白眼|笑哭|捂脸|无语|表情)\])\s*)*$)/u, "");
+    const visible = out.replace(tags, "").trim();
+    if ([...visible].length <= 28 && !/[「」“”‘’《》【】()（）\d、；：]/u.test(visible) &&
+        (visible.match(/，/gu) || []).length === 1 && /^[^，。！？!?…]{2,}，[^，。！？!?…]{2,}[！？!?…]?$/u.test(visible)) {
+      out = out.replace("，", " ");
+    }
+    return out;
+  }).join("");
+}
+
+export function cleanAiFlavor(text, mode = "daily", { spacePunctuation = true, preserveMeaning = false } = {}) {
   const original = String(text || "");
   if (!original.trim()) return original;
   if (mode === "guide" || mode === "serious") return original.trim();
+
+  // V2: pacing belongs in generation. Never shorten by sentence count, remove
+  // words from the middle of a sentence, or flatten lists, quotes and code.
+  if (preserveMeaning) {
+    const plain = original.trim();
+    if (!spacePunctuation || MD_RE.test(plain) || /[「」“”‘’《》`\n]|https?:\/\/|<[^>]+>/.test(plain)) return plain;
+    return plain.replace(/[，。]+/g, " ").trim() || plain;
+  }
 
   const kept = [];
   let work = original.replace(SPECIAL_TAG_RE, (m) => {
@@ -226,6 +256,18 @@ export function replyDelayMs({ chatId, chars, impression = 55, angry = false, id
   return Math.min(group ? 2200 : 3000, Math.round(structure * (0.82 + random() * 0.36)));
 }
 
+// In a pure compliment, preserve the model's own acknowledgment but drop a
+// gratuitous photography explanation. This is deliberately narrow: questions,
+// media/code, and other substantive utterances are never shortened here.
+export function groundPhotoCompliment(reply, query) {
+  const input = String(query ?? "").trim();
+  if (!/^(?:你的|桐乃的|你这张)照片(?:真的|真|很|太|特别|挺)?(?:好看|漂亮|不错|好棒)[！!。～~\s]*$/u.test(input)) return reply;
+  const text = String(reply ?? "");
+  if (/[<>\n]|https?:\/\/|\|\|\|/.test(text)) return reply;
+  const match = text.match(/^((?:谢谢(?:夸奖|你)?|谢啦|谢了)(?:呀|啦|哦|啊)?)[，。！？!?,\s]+(?:不过|其实|主要|就是|也就是|那是)?[\s\S]{0,80}(?:摄影师|光线|角度|随手拍|普通拍|认错人|拍得)[\s\S]*$/u);
+  return match ? match[1] : reply;
+}
+
 export function registerDeAi(api, { bond, relationship, noteCleaning, clock = Date.now, wait = sleep, random = Math.random } = {}) {
   const lastChatAt = new Map();
   const stats = {
@@ -242,8 +284,8 @@ export function registerDeAi(api, { bond, relationship, noteCleaning, clock = Da
   });
 
   // 静态规则（严禁每轮随机变动，确保 DeepSeek 前缀缓存稳定命中且不向会话重复写入 system/message）
-  api.rule(() => [
-    "【桐乃内核】先辨关系档位(L0/L2/L3)；保持 14 岁辣妹鲜活感：聊到动漫/游戏/穿搭/可爱东西放开臭美或上头，被夸会得意也会心虚，炸毛/得意时自然用「！」「！？」，别每句都「别……」冷拒也别用「倒是/挺……的/还挺」评委腔，不用「笑死/阴间/家人们/绝绝子」网梗；群里多条消息合并时一轮只挑 1 个最值得接的话题回，绝不同时 @ 两个人挨个点名，闲聊别写 1. 2. 编号攻略体；熟人/哥哥心软反差时善用 ||| 拆两条短气泡；绝不自称「本小姐」，说完直接停不加客服反问。",
+  api.rule(() => naturalDialogueEnabled(api.config()) ? [NATURAL_VOICE_RULE] : [
+    "【桐乃内核】先辨关系档位(L0/L2/L3)；保持 14 岁辣妹鲜活感：聊到动漫/游戏/穿搭/可爱东西放开臭美或上头，被夸会得意也会心虚，炸毛/得意时自然用「！」「！？」，别每句都「别……」冷拒也别用「倒是/挺……的/还挺」评委腔，不用「笑死/阴间/家人们/绝绝子」网梗；群里多条消息合并时一轮只挑 1 个最值得接的话题回，绝不同时 @ 两个人挨个点名，闲聊别写 1. 2. 编号攻略体；熟人/哥哥心软反差时善用 ||| 拆两条短气泡；绝不自称「本小姐」，语气词表达情绪就好，不必每句加“啊”“哈”“哼”，连续几轮避免相同起手和句尾；说完直接停不加客服反问。",
   ]);
 
   // ── 3-Layer Anti-Exploit Shield (防谐音/笔名/外号/复读/语音占便宜) ──
@@ -443,14 +485,15 @@ export function registerDeAi(api, { bond, relationship, noteCleaning, clock = Da
   });
 
 const VOICE_EXTRACT_RE = /<voice>([\s\S]*?)<\/voice>/i;
-async function ensureVoiceCnSubtitle(text, api, ownerPrivate, spacePunctuation) {
+async function ensureVoiceCnSubtitle(text, api, ownerPrivate, spacePunctuation, v2) {
   const vm = String(text || "").match(VOICE_EXTRACT_RE);
   if (!vm) return text;
   const outside = String(text).replace(/<voice>[\s\S]*?<\/voice>/gi, "").replace(/\|\|\|/g, "").trim();
   const cnCount = (outside.match(/[\u4e00-\u9fff]/g) || []).length;
   if (cnCount >= 2) return text; // Already has Chinese companion line!
 
-  const ja = eligibleVoiceText(vm[1], ownerPrivate);
+  if (v2 && VOICE_EXTRACT_RE.test(text.slice(vm.index + vm[0].length))) return text;
+  const ja = eligibleVoiceText(vm[1], ownerPrivate, { requireKana: v2 });
   if (!ja) return text;
 
   const zh = await askLite({
@@ -482,10 +525,14 @@ async function ensureVoiceCnSubtitle(text, api, ownerPrivate, spacePunctuation) 
     const guarded = guardExploitReply(text, chatId);
     const ownerPrivate = isOwnerPrivate(chatId);
     const keepSurfacePunct = cfg.ext?.["kirino-chat"]?.preserveSurfacePunctuation === true;
-    const spacePunctuation = !tuned || !keepSurfacePunct || familiarOutbound(chatId, turn, cfg.ownerQQ);
+    const natural = naturalDialogueEnabled(cfg);
+    const spacePunctuation = natural ? false : !tuned || !keepSurfacePunct || familiarOutbound(chatId, turn, cfg.ownerQQ);
     const draft = sanitizeAddress(guarded, chatId);
-    const shaped = cleanAiFlavor(draft, mode, { spacePunctuation });
-    const cleaned = mode === "daily" ? await ensureVoiceCnSubtitle(shaped, api, ownerPrivate, spacePunctuation) : shaped;
+    const v2 = cfg.ext?.["kirino-chat"]?.humanTurnV2Enabled === true;
+    const grounded = v2 && mode === "daily" ? groundPhotoCompliment(draft, info?.userText) : draft;
+    const shaped = cleanAiFlavor(grounded, mode, { spacePunctuation, preserveMeaning: natural || v2 });
+    const withSubtitle = mode === "daily" ? await ensureVoiceCnSubtitle(shaped, api, ownerPrivate, spacePunctuation, v2) : shaped;
+    const cleaned = mode === "daily" && natural ? softenDailyPunctuation(withSubtitle) : withSubtitle;
 
     stats.totalReplies++;
     if (before.hits.length) stats.rawBlacklistHits++;

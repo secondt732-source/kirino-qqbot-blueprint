@@ -4,6 +4,8 @@ import { activeProfileFact, profileLearningEnabled, strictProfileAlias } from ".
 import { familiarOutbound, outboundModeFor, outboundModesEnabled } from "./outbound-mode.mjs";
 
 import { registrationFor } from "./registration.mjs";
+import { cleanFinalReply, guardReplyItems } from "./final-reply-guard.mjs";
+import { naturalDialogueEnabled, naturalPersona, NATURAL_FORMAT } from "./natural-dialogue.mjs";
 
 const { version } = JSON.parse(readFileSync(new URL("./module.json", import.meta.url), "utf8"));
 const files = [
@@ -26,7 +28,8 @@ export function smartBubbleLimit(items, info, turn, ownerQQ) {
   const texts = items.filter((item) => item.kind === "text");
   if (texts.length < 2) return items;
   const targets = new Set(texts.filter((item) => item.replyTo).map((item) => item.replyTo));
-  if (!info && (texts.length !== items.length || targets.size > 1)) return items;
+  // Never attribute distinct replies to the same recipient merely to reduce bubble count.
+  if (targets.size > 1 || (!info && texts.length !== items.length)) return items;
   if (texts.length === 2 && (!info || familiarOutbound(info.chatId, turn, ownerQQ))) {
     const len0 = String(texts[0].value || "").trim().length;
     const len1 = String(texts[1].value || "").trim().length;
@@ -107,9 +110,13 @@ export default {
       if (module.status === "rejected") throw module.reason;
       return module.value[handler](child, ...args);
     });
+    registry.start("final-reply-guard", (child) => { child.on("reply", cleanFinalReply); child.on("reply/items", guardReplyItems); });
     registry.start("dialogue-rules", (child) => {
+      child.on("rules", rules => rules + "\n- 只发送给对方看的最终聊天正文。不要输出推理、英文自我纠错、格式检查、候选草稿或对 QQ 表情标签的讨论；这些过程绝不能混进回复。");
+      child.on("persona", (text) => naturalPersona(text,child.config()));
       child.on("rules", (rules) => rules.replace(
         /- 像真人打字一样，一句一行[^\n]*/,
+        naturalDialogueEnabled(child.config()) ? NATURAL_FORMAT :
         outboundModesEnabled(child.config())
           ? "- 日常闲聊以 4–14 字为主，吐槽/安利/拌嘴可用 12–28 字。L0–L1 一条，熟人才可用 ||| 拆成两条。查攻略、查数据和严肃回复按事实写完整，可保留格式。"
           : "- 随口回复以 4–14 字短句为主，吐槽/安利/拌嘴可自然说到 12–28 字；傲娇反差或炸毛时可用一次 ||| 拆成最多两条短气泡，极少用颜文字。认真查资料时可写清楚。"

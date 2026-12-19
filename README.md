@@ -1,8 +1,10 @@
-# Kirino QQ Bot — 高保真二次元拟人陪伴型 QQ 机器人重构蓝图
+# Kirino QQ Bot · 高坂桐乃 QQ 陪伴机器人
 
-> **部署技术栈** · SnowLuma + Linux QQNT · DSH + Aurabot · DeepSeek · SiliconFlow · MiniMax Speech-2.8-HD · Typst 0.15
->
-> 本仓库为**可直接从零一键重构**的完整脱敏工程蓝图：保留全部生产级模块源码、Typst 杂志排版模板、人设 Prompt、混合模型路由配置与安装脚本；所有服务器 IP、QQ 号、群号、API Key、Cookie、Token 均已脱敏为显式 `<PLACEHOLDER>`。
+基于 Aurabot 和 OneBot v11 的中文 QQ 机器人。桐乃可以在群里接话、聊番、读图和听语音，也能在私聊里续接之前的话题。群友档案按群和发言人分开，主人手账只用于核验后的主人私聊。
+
+**当前版本** · 对话 7.0.10 · 感知 1.2.6 · 日报 2.1.1 · 人设 1.0.8
+
+本仓库提供六个用户模块、脱敏人设、配置示例和部署脚本。生产宿主另有定制，部署前请核对 [运行快照](SNAPSHOT.md) 和 [部署与恢复](docs/deployment-operations.md)。私有配置、聊天记录和运行数据不随仓库分发。
 
 ---
 
@@ -19,7 +21,6 @@ flowchart TB
     QwenLite["SiliconFlow · Qwen3-30B-A3B (追问裁判/黑话/日报分析/日程/记忆)"]
     QwenVL["SiliconFlow · Qwen3-VL-30B (表情包识图打标)"]
     BGE["SiliconFlow · BAAI/bge-m3 (记忆向量检索)"]
-    ZImg["SiliconFlow · Z-Image-Turbo (AI 生图)"]
     STT["SiliconFlow · SenseVoiceSmall (QQ 语音转文字+情绪)"]
   end
 
@@ -32,15 +33,13 @@ flowchart TB
     CV --> FF
   end
 
-  subgraph Core["6 个精简模块 · 清晰 LLM 工具"]
-    KC["kirino-chat v6.5.0 (核心拟人/生活线/好感/防护/重连补漏/省钱/体检)"]
-    KP["kirino-perception v1.1.0 (图文/链接/GIF/B站/转发/语音转写)"]
-    KA["kirino-ambient v1.0.0 (复读/社交雷达/主动戳/BGM)"]
-    MEM["memory v1.1.5 (四层作用域存储 + 健康/真人感总览)"]
-    GD["group-daily v2.1.0 (SXP-Simon 4分析器 + Typst 杂志日报)"]
-    RM["kirino-remind v1.0.0 (自然语言傲娇闹钟 + 哥哥语音提醒)"]
-    ACG["acg-master / kirino-remind"]
-    FUN["poke-pro / api-wallet"]
+  subgraph Core["6 个用户模块"]
+    KC["kirino-chat v7.0.10 · 对话与关系"]
+    KP["kirino-perception v1.2.6 · 多模态与作品资料"]
+    MEM["memory v1.1.5 · 分域记忆与健康总览"]
+    GD["group-daily v2.1.1 · 群日报与话题摘要"]
+    POKE["poke-pro · 戳一戳"]
+    WALLET["api-wallet · 费用面板"]
   end
 
   Aurabot <--> Models
@@ -75,87 +74,39 @@ kirino-qqbot-blueprint/
 ├── tools/
 │   └── kirino-panel-launcher.example.sh   # macOS 一键拉起 SSH 隧道 + 真假掉线探测 + 重启脚本模板
 └── modules/                               # 全部 6 个生产运行模块完整源码
-    ├── kirino-chat/                       # 核心大脑 v6.5.0（37 个子文件 + Typst 印象卡 + 315 颜文字库）
-    ├── kirino-perception/                 # 多模态感知桥 v1.1.0（图文/链接/B站/合并转发/语音转写）
-    ├── kirino-ambient/                    # 群聊氛围与整活 v1.0.0（复读/社交雷达/主动戳/BGM）
-    ├── memory/                            # 四层作用域记忆替换扩展 v1.1.5（含健康总览与真人感接口）
-    ├── group-daily/                       # 杂志级群聊深度日报 v2.1.0（Typst 0.15 + 4 并行 AI 分析器）
-    ├── kirino-remind/                     # 傲娇自然语言闹钟 v1.0.0（哥哥私聊附带 MiniMax 日语语音）
-    ├── acg-master/                        # BD2/二游 Wiki、萌娘百科、搜图识番、联网搜索
-    ├── kirino-play/                       # AniList 追番放送日历与追番清单
-    ├── meme-maker/                        # 12 款 QQ 头像表情包生成器
-    ├── quote-wall/                        # 「入典」群友语录墙（严格按群隔离）
-    ├── poke-pro/                          # 双向戳一戳（已关禁言与原始标签防泄露）
-    ├── meme-wiki/                         # 本地 SQLite 梗百科
-    ├── tieba-reader/                      # 贴吧只读巡逻与查帖
-    ├── api-wallet/                        # API 余额与账单可视化面板（DeepSeek 实时余额 + 硅基/MiniMax 记账）
-    └── community-contrib/                 # 桐乃灵魂共创与进化包（方案 A 每次先问后传 + 方案 C 社区进化包同步）
-community/
-└── community-pack.json                    # 官方审核发布的社区进化包（语感范例 / 防套路 / 人生咨询剧场）
-.github/
-└── ISSUE_TEMPLATE/community-contrib.yml   # 0 隐私脱敏共创投稿表单
+    ├── kirino-chat/                       # 核心大脑 v7.0.10
+    ├── kirino-perception/                 # 多模态与公开作品资料
+    ├── memory/                            # SQLite 与健康总览
+    ├── group-daily/                       # 杂志级群聊深度日报 v2.1.1
+    ├── poke-pro/                          # 戳一戳
+    └── api-wallet/                        # 费用面板
 ```
 
----
+## 3. 对话与模块
 
-## 🌸 桐乃灵魂共创计划（方案 A + 方案 C · 默认关闭 · 零隐私）
+### 3.1 核心对话
 
-使用本仓库搭建的每位开发者，都可以在 Web 面板的 **「桐乃共创与进化包」** 标签页中自主决定是否参与共创：
+- **接话** · [短期上下文](modules/kirino-chat/turn-context.mjs) 按会话和发言人保留最近几轮线索。多人同时发言时，避免把不同人的话拼成一个人的经历。
+- **语气** · [自然对话](modules/kirino-chat/natural-dialogue.mjs) 用人设正文指纹识别默认卡，保留自定义正文。日常短句可以省略句末句号，解题和正式解释保留必要格式。
+- **出站检查** · [回复守卫](modules/kirino-chat/final-reply-guard.mjs) 清理模型误发的草稿和推理标签，单独保护代码块。
+- **私聊连续性** · [主动话题](modules/kirino-chat/owner-speakup.mjs) 依赖主人身份和档案学习开关。示例配置默认关闭 `profileLearningV2Enabled`，启用前请阅读 [记忆作用域](docs/memory-scopes.md)。
 
-1. **首次询问 + 每次上传前必再询问（绝不偷偷上传）**
-   * 首次安装后默认**关闭上传**，系统会在面板顶部及主人私聊礼貌询问一次是否愿意加入共创。
-   * 即使选择 **「同意共创（每次上传前先问我）」**，系统也**绝不自动发包上传**：每周仅在本地用轻量模型把群聊片段蒸馏为 3–5 条抽象样本，并通过内置 PII 清洗器强制剔除一切 QQ 号、群号、手机号、邮箱、IP、网址、`@` 昵称与 API Key（**绝不读取私聊正文、哥哥专属记忆或私密手账**）。
-   * 每批次整理好后会私聊询问你，你可在 Web 面板**逐条预览、删掉任意一条**，确认无误后再点 **「一键打开 GitHub 投稿」** 提交至本仓库 Issue 审核。
-2. **共享什么数据能帮桐乃更像桐乃？**
-   * **防占便宜 / 谐音新攻击模式**（一人踩坑，全网免疫）
-   * **高保真桐乃神回复语感范例**（剥离人物私事，仅留抽象场景与台词）
-   * **OOC / AI 味翻车病例单**（持续迭代防 OOC 护栏）
-   * **原著风日常 / 人生咨询新剧本** + **纯数值匿名遥测**
-3. **社区进化包自动同步（方案 C）**
-   * 无论是否参与投稿，均可免费自动拉取本仓库审核更新的 [`community/community-pack.json`](community/community-pack.json)，让所有人的桐乃持续吸收最新的防套路经验与人生咨询剧场。
+### 3.2 其余 5 个独立扩展模块
 
----
+| 模块 | 版本 | 功能 |
+| --- | --- | --- |
+| `kirino-perception` | `1.2.6` | 图片、链接、B 站、合并转发、语音转写和公开作品资料。先匹配番名与别名，再按需查证。 |
+| `memory` | `1.1.5` | 四层作用域记忆、历史归档、健康总览。 |
+| `group-daily` | `2.1.1` | Typst 群日报，缺少当日纪事时可补充话题分类摘要。 |
+| `poke-pro` | `1.0.0` | 戳一戳回复去除多余提及，空回复用单个表情回应。 |
+| `api-wallet` | `1.0.0` | 查看模型服务余额和费用。 |
 
-## 3. 核心能力与模块清单
-
-四层作用域记忆的配置、迁移和验收见[四层作用域记忆](docs/memory-scopes.md)。
-
-### 3.1 `kirino-chat v6.5.0` 核心子系统
-
-| 类别 | 文件 | 核心能力 |
-| :--- | :--- | :--- |
-| **海马体情景记忆** | `hippocampus.mjs`, `kirino-episodes.json` | 仿 **HippoRAG（2-Hop PPR 实体联想扩散）+ Stanford Generative Agents（重要度/2h 防复读冷却）**：将正作 1–12 卷蒸馏为 **131 段高坂桐乃第一人称自传回忆 + 189 个实体联想图谱**，毫秒级双路联想召回 Top 1–2 段亲身往事；L0/L2/L3 严格隐私隔离 |
-| **人格保真与去 AI 味** | `deai.mjs`, `lorebook.mjs`, `kirino-canon-lines.json`, `kirino-expressions.mjs`, `kaomoji-bank.json` | 正作 12 卷原著蒸馏 **21 条精准世界书 + 按来源标注的 A/B/C 语感样本 `bge-m3` 动态 Style RAG**（每轮按需召回 ≤2 条、仅占 ~100 字）；黑名单/Markdown/客服腔/原始标签过滤；真人打字节奏；315 条二次元颜文字 + LRU 防复读；语音自动补发同步情绪中文 |
-| **关系与隐性好感** | `relationship.mjs`, `bond.mjs`, `bond_card.typ`, `render_bond_card.py` | L0/L1/L2/L2+/L3 关系分层，三轴情绪分人记录，主人私聊额外保留随时间衰减的兄妹拌嘴情绪；群友熟络度日变化上限 ±8，独立印象分调节回复策略；`我的印象` Typst 印象卡 |
-| **动态生活线与天气** | `circadian.mjs`, `weather-chiba.mjs`, `life-memory.mjs` | 每日结合千叶天气与节日生成穿搭及八时段日程。被窝、深睡、上课、训练和拍摄分别调整回复语气。主人私聊的现有主动搭话偶尔续接还没聊完的事。支持 `北京天气` / `千叶天气` 直查 |
-| **群聊高拟人互动** | `behavior.mjs`, `group-eq.mjs`, `emoji-react.mjs`, `social-radar.mjs`, `herd-echo.mjs`, `cold-war.mjs`, `typo-humanizer.mjs`, `typing-presence.mjs`, `essence-like.mjs`, `reconnect-catchup.mjs`, `active-poke.mjs` | 5 分钟多轮追问轻量裁判；2 次无人理冷场自动退避 +4h；严肃静默 + 晒卡围观；私聊单次温和「对方正在输入…」+ 自动已读；重连后 12 秒自动检索离线期间漏回的私聊与群内 `@桐乃` 消息并合并补回（支持 `补漏` 手动触发）；QQ 原生贴表情回应；撤回抓包/新人 L0 欢迎/改名察觉；复读机打断施法与 +1；连续低俗骚扰触发 5 分钟单人冷战；3.8% 手滑打错字补改；群精华消息记忆 + `赞我` 资料卡 10 连赞 |
-| **多模态与记忆闭环** | `img-bridge.mjs`, `link-reader.mjs`, `forward-reader.mjs`, `gif-grid.mjs`, `voice-stt.mjs`, `bili-parser.mjs`, `media-guard.mjs`, `memory-graph.mjs`, `group-lore.mjs`, `expression-learner.mjs`, `gal-bgm.mjs` | 25 秒“先发图后补文字”视觉桥接；通用网页/GitHub/音乐卡片静默读懂；合并转发完整展开；GIF 四格连环画；QQ 语音转写；B 站卡片匿名解析；全局 PNG base64 防错网关；Mem0+Graphiti 双时间线记忆去重；群聊日报 23:30 自动沉淀 7 天老梗纪事闭环；MaiBot 分群黑话自学习 |
-
-### 3.2 其余 5 个独立扩展模块（极简低噪音，零重叠）
-
-| 模块 | 版本 | 核心触发 / 工具 | 说明 |
-| :--- | :--- | :--- | :--- |
-| `kirino-perception` | `1.1.0` | 无工具，纯感知钩子（`/img-bridge/status`, `/link-reader/status`） | 独立多模态感知桥：图文桥接、链接解析、B 站卡片、合并转发、QQ 语音转写，可独立禁用 |
-| `kirino-ambient` | `1.0.0` | 无工具，纯氛围钩子 | 独立群聊氛围模块：复读打断与 +1、撤回/欢迎/改名社交雷达、主动戳、Galgame BGM，可独立禁用 |
-| `memory` | `1.1.5` | 四层作用域替换扩展 + `/memory/runtime` / `/memory/fidelity` | 负责四层作用域隔离存储、legacy 归档与运行健康/真人感分离总览 |
-| `group-daily` | `2.1.0` | `群聊总结` / `昨日总结` / `今日词云` (`generate_group_daily`) | 仿 `SXP-Simon`：4 个并行 `Qwen3-30B-A3B` 分析器 + `Typst 0.15` 160 PPI 杂志长图，每晚 23:30 自动沉淀至 `chronicle.json` 并推送活跃群 |
-| `kirino-remind` | `1.0.0` | 自然语言闹钟 / `我的提醒` (`manage_reminder`) | 支持相对分钟、北京时间绝对时刻与每日循环；哥哥私聊到点附带 MiniMax 2.8 HD 日语语音提醒 |
-| `acg-master` | `1.2.0` | `出处` / 搜图 + 3 个高度聚合检索工具 (`search_acg_db`, `web_search`, `search_anime_image_source`) | 5 合 1 聚合 BD2 GameKee、二游 BWiki、萌娘百科、AniList、VNDB + 4 引擎识图 + 联网搜索 |
-| `kirino-play` | `1.1.0` | `get_airing_schedule`, `manage_watchlist` | AniList 新番放送日历与分会话追番清单 |
-| `tieba-reader` | `1.5.5` | `tieba_search`, `tieba_browse`, `tieba_read` | 贴吧只读巡逻与查帖（无写操作，低风控） |
-| `meme-maker` | `1.0.0` | `敲打/摸头/垃圾桶/逮捕 @某人` (`make_avatar_meme`) | 12 款 Pillow QQ 头像表情包模板 |
-| `quote-wall` | `1.0.0` | 回复消息发 `入典` / `语录` | Make-it-a-Quote 风格语录海报，严格按群隔离 |
-| `poke-pro` | `1.0.0` | 被戳自动反击 | 40% 反戳 / 45% 傲娇短句 / 15% QQ表情（已关禁言与刷屏） |
-| `meme-wiki` | `0.2.8` | `search_meme_wiki` + 自动静默上下文注入 | 明确问梗时照常解释。闲聊中以 `unfamiliarMemeChance`（默认 20%）的概率略过陌生梗，遇到 BL 类梗简单带过 |
-| `api-wallet` | `1.0.0` | `/余额` / `/余额校准` + 面板账单 | DeepSeek 官方实时余额 + 硅基流动 / MiniMax 本地账本记账与私聊低余额预警 |
-| `community-contrib` | `1.0.0` | 面板共创开关 + 24h 社区进化包同步 | 零 PII 本地蒸馏投稿（默认关闭、每次先问）+ 社区进化包自动同步 |
-
----
+[番名索引](modules/kirino-perception/anime-titles.json) 从 [bangumi-data 0.3.240](https://github.com/bangumi-data/bangumi-data) 提取并整理了 8,338 条作品标识、名称、别名、年份和类型，沿用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。索引不含剧情。示例配置开启 `worldFactsEnabled` 和 `acgGroundingV2Enabled`，可能访问外部公开资料服务。
 
 ## 4. 从零到一重构部署指南（Ubuntu 24.04 / 26.04）
 
 ### 第一步：准备基础运行环境
-1. 在 **x86_64 Linux** 主机上安装 **Node.js 22+**、**Docker 和 Compose v2**，以及 **DeepSeek Harness (`dsh`) + Aurabot 插件**。
+1. 在 **x86_64 Linux** 主机上安装 **Node.js 24**、**Docker 和 Compose v2**，以及 **DeepSeek Harness (`dsh`) + Aurabot 插件**。
 2. 克隆本仓库并执行一键安装脚本（自动装 `ffmpeg`、`fonts-wqy-microhei`、Python 虚拟环境 + `typst 0.15.2` / `wordcloud` / `jieba` / `Pillow` 并部署全部 6 个模块）：
    ```bash
    git clone <YOUR_GITHUB_REPO_URL> kirino-qqbot-blueprint
@@ -170,8 +121,8 @@ community/
 3. **`~/.dsh/plugins-data/aurabot/local/siliconflow-tts.json`**（`chmod 600`）：填入 SiliconFlow API Key（同时驱动 `Qwen3-30B-A3B` 后台分析器、SenseVoiceSmall 语音转写与 CosyVoice2 兜底 TTS）。
 4. **`~/.dsh/plugins-data/aurabot/config.json`** 与 **`personas/kirino-user.md`**：全局替换以下占位符：
    - `<YOUR_BOT_QQ>` → 机器人 QQ 号
-   - `<YOUR_OWNER_QQ>` → 主人 / 哥哥 QQ 号（唯一 L3 权限）
-   - `<GROUP_ID_GAMING>` / `<GROUP_ID_CORE_ACG>` / `<GROUP_ID_MERCH>` / `<GROUP_ID_CASUAL>` / `<GROUP_ID_FRIENDS>` → 你的白名单群号（同样按需更新 `modules/kirino-chat/group-eq.mjs` 与 `relationship.mjs` 中的群号映射）。
+   - `<YOUR_OWNER_QQ>` 与人设中的 `<OWNER_QQ>` → 主人 / 哥哥 QQ 号（唯一 L3 权限）
+   - `<GROUP_ID_GAMING>` / `<GROUP_ID_CORE_ACG>` / `<GROUP_ID_MERCH>` / `<GROUP_ID_CASUAL>` / `<GROUP_ID_FRIENDS>` → 你的白名单群号。在私有部署副本中同步替换 `group-eq.mjs`、`circadian.mjs` 和 `group-daily/index.mjs` 中的编号占位符 `<GROUP_ID_1>` 至 `<GROUP_ID_6>`，各文件同编号对应同一群。
 
 ### 第三步：启动 SnowLuma 与 Aurabot
 
@@ -231,17 +182,17 @@ community/
 
 ```bash
 curl -s http://127.0.0.1:16190/aurabot/api/ext/kirino-chat/circadian/status
-curl -s http://127.0.0.1:16190/aurabot/api/ext/kirino-chat/weather/status
+curl -s http://127.0.0.1:16190/aurabot/api/memory/overview
 curl -s http://127.0.0.1:16190/aurabot/api/ext/kirino-chat/expressions/status
 curl -s http://127.0.0.1:16190/aurabot/api/ext/kirino-chat/bond/smoke
-curl -s http://127.0.0.1:16190/aurabot/api/ext/group-daily/smoke
+curl -s http://127.0.0.1:16190/aurabot/api/ext/kirino-perception/world-facts/status
 ```
 
 ---
 
 ## 5. 防风控与运维最佳实践
-- **全关闭高风险写接口**：QQ 空间发说说/评论/点赞（`diary.enabled = false`、`qzoneSocial.enabled = false`）、B 站写操作（评论/弹幕/点赞全关）、贴吧严格只读。
-- `imageGen.ownerOnly` 默认开启，生图和自拍仅限主人。
+- **全关闭高风险写接口**：QQ 空间发说说/评论/点赞（`diary.enabled = false`、`qzoneSocial.enabled = false`）、B 站写操作（评论/弹幕/点赞全关）。
+- 示例配置关闭生图，当前六个模块不含自拍工具。
 - SnowLuma WebUI、noVNC、OneBot 和 Aurabot 的宿主机端口均绑定 `127.0.0.1`，管理面板通过 SSH 隧道访问。
 - 启动器用 `get_stranger_info(no_cache: true)` 和 `get_friend_list` 探测 QQ。看门狗会启动已停止的 SnowLuma 容器，遇到疑似待扫码或假在线时记录状态。需要恢复登录时，从 noVNC 检查 QQNT，再按需扫码。启动器的 `restart-snowluma` 用于手动重启容器。
-- **严格按群隔离**：群聊日报、群老梗纪事、群黑话学习、群语录墙、群友印象卡均按 `group:<groupId>` 物理隔离，杜绝跨群串话。
+- 群聊档案按群和发言人隔离。请勿将私有配置、记忆数据库或对话日志提交到公开仓库。

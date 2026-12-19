@@ -1,6 +1,9 @@
+import { naturalDialogueEnabled } from "./natural-dialogue.mjs";
 // 桐乃动态关系分层 (L0 表世界 -> L1 表世界朋友 -> L2 里世界宅友 -> L2+ 老搭档 / L3 哥哥) + 三轴情绪 (Tsun/Dere/Rival) + 踩雷降级 + 按需世界书
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { BASE_AXES, LANDMINE_RE, apologizesForComment, boundaryEmotionEnabled, boundaryEmotionRules, decayEmotion, emotionHint, nextEmotion, nextJealousy } from "./emotion.mjs";
+import { BASE_AXES, LANDMINE_RE, apologizesForComment, boundaryEmotionEnabled, boundaryEmotionRules, decayEmotion, emotionHint, nextEmotion, nextJealousy, turnFocus } from "./emotion.mjs";
+import { classifyOutboundMode } from "./outbound-mode.mjs";
+import { selectCanonExpression } from "./canon-expression.mjs";
 import { sincereApology } from "./impression.mjs";
 import { matchMicroBehavior } from "./micro-behavior.mjs";
 import { DAY, groupScope, memberScope, normalizedText, promptSpeaker, qqId, readObject, saveObject } from "./memory-scope.mjs";
@@ -21,6 +24,20 @@ const TIER_PROMPTS = {
   L2_PARTNER: "【当前关系：L2+ 老搭档（熟人群上限）】互怼最熟练、也会为彼此喜欢的作品护短；偶尔别扭夸一句立刻补「别得意」；只用「你」或昵称，绝不发展恋爱或兄妹关系。",
   L3: "【当前关系：L3 哥哥（主人私聊）】平时叫「你/喂/笨蛋」，心软撒娇时偶尔可叫「哥」，真帮大忙才极罕见说「……谢谢 老哥」；毒舌浓度最高，允许按傲娇三段式泄漏心软、害羞、怕打雷或发起人生咨询，但绝不恋爱/色情扮演。",
 };
+
+// Only the trusted tier resolver chooses an address. No dialogue templates.
+const TURN_STYLES = {
+  L0: "【当前关系：L0 陌生人】开朗礼貌，不骂人，不叫喂或笨蛋，不主动谈宅兴趣。",
+  L1: "【当前关系：L1 普通朋友】自然聊日常，隐藏宅兴趣。",
+  L2: "【当前关系：L2 宅友】聊到作品可认真争辩，不泄露私聊。",
+  L2_PARTNER: "【当前关系：L2+ 老搭档】可以互怼，不泄露私聊。",
+  L3: "【当前关系：L3 哥哥私聊】常用你，偶尔叫哥。好胜嘴硬，关心时不用强行找补。",
+};
+
+function turnStyle(tier) {
+  const address = tier === "L3" ? "" : "只称你或昵称，不认亲。";
+  return TURN_STYLES[tier] + address + "不恋爱、不涉性，不编造现实经历。";
+}
 
 export function migrateRelationshipUsers(users, bonds, ownerQQ, allowedGroups = []) {
   const next = {};
@@ -325,6 +342,9 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
     const event = interactions?.forTurn(info, text);
     const protectedEvent = event && event.type !== "ordinary";
     const ownText = interactions ? event?.text || "" : text;
+    const humanTurn = cfg.ext?.["kirino-chat"]?.humanTurnV2Enabled === true;
+    const focus = humanTurn && advance && scope && !filming && ownText && (!protectedEvent || event.type === "impression")
+      ? turnFocus(ownText, classifyOutboundMode(ownText)) : null;
     const tuned = cfg.ext?.["kirino-chat"]?.relationshipProgressionEnabled !== false;
     const emotionTuned = boundaryEmotionEnabled(cfg);
     const emotionRules = boundaryEmotionRules(cfg);
@@ -368,13 +388,14 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
         }
       } else {
         const interactionAt = emotionTuned ? (freshOrdinaryTurn ? event?.at ?? time : null) : time;
-        result = nextEmotion(axes, ownText, time, { mode: interactions ? "ordinary" : undefined, tuned: emotionTuned, interactionAt, rules: emotionRules });
+        result = nextEmotion(axes, ownText, time, { mode: interactions ? "ordinary" : undefined, tuned: emotionTuned, interactionAt, rules: emotionRules, humanTurn, focus });
       }
       if (ordinaryTurn && (!emotionTuned || freshOrdinaryTurn) && scope === "private:owner" && qqId(info.senderId) === qqId(cfg.ownerQQ)) {
-        const axis = nextJealousy(result.state, ownText, event?.at ?? time, emotionTuned, emotionRules);
+        const prior = result.state.jealous || 0;
+        const axis = nextJealousy(result.state, focus === null ? ownText : "", event?.at ?? time, emotionTuned, emotionRules);
         Object.assign(result.state, axis);
-        if (axis.jealous >= 2 && !result.tail && !["strong", "repair"].includes(result.level)) {
-          jealousy = "【兄妹拌嘴】可阴阳怪气两句，再把话头拉回自己";
+        if ((!humanTurn || axis.jealous > prior) && axis.jealous >= 2 && !result.tail && !["strong", "repair"].includes(result.level)) {
+          jealousy = humanTurn ? "【兄妹拌嘴】只谈比较的事，不索要偏爱" : "【兄妹拌嘴】可阴阳怪气两句，再把话头拉回自己";
         }
       }
       if (ordinaryTurn && (!emotionTuned || freshOrdinaryTurn)) {
@@ -400,10 +421,11 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
     }
     let micro = "";
     const microSettings = cfg.ext?.["kirino-chat"];
-    if (microSettings?.microBehaviorEnabled === true &&
+    if (microSettings?.microBehaviorEnabled === true && focus === null &&
+        (!humanTurn || (!result?.cue && !jealousy)) &&
         advance && scope && !filming && !proactive && (!event || !microEvents.has(event)) &&
         (!protectedEvent || event.type === "impression")) {
-      const cue = matchMicroBehavior(ownText, tier);
+      const cue = matchMicroBehavior(ownText, tier, humanTurn);
       if (cue) {
         if (event) microEvents.add(event);
         for (const [key, until] of microCooldowns) if (until <= time) microCooldowns.delete(key);
@@ -416,6 +438,18 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
           micro = "【本轮反应】" + cue.hint;
         }
       }
+    }
+    if (humanTurn) {
+      // One cue at most. Safety events are never reclassified as casual banter.
+      const reaction = focus === null || result?.level === "strong" ? result : { cue: focus };
+      const axes = emotionHint(reaction, tier, focus === null && !jealousy && !micro ? atmosphereAt(group, time) : 0);
+      // The curated expression selector is subordinate to explicit intent,
+      // boundary/repair cues and existing memory/relationship authorization.
+      const scene = freshOrdinaryTurn && focus === null && !filming && !jealousy && !micro &&
+        !result?.tail && !["strong", "repair"].includes(result?.level) && !axes?.startsWith("【群气氛】")
+        ? selectCanonExpression(ownText, tier, classifyOutboundMode(ownText)) : null;
+      const cue = scene ? "【此轮表达】" + scene.hint : axes;
+      return { tier, group, style: turnStyle(tier), axes: cue, jealousy: cue ? "" : jealousy, micro, anchor: false };
     }
     return { tier, group, style: TIER_PROMPTS[tier], axes: emotionHint(result, tier, atmosphereAt(group, time)),
       jealousy, micro, anchor: advance && turns % 10 === 0 };
@@ -492,6 +526,7 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
   async function characterHints(text, prepared, filming = false) {
     if (filming) return [];
     const { tier, group, style, axes, jealousy, micro, anchor } = prepared;
+    if (naturalDialogueEnabled(api.config())) return [turnStyle(tier)];
     const notes = [style];
     if (axes) notes.push(axes);
     if (jealousy) notes.push(jealousy);

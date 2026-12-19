@@ -330,9 +330,22 @@ export default {
       const text = fillTemplate(tpl, { username: nickname || '某人', qq: poker })
       // 用 api.think：带人格和上下文；返回她的话，我们自己发出去（因为已接管这条戳）
       const reply = await api.think(text, { title: '被戳' })
-      if (reply && String(reply).trim()) {
-        await api.send(chatId, String(reply).trim())
+      const answer = String(reply ?? '').trim()
+      // Do not run another model on silence. A single addressed expression is a
+      // lightweight acknowledgement, with the existing cooldown still in force.
+      if (!answer || /^(?:[\[［【(（]\s*)?(?:沉默|不回复|不说话)(?:\s*[\]］】)）])?[。！!\s]*$/u.test(answer)) {
+        const face = s.facePool[0] ?? 14
+        await api.sendSegments(chatId, [{ type: 'face', data: { id: String(face) } }], '[戳一戳回应]')
+        return
       }
+      // The poke is directed to this event's sender, not a person inferred from
+      // earlier chat. A plain-text reply cannot carry extra model-generated mentions.
+      const cleaned = answer.replace(/<at:[^>]*>/giu, '').replace(/[@＠][^\s，。！？、,:：;；]{1,30}/gu, '').trim()
+      if (!cleaned) {
+        await api.sendSegments(chatId, [{ type: 'face', data: { id: String(s.facePool[0] ?? 14) } }], '[戳一戳回应]')
+        return
+      }
+      await api.send(chatId, cleaned)
     }
 
     const actFace = async ({ chatId, s }) => {

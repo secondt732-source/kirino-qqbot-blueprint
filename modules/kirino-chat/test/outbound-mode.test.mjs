@@ -172,7 +172,7 @@ test("the reversible host patch preserves rich content through the actual delive
   assert.deepEqual(waits, [1400]);
   relation.tier = "L1";
   await deliver(GROUP, "今天天气不错。|||可以出门。", { userText: "随便聊聊", groupTurn });
-  assert.equal(sent.at(-1).value, "今天天气不错。 可以出门。");
+  assert.equal(sent.at(-1).value, "今天天气不错 可以出门");
   assert.deepEqual(waits, [1400]);
 
   cfg.ext["kirino-chat"].outboundModesEnabled = false;

@@ -83,7 +83,39 @@ export function decayEmotion(record, time, { tuned = true, interactionAt = null,
     idleHalved: !advances && Boolean(record.idleHalved || (tuned && idle)) };
 }
 
-export function nextEmotion(record, text, time, { mode, tuned = true, interactionAt = time, rules } = {}) {
+// Only a first-person statement or a stand-alone complaint is a disclosure.
+// A non-owner clause ("我推的角色输了") must not fall through to Kirino's loss cue either.
+const WORRY = /快撑不住|累死了|困死了|好累|太累了|累了|难过|难受|心情不好|失眠|被骂|害怕|好烦|加班|熬夜|通宵|输了|输给|没跑赢|落败/u;
+const SELF_PREFIX = /^(?:我|自己|这次|今天|昨天|昨晚|刚才|现在|最近|今晚|又|真的?|也|有点|好像|好|太|很|快|都|已经|工作|上班|比赛|跑步|忙|才|但是|可是|不过|其实|哎|唉){0,8}$/u;
+function selfDisclosure(text) {
+  const plain = text.replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"]*"/gu, " ");
+  return plain.split(/[，,。！!？?；;\n]/u).some((part) => {
+    const clause = part.trim();
+    const hit = WORRY.exec(clause);
+    if (!hit || !SELF_PREFIX.test(clause.slice(0, hit.index))) return false;
+    if (/吗|么|的话|怎么说|什么意思|这句|台词|开玩笑/u.test(clause)) return false;
+    if (/^(?:输了|输给|没跑赢|落败)$/u.test(hit[0])) return clause.slice(0, hit.index).includes("我");
+    return true;
+  });
+}
+
+// null: continue normal appraisal. Empty string: no performance cue for this turn.
+export function turnFocus(text, mode) {
+  if (mode === "serious") return "认真回应眼前的事，不调侃，不抢话";
+  if (/做我女朋友|跟我谈恋爱/u.test(text)) return "明确拒绝恋爱要求";
+  if (mode === "guide") return "直接解决问题，不演情绪";
+  if (selfDisclosure(text)) {
+    return "先接住对方具体的遭遇，不说教，没问办法就别列建议";
+  }
+  if (/打雷|停电|雷雨|闪电/u.test(text)) {
+    return /你.{0,6}(?:怕|紧张)/u.test(text) ? "可以嘴硬地谈怕不怕，不编造自己身边的天气" : "";
+  }
+  if ((WORRY.test(text) || /败了|天才/u.test(text)) &&
+      !/(?:你|桐乃)(?:居然|真的|又|是|真是|个|田径|跑步|比赛|这次|今天|也|还|果然|不愧是){0,5}(?:输了|输给|落败|败了|天才)/u.test(text)) return "";
+  return null;
+}
+
+export function nextEmotion(record, text, time, { mode, tuned = true, interactionAt = time, rules, focus = null, humanTurn = false } = {}) {
   const state = decayEmotion(record, time, { tuned, interactionAt, rules });
   let cue = "";
   let tail = false;
@@ -113,6 +145,13 @@ export function nextEmotion(record, text, time, { mode, tuned = true, interactio
     state.hurtAt = time;
     cue = "被戳到雷点 一句短而冲的反驳 对事不辱骂";
     level = "strong";
+  } else if (humanTurn && focus !== null) {
+    // Do not let a task, disclosure or a third party's loss become Kirino's own setback.
+    state.tailLeft = 0;
+    cue = focus;
+  } else if (humanTurn && state.tailLeft) {
+    state.tailLeft = 0;
+    cue = "语气可以稍淡，接当前话题，不翻旧账";
   } else if (state.tailLeft) {
     state.tailLeft--;
     cue = "上轮情绪还在 即使换了话题也只回一句极短带刺的话";
@@ -154,7 +193,7 @@ export function nextEmotion(record, text, time, { mode, tuned = true, interactio
     level = "light";
   }
   if ((apology || help || praise) && level === "repair") state.softUntil = time + STRONG;
-  if (!cue && state.softUntil > time) cue = "语气稍缓 自然回到平常";
+  if (!cue && (!humanTurn || focus === null) && state.softUntil > time) cue = "语气稍缓 自然回到平常";
   return { state, cue, level, tail, boundary };
 }
 

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { exactAcgTitle } from "./acg-entities.mjs";
 
 const { version } = JSON.parse(readFileSync(new URL("./module.json", import.meta.url), "utf8"));
 const SUBSYSTEMS = [
@@ -7,10 +8,19 @@ const SUBSYSTEMS = [
   ["bili-parser", "registerBiliParser"],
   ["forward-reader", "registerForwardReader"],
   ["voice-stt", "registerVoiceStt"],
+  ["world-facts", "registerWorldFacts"],
 ];
 
 const loaded = await Promise.allSettled(SUBSYSTEMS.map(([file]) => import("./" + file + ".mjs")));
 const modules = new Map(SUBSYSTEMS.map(([file], index) => [file, loaded[index]]));
+
+// The host loads each plugin from its own versioned cache. Other plugins use
+// this read-only, optional public interface instead of importing a sibling path.
+export function discussionCardFor(term) {
+  const item = exactAcgTitle(term);
+  if (!item?.focus || !item.official || !["anime", "vn", "game"].includes(item.kind)) return null;
+  return { title: item.title, kind: item.kind, aliases: [...item.aliases], focus: item.focus, official: item.official };
+}
 
 export default {
   id: "kirino-perception",
@@ -61,6 +71,8 @@ export default {
 
     return {
       registrationStatus: () => structuredClone(systems),
+      discussionCard: term => systems["world-facts"]?.status === "ok" &&
+        api.config()?.ext?.["kirino-perception"]?.worldFactsEnabled === true ? discussionCardFor(term) : null,
       readStatus: (path) => statusRoutes.get(path)?.(),
     };
   },

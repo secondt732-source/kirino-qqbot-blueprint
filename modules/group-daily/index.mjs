@@ -65,7 +65,7 @@ export function applyVibeDraft(state, groupId, date, summary, now = Date.now()) 
   return { changed: true };
 }
 
-function saveGroupChronicle(chronicleFile, groupId, dateStr, quality, topics, quotes, titles, rows) {
+function saveGroupChronicle(chronicleFile, groupId, dateStr, quality, topics, quotes, titles, rows, { onlyIfMissing = false } = {}) {
   try {
     mkdirSync(dirname(chronicleFile), { recursive: true });
     let store = {};
@@ -74,7 +74,9 @@ function saveGroupChronicle(chronicleFile, groupId, dateStr, quality, topics, qu
     }
     const gid = String(groupId);
     const key = "group:" + gid;
-    const list = (store[key] || store[gid] || []).filter((x) => x && x.date !== dateStr);
+    const prior = store[key] || store[gid] || [];
+    if (onlyIfMissing && prior.some((x) => x?.date === dateStr)) return false;
+    const list = prior.filter((x) => x && x.date !== dateStr);
     const entry = {
       date: dateStr,
       headline: String(quality?.title || "").slice(0, 18),
@@ -91,9 +93,34 @@ function saveGroupChronicle(chronicleFile, groupId, dateStr, quality, topics, qu
     const temporary = chronicleFile + ".tmp";
     writeFileSync(temporary, JSON.stringify(store, null, 2), { mode: 0o600 });
     renameSync(temporary, chronicleFile);
-  } catch {}
+    return true;
+  } catch { return false; }
 }
 
+
+// Cheap, non-identifying group topic snapshot. No transcript/quotes/models or public messages.
+const TOPIC_BUCKETS = [
+  ["动画与漫画", /动漫|动画|番剧|新番|漫画|声优|作画|轻小说/iu],
+  ["游戏", /游戏|抽卡|二游|手游|steam|galgame|攻略|副本|配队/iu],
+  ["数码与开发", /代码|编程|github|服务器|电脑|软件|手机|接口|模型/iu],
+  ["生活与闲聊", /吃饭|上班|下班|睡觉|天气|周末|工作|学习|考试/iu],
+  ["兴趣与创作", /画画|插画|绘画|摄影|穿搭|音乐|手工|创作/iu],
+];
+export function compactGroupTopics(rows) {
+  const scores = new Map(TOPIC_BUCKETS.map(([topic]) => [topic, 0]));
+  for (const row of Array.isArray(rows) ? rows.slice(-300) : []) {
+    if (row?.who === "bot") continue;
+    const text = String(row?.text || "").trim().slice(0, 300);
+    if (!text || /^[/／\[]/.test(text)) continue;
+    for (const [topic, re] of TOPIC_BUCKETS) if (re.test(text)) scores.set(topic, scores.get(topic) + 1);
+  }
+  return [...scores].filter(([, count]) => count >= 2).sort((a, b) => b[1] - a[1]).slice(0, 2)
+    .map(([title]) => ({ title }));
+}
+export function dailyAutoMode(cfg) {
+  const v = cfg.ext?.["group-daily"]?.autoMode;
+  return ["light", "off", "full"].includes(v) ? v : "full";
+}
 
 async function askAnalyzerJson(configFile, { system = '', prompt = '', maxTokens = 900, temperature = 0.35, timeoutMs = 25_000 } = {}) {
   let apiKey = '';
@@ -164,7 +191,8 @@ function readGroupDayChatlog(chatlogDir, groupId, dateStr) {
 }
 
 async function buildDailyPosterV2(api, runtime, groupId, dateStr, mode = 'full') {
-  const { chatlogDir, configFile, avatarCache, outputDir, chronicleFile, python } = runtime;
+  const { chatlogDir, configFile, avatarCache, outputDir, chronicleFile } = runtime;
+  const python = runtime.python?.ok ? runtime.python : (runtime.python = probeRenderer(api));
   const rows = readGroupDayChatlog(chatlogDir, groupId, dateStr);
   if (!python.ok) return { ok: false, error: '日报渲染环境不可用，请管理员查看运行体检', totalMsgs: rows.length };
   mkdirSync(avatarCache, { recursive: true });
@@ -439,7 +467,7 @@ export default {
       avatarCache: join(tmpdir(), 'kirino-meme-avatars'),
       outputDir: join(tmpdir(), 'kirino-daily-out'),
       chronicleFile: api.dataDir('chronicle.json'),
-      python: probeRenderer(api),
+      python: dailyAutoMode(api.config()) === "full" ? probeRenderer(api) : null,
     };
     const busy = new Set();
 
@@ -547,7 +575,8 @@ export default {
     }
     async function checkNightlyAuto() {
       const cfg = api.config();
-      if (autoRunning || !cfg.enabled || cfg.dryRun) return;
+      const mode = dailyAutoMode(cfg);
+      if (autoRunning || !cfg.enabled || cfg.dryRun || mode === "off") return;
       const bj = new Date(Date.now() + 8 * 3600_000);
       const hr = bj.getUTCHours();
       const mi = bj.getUTCMinutes();
@@ -565,6 +594,13 @@ export default {
           const rows = readGroupDayChatlog(runtime.chatlogDir, gid, today);
           if (rows.length < 15) {
             st.results.push({ gid, msgs: rows.length, action: "skipped" });
+            continue;
+          }
+          if (mode === "light") {
+            const topics = compactGroupTopics(rows);
+            const quality = { title: topics.length ? "本群近期聊天主题" : "本群日常闲聊" };
+            const archived = saveGroupChronicle(runtime.chronicleFile, gid, today, quality, topics, [], [], [], { onlyIfMissing: true });
+            st.results.push({ gid, msgs: rows.length, action: archived ? "archived_only" : "unchanged" });
             continue;
           }
           try {
@@ -591,11 +627,11 @@ export default {
     }
     api.every(60_000, checkNightlyAuto, "夜间23:30群聊日报自动沉淀");
 
-    const autoStatus = () => ({ ok: runtime.python.ok, python: runtime.python, schedule: "23:30 Beijing (>=15 msgs archive, >=25 msgs send)", state: readAutoState() });
+    const autoStatus = () => ({ ok: dailyAutoMode(api.config()) !== "full" || runtime.python?.ok === true, python: runtime.python || { ok: null, status: "on-demand" }, mode: dailyAutoMode(api.config()), schedule: "23:30 Beijing (light: local topics only; full: legacy archive+send)", state: readAutoState() });
     api.route("/auto-status", autoStatus);
 
     api.route('/smoke', async () => {
-      const groups = api.config().allow?.groups || ['<GROUP_ID_CASUAL>', '<GROUP_ID_GAMING>', '<GROUP_ID_FRIENDS>', '<GROUP_ID_CORE_ACG>', '<GROUP_ID_MERCH>'];
+      const groups = api.config().allow?.groups || ['<GROUP_ID_4>', '<GROUP_ID_1>', '<GROUP_ID_5>', '<GROUP_ID_2>', '<GROUP_ID_3>'];
       for (const offset of [0, -1]) {
         const dateStr = bjDateStr(offset);
         for (const gid of groups) {

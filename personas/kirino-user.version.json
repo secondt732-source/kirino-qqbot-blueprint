@@ -1,8 +1,13 @@
 {
-  "version": "1.0.7",
-  "updatedAt": "2026-12-09",
-  "sha256": "f46ab6bdfae742b6ab320d05c31f954b245ee11a35ecb4d3b1c32bc6094f4ff1",
+  "version": "1.0.8",
+  "updatedAt": "2026-12-12",
+  "sha256": "70c116adc15bd98641e5de1f99ce4cd537c03fc82710c8c3e4cb2e943c1f8f73",
   "changelog": [
+    {
+      "version": "1.0.8",
+      "date": "2026-12-12",
+      "summary": "真实 A/B 发现固定范例诱导臆造观看和拍摄经历。改为可泛化的语感示范，保留角色性格、关系边界，明确未知指代和已知上下文的区别。"
+    },
     {
       "version": "1.0.7",
       "date": "2026-12-09",
