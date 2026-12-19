@@ -14,7 +14,7 @@ const files = [
   "reconnect-catchup", "health-cmd", "typing-presence",
   "cold-war",
   "profile-learner", "memory-pack", "kirino-expressions", "private-reasoning",
-  "media-guard", "impression", "time-windows", "voice-tail", "voice-replies", "interaction-events", "token-optimizer",
+  "fidelity-review", "media-guard", "impression", "time-windows", "voice-tail", "voice-replies", "interaction-events", "token-optimizer",
 ];
 const imports = await Promise.allSettled(files.map((file) => import("./" + file + ".mjs")));
 const modules = new Map(files.map((file, index) => [file, imports[index]]));
@@ -50,6 +50,7 @@ export function smartBubbleLimit(items, info, turn, ownerQQ) {
 export function registerMemoryCycle(api, now = Date.now) {
   const file = api.dataDir("memory-cycle.json");
   let running = false;
+  const enhanced = () => api.config().ext?.memory?.prioritizeRecent === true;
 
   function read() {
     try {
@@ -70,8 +71,8 @@ export function registerMemoryCycle(api, now = Date.now) {
     const cfg = api.config();
     if (running || !cfg.enabled || cfg.dryRun || !cfg.memory.enabled) return;
     const time = now();
-    const state = read();
-    if (!state) {
+    const state = read() || (enhanced() ? { dueAt: time, retryAt: 0 } : null);
+    if (!state && !enhanced()) {
       save({ dueAt: time + INTERVAL, retryAt: 0 });
       return;
     }
@@ -80,7 +81,24 @@ export function registerMemoryCycle(api, now = Date.now) {
     if (!memory?.consolidate) return;
     running = true;
     try {
-      const result = await memory.consolidate({ includeToday: true });
+      const scheduled = enhanced() && memory.consolidateScheduled;
+      const result = scheduled ? await memory.consolidateScheduled(Boolean(state.historyFirst)) :
+        await memory.consolidate({ includeToday: true });
+      if (scheduled) {
+        const at = now();
+        const budget = memory.consolidationBudget();
+        const exhausted = result.budgetExhausted || budget.used >= budget.limit;
+        const nextDay = Math.floor((at + 8 * 3600_000) / DAY + 1) * DAY - 8 * 3600_000 + 5 * 60_000;
+        const complete = result.ok && !result.incomplete && !result.budgetExhausted;
+        const status = !result.ok ? "failed" : complete ? "complete" : exhausted ? "budget" : "pending";
+        // On large budgets alternate recent and historical work across batches.
+        const historyFirst = !exhausted && result.ok && result.incomplete && !state.historyFirst;
+        const dueAt = exhausted ? nextDay : at + (complete ? 4 * 3600_000 : result.ok ? 5 * 60_000 : RETRY);
+        save({ dueAt, retryAt: dueAt, historyFirst, status, lastRunAt: at,
+          lastCompletedAt: complete ? at : state.lastCompletedAt || null });
+        api.log.info("[memory-cycle] " + status + " batches=" + budget.used + "/" + budget.limit);
+        return;
+      }
       if (result.ok && !result.incomplete && !result.budgetExhausted) {
         save({ dueAt: now() + INTERVAL, retryAt: 0, lastCompletedAt: now() });
         api.log.info("三天群聊记忆整理完成");
@@ -88,11 +106,19 @@ export function registerMemoryCycle(api, now = Date.now) {
         save({ ...state, retryAt: now() + (result.budgetExhausted ? 4 * 3600_000 : RETRY) });
         api.log.warn("三天记忆整理本轮尚未完成，将从已保存的进度继续");
       }
+    } catch (error) {
+      if (!enhanced()) throw error;
+      save({ ...state, retryAt: now() + RETRY, status: "failed" });
+      api.log.warn("[memory-cycle] 整理异常，稍后重试");
     } finally {
       running = false;
     }
   }
 
+  api.route?.("/memory-cycle/status", () => {
+    const { dueAt, lastRunAt, lastCompletedAt, status, retryAt } = read() || {};
+    return { running, dueAt, retryAt, lastRunAt, lastCompletedAt, status };
+  });
   api.later(1000, sweep);
   api.every(60000, sweep, "三天记忆整理");
   return sweep;
@@ -164,7 +190,10 @@ export default {
     coldWar = add("cold-war", "cold-war", "registerColdWar", { interactions });
     add("impression", "impression", "registerImpression", { bond, relationship: rel, replyMode: circadian?.replyMode, interactions, coldWar });
     add("media-guard", "media-guard", "registerMediaGuard");
-    const deai = add("deai", "deai", "registerDeAi", { bond, relationship: rel });
+    const fidelity = add("fidelity-review", "fidelity-review", "registerFidelityReview", {
+      getImpression: () => registry.readStatus("/impression/status")?.distribution,
+    });
+    const deai = add("deai", "deai", "registerDeAi", { bond, relationship: rel, noteCleaning: fidelity?.noteCleaning });
     const windows = add("time-windows", "time-windows", "registerTimeWindows");
     if (interactions && rel) add("interaction-observer", "interaction-events", "registerInteractionObserver", {
       interactions, relationship: rel, canObserve: (scope) => !store?.control(scope).frozenAt,

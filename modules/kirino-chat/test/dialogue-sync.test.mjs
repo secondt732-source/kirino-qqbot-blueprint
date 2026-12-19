@@ -26,3 +26,14 @@ test("final guard removes model drafts without editing fenced examples or droppi
 test("daily punctuation drops terminal periods but keeps sentence boundaries and emphasis", () => {
   assert.equal(softenDailyPunctuation("先看题。再计算。|||懂了！？"), "先看题。再计算|||懂了！？");
 });
+
+test("preserve English explanations and avoid truncating a genuine compliment reply", async () => {
+  const { groundPhotoCompliment } = await import("../deai.mjs");
+  const answer = "这句英文是 I need to check the user manual before use. 意思是使用前先看说明书。";
+  assert.equal(cleanFinalReply(answer), answer);
+  assert.equal(cleanFinalReply("I need to check the QQ sticker.\nFinal answer: 好呀"), "好呀");
+  assert.equal(cleanFinalReply("```js\nconst x = 1"), "```js\nconst x = 1");
+  const thanks = "谢谢，摄影师也给我发了教程。";
+  assert.equal(groundPhotoCompliment(thanks, "你的照片好看"), thanks);
+  assert.equal(softenDailyPunctuation("走啦，快点。"), "走啦，快点");
+});

@@ -124,12 +124,28 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
   const avoid = new Map();
   let vectorBusy = false;
   let vectorEngine;
+  let requestCount = 0;
+  let requestFailure = "";
+  // Bound fetch itself, not just the caller's wait. Keep provider details private.
+  async function fetchVector(url, options) {
+    requestCount++;
+    const timeout = AbortSignal.timeout(1650);
+    const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+    try {
+      const response = await fetch(url, { ...options, signal });
+      if (!response.ok) requestFailure = response.status === 429 ? "rateLimit" : "http";
+      return response;
+    } catch (error) {
+      requestFailure = timeout.aborted ? "timeout" : "network";
+      throw error;
+    }
+  }
   let cacheGeneration = 0;
   let priorityOverflow = 0;
   const metrics = {
     rounds: 0, vectorEligibleRounds: 0, vectorHitRounds: 0,
     lexicalFallbackRounds: 0, vectorTimeoutRounds: 0, vectorFailedRounds: 0, vectorBusyRounds: 0,
-    vectorSkippedRounds: 0, injectedRounds: 0, injectedCharacters: 0,
+    vectorSkippedRounds: 0, vectorCooldownRounds: 0, vectorErrors: {}, injectedRounds: 0, injectedCharacters: 0,
   };
 
   async function vectorScores(query, items, humanTurn) {
@@ -139,7 +155,7 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
       const config = api.config().memory?.vector;
       if (!config?.enabled || (config.model && config.model !== "BAAI/bge-m3")) return { state: "skipped" };
       try {
-        vectorEngine ||= api.lib("features/memory-vector.js").createVectorIndex({ getConfig: api.config, log: api.log });
+        vectorEngine ||= api.lib("features/memory-vector.js").createVectorIndex({ getConfig: api.config, log: api.log, fetchImpl: fetchVector });
         vector = (texts) => vectorEngine.embed(texts);
       } catch { return { state: "failed" }; }
     }
@@ -150,8 +166,14 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
       if (vectorBusy) return { state: "busy" };
       vectorBusy = true;
       const generation = cacheGeneration;
+      const calls = requestCount;
+      requestFailure = "";
       const request = Promise.resolve().then(() => vector(missing)).then((values) => {
         if (generation !== cacheGeneration) return "skipped";
+        if (!Array.isArray(values) || values.length !== missing.length) {
+          if (!embed && requestCount === calls) return "cooldown";
+          return requestFailure === "timeout" ? "timeout" : "failed";
+        }
         missing.forEach((key, i) => {
           const value = values?.[i];
           if (Array.isArray(value) && value.length && value.every(Number.isFinite)) embeddings.set(key, value);
@@ -264,16 +286,20 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     if (vectorState === "skipped") metrics.vectorSkippedRounds++;
     else metrics.vectorEligibleRounds++;
     if (vectorState === "busy") metrics.vectorBusyRounds++;
-    if (vectorState === "failed" || vectorState === "timeout") {
+    if (vectorState === "cooldown") metrics.vectorCooldownRounds++;
+    if (["failed", "timeout", "cooldown", "busy"].includes(vectorState)) {
       metrics.lexicalFallbackRounds++;
-      if (vectorState === "failed") metrics.vectorFailedRounds++;
-      else metrics.vectorTimeoutRounds++;
+      if (vectorState === "failed") {
+        metrics.vectorFailedRounds++;
+        const code = requestFailure || "invalid";
+        metrics.vectorErrors[code] = (metrics.vectorErrors[code] || 0) + 1;
+      } else if (vectorState === "timeout") metrics.vectorTimeoutRounds++;
     }
     if (profileLearningEnabled(api.config()) !== v2 || (store.control(scope).revision || 0) !== revision) {
       return [...persona.map((text) => ({ type: "text", text })), ...content];
     }
     const configuredMin = Number(api.config()?.ext?.["kirino-chat"]?.vectorMinScore);
-    const minVectorScore = Number.isFinite(configuredMin) && configuredMin >= 0.30 && configuredMin <= 0.90 ? configuredMin : 0.60;
+    const minVectorScore = Number.isFinite(configuredMin) && configuredMin >= 0.60 && configuredMin <= 0.90 ? configuredMin : 0.60;
     const scored = pool.map((item) => {
       const semantic = vectors?.get(item.text) || 0;
       const lexical = humanTurn ? item.lexical : lexicalSimilarity(query, item.text);
@@ -378,6 +404,7 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
       profiles: { ...store.status(), nativePrivacyReady: memory?.groupMemoryPrivacyReady === true }, priorityOverflow,
       metrics: {
         ...metrics,
+        vectorRequests: requestCount,
         vectorHitRate: rate(metrics.vectorHitRounds, metrics.vectorEligibleRounds),
         lexicalFallbackRate: rate(metrics.lexicalFallbackRounds, metrics.vectorEligibleRounds),
         averageInjectedCharacters: metrics.injectedRounds ? Number((metrics.injectedCharacters / metrics.injectedRounds).toFixed(1)) : 0,

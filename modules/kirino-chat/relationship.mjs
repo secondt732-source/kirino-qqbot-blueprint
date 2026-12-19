@@ -445,7 +445,7 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
       const axes = emotionHint(reaction, tier, focus === null && !jealousy && !micro ? atmosphereAt(group, time) : 0);
       // The curated expression selector is subordinate to explicit intent,
       // boundary/repair cues and existing memory/relationship authorization.
-      const scene = freshOrdinaryTurn && focus === null && !filming && !jealousy && !micro &&
+      const scene = freshOrdinaryTurn && !axes && focus === null && !filming && !jealousy && !micro &&
         !result?.tail && !["strong", "repair"].includes(result?.level) && !axes?.startsWith("【群气氛】")
         ? selectCanonExpression(ownText, tier, classifyOutboundMode(ownText)) : null;
       const cue = scene ? "【此轮表达】" + scene.hint : axes;
@@ -526,7 +526,12 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
   async function characterHints(text, prepared, filming = false) {
     if (filming) return [];
     const { tier, group, style, axes, jealousy, micro, anchor } = prepared;
-    if (naturalDialogueEnabled(api.config())) return [turnStyle(tier)];
+    if (naturalDialogueEnabled(api.config())) {
+      // Keep one contextual cue. A public turn never gets a family-only hint.
+      const cue = axes || (tier === "L3" && !group ? jealousy : "") ||
+        (tier !== "L0" && tier !== "L1" ? micro : "");
+      return [turnStyle(tier), cue].filter(Boolean);
+    }
     const notes = [style];
     if (axes) notes.push(axes);
     if (jealousy) notes.push(jealousy);

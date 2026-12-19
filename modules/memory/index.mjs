@@ -1,5 +1,6 @@
 // Reuse Aurabot's supported builtin-module replacement and storage interfaces.
 import { readFileSync } from "node:fs";
+import { consolidationAdapter } from "./consolidation.mjs";
 import { legacyArchive } from "./legacy-archive.mjs";
 
 const { version } = JSON.parse(readFileSync(new URL("./module.json", import.meta.url), "utf8"));
@@ -58,6 +59,7 @@ function readOverview(api, scopes) {
     nightly: {
       day: profiles.nightlyDay ?? null, lastRun: profiles.lastRun ?? null,
       successfulGroups: profiles.successfulGroups ?? null, failedGroups: profiles.failedGroups ?? null,
+      attempts: profiles.attempts ?? null, errors: profiles.errors || {}, noEvidence: profiles.noEvidence ?? null,
       piiBlocked: profiles.piiBlocked ?? null, pendingPriority: profiles.pendingPriority ?? null,
     },
     recall,
@@ -68,7 +70,7 @@ function readOverview(api, scopes) {
     } : null } : fidelity,
     groupPacing,
     bond: { ok: bond.ok === true, trackedUsers: bond.trackedUsers ?? null, python: python(bond.python) },
-    deai: { ok: deai.ok === true, totalReplies: deai.totalReplies ?? null, leakRatePercent: deai.leakRatePercent ?? null },
+    deai: { ok: deai.ok === true, totalReplies: deai.totalReplies ?? null, rawBlacklistRatePercent: deai.rawBlacklistRatePercent ?? null, leakRatePercent: deai.leakRatePercent ?? null },
     behavior: { ok: behavior.ok === true, groupScopes: behavior.groupScopes ?? null },
     groupLore: { ok: lore.ok === true, groups: lore.groupsTracked ?? null },
     mediaGuard: { ok: media.ok === true, python: python(media.python) },
@@ -110,12 +112,17 @@ export default {
     const builtin = api.lib("modules/memory/index.js").default;
     const storage = api.lib("features/memory-store.js").createMemoryStorage({ log: api.log });
     const archive = legacyArchive(api.dataDir("legacy-memory-archive.json"));
+    const cycle = consolidationAdapter(api, storage);
     const memoryConfig = () => {
       const cfg = api.config();
-      return { ...cfg, memory: { ...cfg.memory, crossContext: false, isolateMemberProfiles: true, mergeGroups: false } };
+      return { ...cfg, memory: { ...cfg.memory,
+        // Keep original logs during catch-up, including the builtin cleanup tick.
+        ...(cycle.extracting() || (cycle.enabled() && cfg.ext.memory.preserveLogs === true) ? { keepChatlogDays: -1 } : {}),
+        crossContext: false, isolateMemberProfiles: true, mergeGroups: false } };
     };
     const memory = builtin.setup({
       ...api,
+      core: cycle.core,
       config: memoryConfig,
       groupMemoryPrivacy: (...args) => api.use("kirino-chat")?.groupMemoryPrivacy?.(...args) || "",
       context: ignored,
@@ -129,10 +136,13 @@ export default {
     api.onDispose(() => storage.close());
     const scopes = () => api.use("kirino-chat")?.memoryScopes?.() || { ok: false, message: "记忆打包器尚未就绪" };
     api.route("/memory/scopes", managerOnly(api, scopes));
+    const chatCycleStatus = () => api.use("kirino-chat")?.readStatus?.("/memory-cycle/status") || {};
     const overview = () => {
       let data;
       try { data = scopes(); } catch { data = { ok: false }; }
-      return readOverview(api, data);
+      const result = readOverview(api, data);
+      if (cycle.enabled()) result.consolidation = { ...cycle.budget(), ...chatCycleStatus() };
+      return result;
     };
     api.route("/memory/overview", managerOnly(api, overview));
     api.route("/memory/runtime", managerOnly(api, () => {
@@ -160,6 +170,8 @@ export default {
     // by the host so the next recall sees deletions and changes to existing IDs.
     return Object.assign(memory, {
       scopedPack: true,
+      consolidateScheduled: historyFirst => cycle.run(memory, historyFirst),
+      consolidationBudget: cycle.budget,
       scopedState: () => storage.load(),
       editScopedState,
       legacyArchiveStatus() {

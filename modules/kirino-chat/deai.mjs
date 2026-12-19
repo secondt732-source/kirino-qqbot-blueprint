@@ -1,3 +1,4 @@
+import { fidelityDailyEnabled, observeCleaning } from "./fidelity-metrics.mjs";
 import { naturalDialogueEnabled, NATURAL_VOICE_RULE } from "./natural-dialogue.mjs";
 import { beijingHour, deepSleepBehaviorEnabled, inTimeWindow, timeWindows } from "./time-windows.mjs";
 import { askLite } from "./sf-lite.mjs";
@@ -100,12 +101,7 @@ export function softenDailyPunctuation(text) {
     if ([...part.replace(tags, "").trim()].length > 60) return part;
     // Drop only a sentence-final full stop outside a quotation. Keep meaningful
     // mid-sentence separation and expressive punctuation such as ? ! and ….
-    let out = part.replace(/。(?=\s*(?:(?:<face:[^>]+>|<sticker:[^>]+>|\[(?:白眼|笑哭|捂脸|无语|表情)\])\s*)*$)/u, "");
-    const visible = out.replace(tags, "").trim();
-    if ([...visible].length <= 28 && !/[「」“”‘’《》【】()（）\d、；：]/u.test(visible) &&
-        (visible.match(/，/gu) || []).length === 1 && /^[^，。！？!?…]{2,}，[^，。！？!?…]{2,}[！？!?…]?$/u.test(visible)) {
-      out = out.replace("，", " ");
-    }
+    const out = part.replace(/。(?=\s*(?:(?:<face:[^>]+>|<sticker:[^>]+>|\[(?:白眼|笑哭|捂脸|无语|表情)\])\s*)*$)/u, "");
     return out;
   }).join("");
 }
@@ -256,17 +252,8 @@ export function replyDelayMs({ chatId, chars, impression = 55, angry = false, id
   return Math.min(group ? 2200 : 3000, Math.round(structure * (0.82 + random() * 0.36)));
 }
 
-// In a pure compliment, preserve the model's own acknowledgment but drop a
-// gratuitous photography explanation. This is deliberately narrow: questions,
-// media/code, and other substantive utterances are never shortened here.
-export function groundPhotoCompliment(reply, query) {
-  const input = String(query ?? "").trim();
-  if (!/^(?:你的|桐乃的|你这张)照片(?:真的|真|很|太|特别|挺)?(?:好看|漂亮|不错|好棒)[！!。～~\s]*$/u.test(input)) return reply;
-  const text = String(reply ?? "");
-  if (/[<>\n]|https?:\/\/|\|\|\|/.test(text)) return reply;
-  const match = text.match(/^((?:谢谢(?:夸奖|你)?|谢啦|谢了)(?:呀|啦|哦|啊)?)[，。！？!?,\s]+(?:不过|其实|主要|就是|也就是|那是)?[\s\S]{0,80}(?:摄影师|光线|角度|随手拍|普通拍|认错人|拍得)[\s\S]*$/u);
-  return match ? match[1] : reply;
-}
+// Compatibility export. Never truncate an answer based on the topic of a compliment.
+export function groundPhotoCompliment(reply) { return reply; }
 
 export function registerDeAi(api, { bond, relationship, noteCleaning, clock = Date.now, wait = sleep, random = Math.random } = {}) {
   const lastChatAt = new Map();
@@ -529,11 +516,14 @@ async function ensureVoiceCnSubtitle(text, api, ownerPrivate, spacePunctuation, 
     const spacePunctuation = natural ? false : !tuned || !keepSurfacePunct || familiarOutbound(chatId, turn, cfg.ownerQQ);
     const draft = sanitizeAddress(guarded, chatId);
     const v2 = cfg.ext?.["kirino-chat"]?.humanTurnV2Enabled === true;
-    const grounded = v2 && mode === "daily" ? groundPhotoCompliment(draft, info?.userText) : draft;
-    const shaped = cleanAiFlavor(grounded, mode, { spacePunctuation, preserveMeaning: natural || v2 });
+    const shaped = cleanAiFlavor(draft, mode, { spacePunctuation, preserveMeaning: natural || v2 });
     const withSubtitle = mode === "daily" ? await ensureVoiceCnSubtitle(shaped, api, ownerPrivate, spacePunctuation, v2) : shaped;
     const cleaned = mode === "daily" && natural ? softenDailyPunctuation(withSubtitle) : withSubtitle;
 
+    if (noteCleaning && info?.fidelityObserve && fidelityDailyEnabled(cfg)) {
+      try { noteCleaning(mode, observeCleaning(draft, withSubtitle === shaped ? cleaned : shaped), clock()); }
+      catch { api.log?.warn?.("[deai] 清洗统计暂不可用"); }
+    }
     stats.totalReplies++;
     if (before.hits.length) stats.rawBlacklistHits++;
     if (before.hasMd) stats.rawMdHits++;
@@ -585,7 +575,7 @@ async function ensureVoiceCnSubtitle(text, api, ownerPrivate, spacePunctuation, 
 
   api.route("/deai/status", () => {
     const leakRate = stats.totalReplies ? Number(((stats.rawBlacklistHits / stats.totalReplies) * 100).toFixed(1)) : 0;
-    return { ok: true, leakRatePercent: leakRate, ...stats };
+    return { ok: true, rawBlacklistRatePercent: leakRate, leakRatePercent: leakRate, ...stats };
   });
 
   api.route("/deai/probe", async () => {

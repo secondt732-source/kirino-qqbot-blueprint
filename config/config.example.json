@@ -555,7 +555,7 @@
     },
     "extractIdleMinutes": 0,
     "extractMinLines": 20,
-    "extractDailyBatches": 8,
+    "extractDailyBatches": 48,
     "capacity": {
       "auto": 2000,
       "event": 600,
@@ -590,6 +590,7 @@
   "modules": {},
   "safeMode": false,
   "ext": {
+    "memory": { "prioritizeRecent": true, "preserveLogs": true },
     "kirino-perception": {
       "worldFactsEnabled": true,
       "acgGroundingV2Enabled": true
@@ -602,7 +603,7 @@
       "gatewayContainer": "kirino-snowluma",
       "onebotStandardOnly": false,
       "textKaomojiChance": 0.08,
-      "vectorMinScore": 0.5,
+      "vectorMinScore": 0.6,
       "quietControlsEnabled": true,
       "timeWindows": {
         "quiet": [23, 8],

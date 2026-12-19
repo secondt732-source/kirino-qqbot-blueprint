@@ -411,3 +411,55 @@ test("the read-only overview denies proxy requests and exposes whitelisted summa
   assert.equal(fidelity(local).status, "insufficient");
   assert.equal(health(local).ok, true);
 });
+
+test("natural mode passes one meaningful state and no private cues into public turns", async (t) => {
+  const f = fixture(t);
+  f.config.persona = { current: "kirino-user" };
+  f.config.ext = { "kirino-chat": { naturalDialogueEnabled: true } };
+  const rel = registerRelationship(f.api);
+  const hints = (extra) => rel.characterHints("", { tier: "L2", group: A, ...extra });
+  assert.deepEqual((await hints({ axes: "刚才受挫", micro: "致谢" })).slice(1), ["刚才受挫"]);
+  assert.deepEqual((await hints({ micro: "已道歉" })).slice(1), ["已道歉"]);
+  assert.equal((await hints({ jealousy: "私聊线索" })).length, 1);
+  assert.equal((await hints({ tier: "L0", micro: "熟人反应" })).length, 1);
+  assert.deepEqual(await rel.characterHints("", { tier: "L2", axes: "受挫" }, true), []);
+});
+
+test("a retry counts blocked source rows once and accepts legacy empty extraction", async t => {
+  const f = fixture(t);
+  f.config.ext = { "kirino-chat": { profileLearningV2Enabled: true } };
+  f.memory.groupMemoryPrivacyReady = true;
+  const row = text => ({ uid: UID, chatId: A, who: "夹具", text, t: T0 });
+  const atText = "@203 今天天气很好";
+  f.api.core.hub.chatLogOf = () => [atText, "@204 普通文本", "我的住址", "喝茶", "下雨"].map(row);
+  let attempts = 0;
+  const learner = registerProfileLearner(f.api, { now: f.now, ask: async opts => {
+    assert.match(opts.prompt, /天气很好/);
+    assert.doesNotMatch(opts.prompt, /普通文本|@|住址/);
+    return ++attempts < 3 ? null : [];
+  } });
+  await f.incoming({ kind: "group", chatId: A, userId: UID, atOthers: true, text: atText,
+    raw: { message: [{type:"at", data:{qq:"203"}}, {type:"text", data:{text:"今天天气很好"}}] } });
+  assert.equal((await learner.learnDay(logDay)).failures, 1);
+  const second = await learner.learnDay(logDay);
+  assert.equal(second.processed, 1);
+  assert.equal(second.piiBlocked, 2);
+  assert.equal(learner.store.status().attempts, 2);
+  const log = readFileSync(join(f.dir, "profile-pii-audit.jsonl"), "utf8").trim().split("\n");
+  assert.equal(log.length, 1);
+  assert.equal(JSON.parse(log[0]).blocked, 2);
+  assert.equal(learner.store.status().noEvidence, 1);
+  assert.equal(attempts, 3);
+});
+
+test("vector cooldown is distinct from a failed request and always falls back locally", async t => {
+  const f = fixture(t, [fact("a", A, "青花瓷")]);
+  f.config.memory.vector = { enabled: true, model: "BAAI/bge-m3" };
+  f.api.lib = () => ({ createVectorIndex: () => ({ embed: async () => [] }) });
+  const { prompt, pack } = register(t, f);
+  assert.match((await prompt(A, "青花瓷")).block, /青花瓷/);
+  const m = pack.status().metrics;
+  assert.equal(m.vectorCooldownRounds, 1);
+  assert.equal(m.vectorFailedRounds, 0);
+  assert.equal(m.lexicalFallbackRounds, 1);
+});

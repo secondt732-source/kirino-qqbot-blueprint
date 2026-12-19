@@ -19,9 +19,9 @@ function recordLiteSpend(usage, api) {
   } catch {}
 }
 
-export async function askLite({ system = '', prompt = '', maxTokens = 400, temperature = 0.2, timeoutMs = 8000 } = {}, api) {
+export async function askLite({ system = '', prompt = '', maxTokens = 400, temperature = 0.2, timeoutMs = 8000, onError } = {}, api) {
   const apiKey = siliconFlowKey(api);
-  if (!apiKey) return null;
+  if (!apiKey) { onError?.("configuration"); return null; }
   const messages = [];
   if (system) messages.push({ role: 'system', content: system });
   messages.push({ role: 'user', content: String(prompt || '') });
@@ -32,11 +32,12 @@ export async function askLite({ system = '', prompt = '', maxTokens = 400, tempe
       body: JSON.stringify({ model: LITE_MODEL, messages, max_tokens: maxTokens, temperature }),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) return null;
+    if (!res.ok) { onError?.(res.status === 429 ? "rateLimit" : "http"); return null; }
     const data = await res.json();
     recordLiteSpend(data?.usage, api);
     return String(data?.choices?.[0]?.message?.content || '').trim() || null;
-  } catch {
+  } catch (err) {
+    onError?.(err?.name === "TimeoutError" ? "timeout" : "transport");
     return null;
   }
 }
@@ -49,7 +50,7 @@ export async function askLiteJson(opts, api) {
     return JSON.parse(cleaned);
   } catch {
     const m = cleaned.match(/[\[{][\s\S]*[\]}]/);
-    if (!m) return null;
-    try { return JSON.parse(m[0]); } catch { return null; }
+    if (!m) { opts?.onError?.("format"); return null; }
+    try { return JSON.parse(m[0]); } catch { opts?.onError?.("format"); return null; }
   }
 }

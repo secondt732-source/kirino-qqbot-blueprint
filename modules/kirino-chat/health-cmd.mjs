@@ -144,14 +144,14 @@ export function registerHealthCmd(api) {
 
     const cs = showPrivate ? circ?.currentScene : null;
     const scene = cs ? (typeof cs === "string" ? cs : `${cs.place || ""}·${cs.activity || ""}`).slice(0, 26) : "—";
-    const leakPct = deai ? `${deai.leakRatePercent}%` : "—";
+    const leakPct = deai ? `${deai.rawBlacklistRatePercent ?? deai.leakRatePercent}%` : "—";
     const privVoice = circ?.privateVoiceEasterEgg ? `${circ.privateVoiceEasterEgg.usedToday}/${circ.privateVoiceEasterEgg.maxPerDay}` : "—";
     const recovered = catchup?.stats ? (Number(catchup.stats.privateRecovered || 0) + Number(catchup.stats.groupRecovered || 0)) : 0;
 
     return [
       `【高坂桐乃运行体检 · ${bjDateStr()}】`,
       `• 网关探活：${ntqqLine}｜哨兵：${wdStatus}`,
-      `• 今日互动：共 ${todayLog.total} 条（桐乃回 ${todayLog.bot} 条）｜AI味泄露：${leakPct}`,
+      `• 今日互动：共 ${todayLog.total} 条（桐乃回 ${todayLog.bot} 条）｜清洗前命中：${leakPct}`,
       `• 拟人状态：补漏 ${recovered}｜冷战中 ${cold?.active?.length ?? 0}｜私聊语音彩蛋 ${privVoice}｜此刻：${scene}`,
       `• 记忆档案：群友印象 ${bond?.trackedUsers ?? 0} 人｜群×人档案 ${scopes?.profiles?.counts?.member ?? 0} 份`,
       `• API 余额：DeepSeek ${wallet?.deepseekBalance != null ? `¥${Number(wallet.deepseekBalance).toFixed(2)}` : "—"}｜硅基今日估耗 ¥${Number(wallet?.sfTodayCny || 0).toFixed(2)}｜语音今日估耗 ¥${Number(wallet?.mmTodayCny || 0).toFixed(2)}`,

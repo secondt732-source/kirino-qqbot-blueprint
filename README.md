@@ -2,7 +2,7 @@
 
 基于 Aurabot 和 OneBot v11 的中文 QQ 机器人。桐乃可以在群里接话、聊番、读图和听语音，也能在私聊里续接之前的话题。群友档案按群和发言人分开，主人手账只用于核验后的主人私聊。
 
-**当前版本** · 对话 7.0.10 · 感知 1.2.6 · 日报 2.1.1 · 人设 1.0.8
+**当前版本** · 对话 7.0.11 · 感知 1.2.6 · 日报 2.1.1 · 人设 1.0.8
 
 本仓库提供六个用户模块、脱敏人设、配置示例和部署脚本。生产宿主另有定制，部署前请核对 [运行快照](SNAPSHOT.md) 和 [部署与恢复](docs/deployment-operations.md)。私有配置、聊天记录和运行数据不随仓库分发。
 
@@ -34,9 +34,9 @@ flowchart TB
   end
 
   subgraph Core["6 个用户模块"]
-    KC["kirino-chat v7.0.10 · 对话与关系"]
+    KC["kirino-chat v7.0.11 · 对话与关系"]
     KP["kirino-perception v1.2.6 · 多模态与作品资料"]
-    MEM["memory v1.1.5 · 分域记忆与健康总览"]
+    MEM["memory v1.1.6 · 分域记忆与健康总览"]
     GD["group-daily v2.1.1 · 群日报与话题摘要"]
     POKE["poke-pro · 戳一戳"]
     WALLET["api-wallet · 费用面板"]
@@ -74,7 +74,7 @@ kirino-qqbot-blueprint/
 ├── tools/
 │   └── kirino-panel-launcher.example.sh   # macOS 一键拉起 SSH 隧道 + 真假掉线探测 + 重启脚本模板
 └── modules/                               # 全部 6 个生产运行模块完整源码
-    ├── kirino-chat/                       # 核心大脑 v7.0.10
+    ├── kirino-chat/                       # 核心大脑 v7.0.11
     ├── kirino-perception/                 # 多模态与公开作品资料
     ├── memory/                            # SQLite 与健康总览
     ├── group-daily/                       # 杂志级群聊深度日报 v2.1.1
@@ -96,7 +96,7 @@ kirino-qqbot-blueprint/
 | 模块 | 版本 | 功能 |
 | --- | --- | --- |
 | `kirino-perception` | `1.2.6` | 图片、链接、B 站、合并转发、语音转写和公开作品资料。先匹配番名与别名，再按需查证。 |
-| `memory` | `1.1.5` | 四层作用域记忆、历史归档、健康总览。 |
+| `memory` | `1.1.6` | 四层作用域记忆、历史归档、健康总览。 |
 | `group-daily` | `2.1.1` | Typst 群日报，缺少当日纪事时可补充话题分类摘要。 |
 | `poke-pro` | `1.0.0` | 戳一戳回复去除多余提及，空回复用单个表情回应。 |
 | `api-wallet` | `1.0.0` | 查看模型服务余额和费用。 |
@@ -196,3 +196,9 @@ curl -s http://127.0.0.1:16190/aurabot/api/ext/kirino-perception/world-facts/sta
 - SnowLuma WebUI、noVNC、OneBot 和 Aurabot 的宿主机端口均绑定 `127.0.0.1`，管理面板通过 SSH 隧道访问。
 - 启动器用 `get_stranger_info(no_cache: true)` 和 `get_friend_list` 探测 QQ。看门狗会启动已停止的 SnowLuma 容器，遇到疑似待扫码或假在线时记录状态。需要恢复登录时，从 noVNC 检查 QQNT，再按需扫码。启动器的 `restart-snowluma` 用于手动重启容器。
 - 群聊档案按群和发言人隔离。请勿将私有配置、记忆数据库或对话日志提交到公开仓库。
+
+### 记忆整理与回复质量
+
+- 配置 `ext.memory.prioritizeRecent` 后，定时整理先处理今天和昨天，再轮换到历史断点。示例中 `memory.extractDailyBatches` 为 48，压缩与提炼共用上限。此数值不代表模型调用次数或费用上限。
+- 追赶期间 `ext.memory.preserveLogs` 暂停宿主按保留期自动清理原始流水。留意磁盘占用和隐私保留期限，完成追赶后再评估恢复原有保留期。用户主动遗忘不受此设置影响。
+- 回环管理接口 `/aurabot/api/memory/overview` 中的 `consolidation` 提供本日预算和处理进度，最新启动日期不表示历史已经处理完。`/aurabot/api/memory/fidelity` 显示按日生成的七天聚合，人工评审单独计数。清洗前命中率不能用于推断已发回复泄露率。
