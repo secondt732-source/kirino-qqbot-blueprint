@@ -105,7 +105,7 @@ export function formatBondSummary({ score, dailyDelta = 0, isOwner = false, rece
   return `${base}\n近期变动：${clean.slice(0, 4).join(" · ")}`;
 }
 
-const MEMBER_SCORE_CEIL = 74;
+const MEMBER_SCORE_CEIL = 100;
 const DEDUCTION_TTL_MS = 14 * 24 * 3600_000;
 const ZOMBIE_TTL_MS = 30 * 24 * 3600_000;
 const BOUNDARY_TITLE_RE = /(?:叫|喊|称呼|叫我|喊我).{0,6}(?:爸爸|巴巴|爹|爷|义父|主人|老公|宝宝)|(?:叫|喊).{0,4}(?:哥哥|欧尼酱|お兄ちゃん)/i;
@@ -308,8 +308,8 @@ export function registerBond(api, { interactions, experience } = {}) {
     if (isOwnerUid && (!Number.isFinite(rec.impression) || rec.impression < IMPRESSION_OWNER_FLOOR)) {
       rec.impression = IMPRESSION_OWNER_FLOOR;
       scheduleSave();
-    } else if (!isOwnerUid && Number.isFinite(rec.impression) && rec.impression > 79) {
-      rec.impression = 79;
+    } else if (!isOwnerUid && Number.isFinite(rec.impression) && rec.impression > 100) {
+      rec.impression = 100;
       scheduleSave();
     }
     return { key, rec, isOwner, isOwnerUid };

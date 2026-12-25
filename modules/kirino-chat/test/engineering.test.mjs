@@ -22,6 +22,8 @@ test("bond evolution caps the signed daily change at eight and preserves score l
     for (let i = 0; i < 20; i++) state = evolveBondScore(state.score, state.dailyDelta, delta, false);
     assert.deepEqual(state, { score: finalScore, dailyDelta: Math.sign(delta) * 8 });
   }
+  assert.equal(evolveBondScore(74, 0, 4, false).score, 78);
+  assert.equal(evolveBondScore(98, 0, 5, false).score, 100);
   assert.equal(evolveBondScore(90, 0, -9, true).score, 88);
   assert.equal(evolveBondScore(99, 0, 9, true).score, 100);
 });

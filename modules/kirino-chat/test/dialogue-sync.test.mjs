@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { naturalPersona, NATURAL_PERSONA } from "../natural-dialogue.mjs";
+import { naturalPersona, NATURAL_PERSONA, NATURAL_FORMAT } from "../natural-dialogue.mjs";
 import { cleanFinalReply, guardReplyItems } from "../final-reply-guard.mjs";
 import { softenDailyPunctuation } from "../deai.mjs";
 
@@ -11,6 +11,8 @@ test("natural dialogue recognizes the sanitized card but preserves custom person
   const cfg = JSON.parse(read("config/config.example.json"));
   assert.equal(naturalPersona(card, cfg), NATURAL_PERSONA);
   assert.equal(naturalPersona(card + "自定义", cfg), card + "自定义");
+  assert.doesNotMatch(NATURAL_PERSONA, /我不认|我认|真是的|「|」/);
+  assert.match(NATURAL_FORMAT, /空格短句/);
   cfg.ext["kirino-chat"].naturalDialogueEnabled = false;
   assert.equal(naturalPersona(card, cfg), card);
 });

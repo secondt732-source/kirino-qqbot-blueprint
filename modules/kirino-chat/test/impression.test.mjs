@@ -38,7 +38,8 @@ test("limits, recovery, and hysteresis are independent from familiarity", () => 
   const clear = applyImpression(init(58, 2), "normal", T);
   assert.deepEqual([clear.score, clear.band], [60, 3]);
   assert.equal(applyImpression(init(90, 4), "apology", T, true).score, 90);
-  assert.equal(applyImpression(init(75, 3), "help", T, false).score, 79);
+  assert.equal(applyImpression(init(75, 3), "help", T, false).score, 85);
+  assert.equal(applyImpression(init(95, 4), "help", T, false).score, 100);
   assert.equal(applyImpression(init(47, 2), "apology", T).score, 55);
   const minor = applyImpression(init(43, 2), "repeat", T);
   assert.equal(minor.score, 37);

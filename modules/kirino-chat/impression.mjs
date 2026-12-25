@@ -9,7 +9,7 @@ export const IMPRESSION_NEWCOMER_SCORE = 50; // 新成员初始分（cool 档偏
 export const IMPRESSION_COOL_FLOOR = BANDS[2]; // 35：低分日回归上限
 export const IMPRESSION_NEUTRAL_SCORE = BANDS[3]; // 55：既有成员种子分、高分日回归下限与道歉回血上限
 export const IMPRESSION_OWNER_FLOOR = BANDS[4]; // 80：主人（哥哥）全群及私聊印象分下限（good 档）
-const MEMBER_CEIL = BANDS[4] - 1;
+const MEMBER_CEIL = 100;
 const DEFAULT_DELTAS = impressionDeltaSettings();
 const MESSAGES = {
   annoyed: "只回一句极短的话 不连骂 不翻旧账",
