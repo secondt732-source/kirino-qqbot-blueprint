@@ -6,6 +6,13 @@ import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 const LITE_MODEL = 'Qwen/Qwen3-30B-A3B-Instruct-2507';
+const BALANCE_COOLDOWN_MS = 30 * 60_000;
+let balanceBlockedUntil = 0;
+
+export function resetLiteCircuit() {
+  balanceBlockedUntil = 0;
+}
+
 function recordLiteSpend(usage, api) {
   try {
     const ledger = aurabotPath(api, 'modules-data', 'api-wallet', 'ledger.jsonl');
@@ -22,6 +29,8 @@ function recordLiteSpend(usage, api) {
 export async function askLite({ system = '', prompt = '', maxTokens = 400, temperature = 0.2, timeoutMs = 8000, onError } = {}, api) {
   const apiKey = siliconFlowKey(api);
   if (!apiKey) { onError?.("configuration"); return null; }
+  const now = Date.now();
+  if (balanceBlockedUntil > now) { onError?.("balance"); return null; }
   const messages = [];
   if (system) messages.push({ role: 'system', content: system });
   messages.push({ role: 'user', content: String(prompt || '') });
@@ -32,7 +41,17 @@ export async function askLite({ system = '', prompt = '', maxTokens = 400, tempe
       body: JSON.stringify({ model: LITE_MODEL, messages, max_tokens: maxTokens, temperature }),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) { onError?.(res.status === 429 ? "rateLimit" : "http"); return null; }
+    if (!res.ok) {
+      if (res.status === 402) {
+        balanceBlockedUntil = Date.now() + BALANCE_COOLDOWN_MS;
+        api?.log?.warn?.('[sf-lite] SiliconFlow 余额不足(402)，轻量模型熔断冷却 30 分钟');
+        onError?.("balance");
+      } else {
+        onError?.(res.status === 429 ? "rateLimit" : "http");
+      }
+      return null;
+    }
+    balanceBlockedUntil = 0;
     const data = await res.json();
     recordLiteSpend(data?.usage, api);
     return String(data?.choices?.[0]?.message?.content || '').trim() || null;

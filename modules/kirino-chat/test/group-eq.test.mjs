@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { registerGroupEq } from "../group-eq.mjs";
+import { registerGroupEq, staggerMorningSpeakups } from "../group-eq.mjs";
 
 function setupEq(t) {
   const root = mkdtempSync(join(tmpdir(), "kirino-group-eq-test-"));
@@ -80,4 +80,26 @@ test("group-eq backs off speakup nextAt by +4h after 2 ignored speakups and rese
   // User message resets consecutive ignored count to 0
   activity({ chatId, kind: "in" });
   assert.equal(status().ignoredSpeakups[chatId], 0);
+});
+
+test("staggerMorningSpeakups spreads clustered pre-08:15 group speakups into staggered morning slots", (t) => {
+  const { speakupFile } = setupEq(t);
+  const at0745 = Date.parse("2026-12-26T07:45:00+08:00");
+  const at0750 = Date.parse("2026-12-26T07:50:00+08:00");
+  writeFileSync(speakupFile, JSON.stringify({
+    groups: {
+      "100": { nextAt: at0750 },
+      "200": { nextAt: at0750 },
+      "300": { nextAt: at0750 },
+    },
+  }), "utf8");
+  const moved = staggerMorningSpeakups(speakupFile, at0745, () => 0);
+  assert.equal(moved, 3);
+  const updated = JSON.parse(readFileSync(speakupFile, "utf8")).groups;
+  const wStart = Date.parse("2026-12-26T08:15:00+08:00");
+  assert.equal(updated["100"].nextAt, wStart);
+  assert.equal(updated["200"].nextAt, wStart + 22 * 60_000);
+  assert.equal(updated["300"].nextAt, wStart + 44 * 60_000);
+  // After 08:15 it becomes a no-op
+  assert.equal(staggerMorningSpeakups(speakupFile, wStart + 60_000, () => 0), 0);
 });

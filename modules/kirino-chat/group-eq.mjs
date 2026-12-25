@@ -17,6 +17,39 @@ const GROUP_VIBE_HINTS = {
   "<GROUP_ID_6>": "【本群·桐乃同好群】自在聊俺妹日常与二次元吐槽",
 };
 
+export function staggerMorningSpeakups(speakupFile, nowMs = Date.now(), random = Math.random) {
+  if (!speakupFile || !existsSync(speakupFile)) return 0;
+  try {
+    const st = JSON.parse(readFileSync(speakupFile, "utf8"));
+    const groups = st?.groups;
+    if (!groups || typeof groups !== "object") return 0;
+    const bjNow = new Date(nowMs + 8 * 3600_000);
+    const bjHour = bjNow.getUTCHours();
+    const bjMin = bjNow.getUTCMinutes();
+    // Run during quiet window before 08:15 to spread out clustered 08:00 wake-up speakups
+    if (bjHour > 8 || (bjHour === 8 && bjMin >= 15)) return 0;
+    const dayStartMs = Date.UTC(bjNow.getUTCFullYear(), bjNow.getUTCMonth(), bjNow.getUTCDate()) - 8 * 3600_000;
+    const windowStart = dayStartMs + 8 * 3600_000 + 15 * 60_000; // 08:15 Beijing
+    const entries = Object.entries(groups)
+      .filter(([, g]) => g && Number.isFinite(Number(g.nextAt)) && Number(g.nextAt) < windowStart)
+      .sort(([a], [b]) => a.localeCompare(b));
+    if (entries.length < 2) return 0;
+    let changed = 0;
+    entries.forEach(([, g], idx) => {
+      const slotOffsetMin = idx * 22 + Math.floor(random() * 14);
+      const target = windowStart + slotOffsetMin * 60_000;
+      if (Number(g.nextAt) < target) {
+        g.nextAt = target;
+        changed++;
+      }
+    });
+    if (changed > 0) writeFileSync(speakupFile, JSON.stringify(st, null, 2), "utf8");
+    return changed;
+  } catch {
+    return 0;
+  }
+}
+
 export function registerGroupEq(api) {
   const humanTurn = () => api.config?.()?.ext?.["kirino-chat"]?.humanTurnV2Enabled === true;
   const speakupFile = aurabotPath(api, "speakup.json");
@@ -116,9 +149,9 @@ export function registerGroupEq(api) {
             const st = JSON.parse(readFileSync(speakupFile, "utf8"));
             const g = st?.groups?.[chatId.slice(6)];
             if (g) {
-              g.nextAt = Math.max(Number(g.nextAt || 0), Date.now() + 4 * 3600_000);
+              g.nextAt = Math.max(Number(g.nextAt || 0), Date.now() + 6 * 3600_000);
               writeFileSync(speakupFile, JSON.stringify(st, null, 2), "utf8");
-              api.log.info(`[group-eq] ${chatId} 连续 ${cnt} 次主动搭话无人理，自动降频延后 4 小时`);
+              api.log.info(`[group-eq] ${chatId} 连续 ${cnt} 次主动搭话无人理，自动降频延后 6 小时`);
             }
           }
         } catch {}
@@ -177,7 +210,7 @@ export function registerGroupEq(api) {
     const hints = [];
 
     if (/\[动画表情\]|\[表情包\]|斗图/.test(joined)) {
-      hints.push("【表情吐槽】对方甩了表情包，回一句极短傲娇吐槽，可按气氛二选一配一个贴合表情包（<sticker:名字>）或二次元颜文字（绝不同时发）。");
+      hints.push("【表情吐槽】对方甩了表情包，直接顺着情绪回 3–10 字极短吐槽（别用“这表情/这张”起手解说图面），可按气氛二选一配一个贴合表情包（<sticker:名字>）或二次元颜文字（绝不同时发）。");
     }
     if (SHOWOFF_IMG_RE.test(joined)) {
       hints.push("【晒图围观】确实在分享战果才接具体细节，不猜抽卡结果，不拿失落开玩笑。");
@@ -189,6 +222,11 @@ export function registerGroupEq(api) {
   api.rule(() => [
     "【群聊分寸】发语音只配颜文字不发表情包；普通文字回复里颜文字和表情包二选一，绝不同时塞；遇群友真表达痛苦或求助时收起毒舌给一句平实关心。",
   ]);
+
+  api.every?.(15 * 60_000, () => {
+    const moved = staggerMorningSpeakups(speakupFile);
+    if (moved > 0) api.log?.info?.(`[group-eq] 已将 ${moved} 个早间扎堆主动搭话错峰分散至 08:15 后`);
+  });
 
   api.route("/eq/status", () => ({
     ok: true,
