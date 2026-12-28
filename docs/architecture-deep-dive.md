@@ -177,10 +177,7 @@ aurabot-data/
     │   ├── bili-parser.mjs         # B站卡片/短链/BV 解析
     │   ├── expressions.mjs         # 角色差分表情包自动附发
     │   └── active-poke.mjs         # 带冷却的主动戳一戳工具
-    ├── acg-master/                 # 4 引擎识图 + Wiki + 联网检索
     ├── anime-calendar/             # 追番日历与分会话追番清单
-    ├── meme-maker/                 # Pillow QQ 头像表情包制作器
-    ├── quote-wall/                 # 入典语录海报与按群档案库
     ├── group-daily/                # 按需群聊日报与词云海报
     └── emojimix/                   # Emoji Kitchen 离线索引合成器
 ```

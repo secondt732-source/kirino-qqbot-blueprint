@@ -137,9 +137,11 @@ export function registerForwardReader(api) {
         text: `【刚刚对方发来/引用了一条合并转发聊天记录（共 ${item.count} 条），已为你完整展开内容，自然吃瓜/吐槽即可，绝对不要说“没展开/看不到转发内容”】\n${item.summary}`,
       },
     ];
-    for (const u of (item.imageUrls || []).slice(0, 2)) {
-      const imgPart = await downloadImagePart(u);
-      if (imgPart) extraParts.push(imgPart);
+    const imgResults = await Promise.allSettled(
+      (item.imageUrls || []).slice(0, 2).map((u) => downloadImagePart(u))
+    );
+    for (const res of imgResults) {
+      if (res.status === 'fulfilled' && res.value) extraParts.push(res.value);
     }
     return [...extraParts, ...content];
   });

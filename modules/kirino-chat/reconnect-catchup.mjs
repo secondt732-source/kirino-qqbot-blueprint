@@ -26,8 +26,9 @@ function segsToText(segs, botQQ) {
     if (!s || typeof s !== "object") continue;
     if (s.type === "text" && s.data?.text) text += String(s.data.text);
     else if (s.type === "at") {
-      const qq = String(s.data?.qq || "");
-      if (qq === String(botQQ)) atBot = true;
+      const selfQQ = String(botQQ ?? "").trim();
+      const qq = String(s.data?.qq ?? "").trim();
+      if (selfQQ && qq === selfQQ) atBot = true;
     } else if (s.type === "image") {
       text += String(s.data?.summary || "[图片]");
     } else if (s.type === "record") {
@@ -131,7 +132,7 @@ export function registerReconnectCatchup(api) {
     }
 
     running = true;
-    const botQQ = String(cfg.botQQ || "");
+    const botQQ = String(cfg.botQQ ?? "").trim();
     const ownerQQ = String(cfg.ownerQQ || "");
     const wakeWords = Array.isArray(cfg.group?.wakeWords) && cfg.group.wakeWords.length
       ? cfg.group.wakeWords
@@ -156,7 +157,7 @@ export function registerReconnectCatchup(api) {
           // Find timestamp of latest bot message inside history or local state
           let lastBotTs = Number(state.lastBotReplyAt[chatId] || 0);
           for (const m of msgs) {
-            if (String(m.user_id || m.sender?.user_id || "") === botQQ) {
+            if (botQQ && String(m.user_id || m.sender?.user_id || "") === botQQ) {
               const tMs = Number(m.time || 0) * 1000;
               if (tMs > lastBotTs) lastBotTs = tMs;
             }
@@ -203,16 +204,22 @@ export function registerReconnectCatchup(api) {
         }
       }
 
-      // 2. Check Whitelisted Groups (ONLY missed explicit @Kirino or wake-word mentions!)
-      for (const gid of groups) {
+      // 2. Check Whitelisted Groups (fetch read-only histories concurrently; keep outbound send stagger!)
+      const groupHistories = await Promise.allSettled(
+        groups.map(async (gid) => api.onebot("get_group_msg_history", { group_id: Number(gid), count: 25 }, { timeoutMs: 8000 }))
+      );
+      for (let i = 0; i < groups.length; i++) {
+        const gid = groups[i];
         try {
-          const hist = await api.onebot("get_group_msg_history", { group_id: Number(gid), count: 25 }, { timeoutMs: 8000 });
+          const histRes = groupHistories[i];
+          if (histRes.status === "rejected") throw histRes.reason;
+          const hist = histRes.value;
           const msgs = (hist?.messages || hist?.data?.messages || []).slice().sort((a, b) => Number(a.time || 0) - Number(b.time || 0));
           const chatId = `group:${gid}`;
 
           let lastBotTs = Number(state.lastBotReplyAt[chatId] || 0);
           for (const m of msgs) {
-            if (String(m.user_id || m.sender?.user_id || "") === botQQ) {
+            if (botQQ && String(m.user_id || m.sender?.user_id || "") === botQQ) {
               const tMs = Number(m.time || 0) * 1000;
               if (tMs > lastBotTs) lastBotTs = tMs;
             }

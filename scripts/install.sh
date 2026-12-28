@@ -26,9 +26,7 @@ cp -a "$REPO_DIR/modules/"* "$AURA_DATA/modules/"
 cp -a "$REPO_DIR/local/tts.mjs" "$AURA_DATA/local/tts.mjs"
 cp -a "$REPO_DIR/personas/kirino-user.md" "$AURA_DATA/personas/kirino-user.md"
 chmod +x "$AURA_DATA/modules/group-daily/render_daily_v2.py" \
-         "$AURA_DATA/modules/kirino-chat/render_bond_card.py" \
-         "$AURA_DATA/modules/meme-maker/render_meme.py" \
-         "$AURA_DATA/modules/quote-wall/render_quote.py" 2>/dev/null || true
+         "$AURA_DATA/modules/kirino-chat/render_bond_card.py" 2>/dev/null || true
 
 echo "=== 4. 首次初始化配置模板（不覆盖已有密钥）==="
 [ -f "$AURA_DATA/config.json" ] || cp "$REPO_DIR/config/config.example.json" "$AURA_DATA/config.json"

@@ -2,10 +2,9 @@
 
 ## 测试和启动
 
-使用 Node.js 22.13 或更新版本。安装贴吧解析与构建依赖后，在仓库根目录运行全仓测试和版本校验。需要校验宿主面板时，将 `AURABOT_PLUGIN_DIR` 指向 Aurabot 1.2.1 插件目录，其中应包含 `client/client.js`。
+使用 Node.js 22.13 或更新版本。在仓库根目录运行全仓测试和版本校验。需要校验宿主面板时，将 `AURABOT_PLUGIN_DIR` 指向 Aurabot 1.2.1 插件目录，其中应包含 `client/client.js`。
 
 ```bash
-npm ci --prefix modules/tieba-reader
 AURABOT_PLUGIN_DIR=/path/to/aurabot node --test
 node scripts/check-versions.mjs
 ```

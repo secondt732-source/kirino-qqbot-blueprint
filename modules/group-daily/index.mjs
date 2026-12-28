@@ -174,6 +174,16 @@ async function fetchAvatarSafe(avatarCache, qq) {
   }
 }
 
+async function fetchAvatarsConcurrent(avatarCache, qqs) {
+  const unique = [...new Set(qqs.filter(Boolean))];
+  const results = await Promise.allSettled(unique.map((qq) => fetchAvatarSafe(avatarCache, qq)));
+  const map = new Map();
+  unique.forEach((qq, idx) => {
+    map.set(qq, results[idx].status === 'fulfilled' ? results[idx].value : '');
+  });
+  return qqs.map((qq) => map.get(qq) || '');
+}
+
 function readGroupDayChatlog(chatlogDir, groupId, dateStr) {
   const file = join(chatlogDir, `${dateStr}.jsonl`);
   if (!existsSync(file)) return [];
@@ -337,38 +347,46 @@ async function buildDailyPosterV2(api, runtime, groupId, dateStr, mode = 'full')
     }),
   ]);
 
-  // Fetch avatars for titled users
+  // Fetch avatars concurrently for titled users (deduplicated per QQ)
   const userByName = new Map(candidateUsers.map((u) => [u.name, u]));
   const titles = [];
+  const matchedTitles = [];
   const rawTitleArr = Array.isArray(titlesRaw) ? titlesRaw : [];
   for (const t of rawTitleArr.slice(0, 4)) {
-    const matched = userByName.get(String(t.name || '')) || candidateUsers[titles.length];
+    const matched = userByName.get(String(t.name || '')) || candidateUsers[matchedTitles.length];
     if (!matched) continue;
-    const qq = matched.qq || memberMap.get(matched.name) || '';
-    const avatarPath = await fetchAvatarSafe(avatarCache, qq);
-    const avgC = (matched.chars / Math.max(1, matched.count - matched.media)).toFixed(0);
-    titles.push({
-      name: matched.name,
-      title: String(t.title || '活跃水群家'),
-      mbti: String(t.mbti || 'ENTP').toUpperCase().slice(0, 4),
-      metrics: `${matched.count} 条发言 · 均 ${avgC} 字 · 夜间 ${Math.round((matched.night / Math.max(1, matched.count)) * 100)}%`,
-      reason: String(t.reason || '今天在群里存在感拉满。'),
-      avatarPath,
-    });
+    matchedTitles.push({ t, matched, qq: matched.qq || memberMap.get(matched.name) || '' });
   }
-  // Fallback if LLM title analyzer returned empty
-  if (!titles.length) {
-    for (const u of candidateUsers.slice(0, 4)) {
-      const qq = u.qq || memberMap.get(u.name) || '';
+  if (matchedTitles.length) {
+    const avatars = await fetchAvatarsConcurrent(avatarCache, matchedTitles.map((item) => item.qq));
+    matchedTitles.forEach(({ t, matched }, idx) => {
+      const avgC = (matched.chars / Math.max(1, matched.count - matched.media)).toFixed(0);
+      titles.push({
+        name: matched.name,
+        title: String(t.title || '活跃水群家'),
+        mbti: String(t.mbti || 'ENTP').toUpperCase().slice(0, 4),
+        metrics: `${matched.count} 条发言 · 均 ${avgC} 字 · 夜间 ${Math.round((matched.night / Math.max(1, matched.count)) * 100)}%`,
+        reason: String(t.reason || '今天在群里存在感拉满。'),
+        avatarPath: avatars[idx],
+      });
+    });
+  } else {
+    // Fallback if LLM title analyzer returned empty
+    const fallbackUsers = candidateUsers.slice(0, 4);
+    const avatars = await fetchAvatarsConcurrent(
+      avatarCache,
+      fallbackUsers.map((u) => u.qq || memberMap.get(u.name) || '')
+    );
+    fallbackUsers.forEach((u, idx) => {
       titles.push({
         name: u.name,
         title: u === topSpeaker ? '今日水群龙王' : '高频活跃分子',
         mbti: 'ENTP',
         metrics: `${u.count} 条发言 · 图/表情 ${u.media} 次`,
         reason: '稳居今日群聊活跃前排，贡献了大量话题与互动。',
-        avatarPath: await fetchAvatarSafe(avatarCache, qq),
+        avatarPath: avatars[idx],
       });
-    }
+    });
   }
 
   const topics = (Array.isArray(topicsRaw) ? topicsRaw : [])

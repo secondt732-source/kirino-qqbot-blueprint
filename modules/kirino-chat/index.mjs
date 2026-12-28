@@ -1,6 +1,4 @@
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
-import { memberScope } from "./memory-scope.mjs";
-import { activeProfileFact, profileLearningEnabled, strictProfileAlias } from "./profile-facts.mjs";
 import { familiarOutbound, outboundModeFor, outboundModesEnabled } from "./outbound-mode.mjs";
 
 import { registrationFor } from "./registration.mjs";

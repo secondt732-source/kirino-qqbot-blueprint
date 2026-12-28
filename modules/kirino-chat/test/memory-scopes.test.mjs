@@ -35,6 +35,7 @@ function fixture(t, rows = []) {
   mkdirSync(join(root, "chatlog"));
   const hooks = new Map();
   const routes = new Map();
+  const disposers = [];
   const sent = [];
   const db = new DatabaseSync(join(root, "memory.sqlite"));
   t.after(() => db.close());
@@ -65,7 +66,7 @@ function fixture(t, rows = []) {
     route: (path, fn) => routes.set(path, fn),
     on: (event, fn) => hooks.set(event, [...(hooks.get(event) || []), fn]),
     context: () => { builtinContexts++; },
-    onDispose() {},
+    onDispose(fn) { disposers.push(fn); },
     every() {},
     later() {},
     use: (id) => id === "memory" ? memory : null,
@@ -87,6 +88,7 @@ function fixture(t, rows = []) {
       for (const hook of hooks.get("message") || []) if (await hook(msg)) return true;
       return false;
     },
+    dispose: () => { for (const fn of disposers) fn(); },
     advance: (ms) => { time += ms; },
   };
 }
@@ -150,6 +152,7 @@ test("the memory pack keeps all admitted P0 text, applies the cap and suppresses
   assert.match(first.block, /未完话题：棋谱约定/);
   assert.match(first.block, /用自己的话.*别复述原话、日期/);
   for (const onActivity of f.hooks.get("activity")) onActivity({ kind: "out", chatId: A, confirmed: 1 });
+  f.dispose();
   const restarted = register(t, f);
   const second = await restarted.prompt(A, "棋谱约定");
   assert.doesNotMatch(second.block, /未完话题：棋谱约定|今天的约定/);
@@ -462,4 +465,33 @@ test("vector cooldown is distinct from a failed request and always falls back lo
   assert.equal(m.vectorCooldownRounds, 1);
   assert.equal(m.vectorFailedRounds, 0);
   assert.equal(m.lexicalFallbackRounds, 1);
+});
+
+test("rememberHits debounces disk writes for 3s, coalesces updates, and flushes on dispose", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"], now: T0 });
+  const f = fixture(t);
+  const { store } = register(t, f);
+  const file = join(f.dir, "profiles.json");
+  assert.throws(() => readFileSync(file, "utf8"), { code: "ENOENT" });
+
+  store.rememberHits([["group:101|fact|k1", T0 + 10_000]]);
+  store.rememberHits([["group:101|fact|k2", T0 + 20_000]]);
+  // Not written synchronously before the 3s debounce window
+  assert.throws(() => readFileSync(file, "utf8"), { code: "ENOENT" });
+
+  t.mock.timers.tick(2999);
+  assert.throws(() => readFileSync(file, "utf8"), { code: "ENOENT" });
+
+  t.mock.timers.tick(1);
+  const flushed = JSON.parse(readFileSync(file, "utf8"));
+  assert.deepEqual(flushed.injections, {
+    "group:101|fact|k1": T0 + 10_000,
+    "group:101|fact|k2": T0 + 20_000,
+  });
+
+  // Dispose flushes pending dirty hits immediately without waiting 3s
+  store.rememberHits([["group:101|fact|k3", T0 + 30_000]]);
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).injections["group:101|fact|k3"], undefined);
+  f.dispose();
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).injections["group:101|fact|k3"], T0 + 30_000);
 });

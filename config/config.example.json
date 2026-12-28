@@ -656,15 +656,6 @@
     "group-daily": {
       "pythonBin": ""
     },
-    "meme-wiki": {
-      "enabled": true,
-      "autoSync": true,
-      "syncHours": 12,
-      "maxHints": 2,
-      "hintChars": 300,
-      "toolChars": 1600,
-      "unfamiliarMemeChance": 0.2
-    },
     "poke-pro": {
       "followProb": 0.1,
       "weightAntipoke": 40,
@@ -706,26 +697,6 @@
         "ban": 0,
         "command": 0
       }
-    },
-    "tieba-reader": {
-      "enabled": true,
-      "cookie": "",
-      "bars": "棕色尘埃2,galgame,新番,弱智",
-      "interests": "棕色尘埃2,galgame,美少女游戏,新番,番剧,二次元,梅露露,抽象乐子",
-      "autoBrowse": true,
-      "intervalMinutes": 30,
-      "maxSharesPerDay": 3,
-      "startHour": 9,
-      "endHour": 23
-    },
-    "acg-master": {
-      "enabled": true,
-      "saucenaoApiKey": "<YOUR_SAUCENAOAPIKEY>",
-      "bochaApiKey": "",
-      "tavilyApiKey": ""
-    },
-    "kirino-play": {
-      "enabled": true
     }
   },
   "bridge": {

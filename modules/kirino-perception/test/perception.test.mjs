@@ -52,3 +52,72 @@ test("local title lookup respects privacy, opt-outs and ambiguous everyday words
   assert.equal(index.recognize("聊天记录里提到《千与千寻》"), null);
   assert.equal(index.recognize("日常"), null);
 });
+
+test("forward-reader downloads up to two images concurrently and tolerates partial failure", async () => {
+  const { registerForwardReader } = await import("../forward-reader.mjs");
+  const hooks = new Map();
+  const api = {
+    config: () => ({ ext: { "kirino-chat": { onebotStandardOnly: false } } }),
+    on: (ev, fn) => { hooks.set(ev, fn); },
+    route: () => {},
+    log: { info() {}, warn() {}, error() {} },
+    onebot: async () => ({}),
+  };
+  registerForwardReader(api);
+
+  const started = [];
+  const resolvers = new Map();
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = (url) => {
+    started.push(String(url));
+    return new Promise((resolve, reject) => {
+      resolvers.set(String(url), { resolve, reject });
+    });
+  };
+  try {
+    const img1 = "https://example.test/1.jpg";
+    const img2 = "https://example.test/2.jpg";
+    const img3 = "https://example.test/3.jpg";
+    await hooks.get("message")({
+      chatId: "group:101",
+      raw: {
+        message: [{
+          type: "forward",
+          data: {
+            content: [{
+              type: "node",
+              data: {
+                nickname: "测试",
+                content: [
+                  { type: "text", data: { text: "两张图" } },
+                  { type: "image", data: { url: img1 } },
+                  { type: "image", data: { url: img2 } },
+                  { type: "image", data: { url: img3 } },
+                ],
+              },
+            }],
+          },
+        }],
+      },
+    });
+
+    const promptPromise = hooks.get("prompt")(
+      [{ type: "text", text: "看看" }],
+      { chat: { kind: "group", chatId: "group:101" } },
+    );
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(started, [img1, img2]);
+
+    resolvers.get(img1).reject(new Error("boom"));
+    resolvers.get(img2).resolve(new Response(Buffer.alloc(300, 1), {
+      status: 200,
+      headers: { "content-type": "image/jpeg" },
+    }));
+    const parts = await promptPromise;
+    assert.equal(parts.filter((p) => p.type === "image").length, 1);
+    assert.equal(parts[0].type, "text");
+    assert.match(parts[0].text, /两张图/);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});

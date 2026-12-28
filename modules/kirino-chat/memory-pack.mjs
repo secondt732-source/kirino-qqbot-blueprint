@@ -205,6 +205,11 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     embeddings.clear();
   }
 
+  api.onDispose?.(() => {
+    try { store.flushHits?.(); }
+    catch (error) { api.log?.warn?.("[memory-pack] 刷新记忆冷却记录失败：" + (error.code || error.name)); }
+  });
+
   api.on("activity", (event) => {
     if (event?.kind !== "out" || !event.confirmed) return;
     const pending = pendingReminders.get(event.chatId);
@@ -248,9 +253,20 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     const state = memory.scopedState();
     const rows = state.items || [];
     const fromDb = discoverFacts(rows, scopes, cfg.ownerQQ, time, store, Boolean(group && v2));
-    const profileFacts = profileItems(profile, scope, time, v2 && Boolean(group));
-    const facts = [...new Map([...fromDb, ...profileFacts].filter((item) =>
-      !store.blockedText(item.scope, item.text) && safeMemoryText(item.text)).map((item) => [itemKey(item), item])).values()];
+    const profileFacts = profileItems(profile, scope, time, v2 && Boolean(group))
+      .filter((item) => !store.blockedText(item.scope, item.text) && safeMemoryText(item.text));
+    const keyCache = new Map();
+    const keyOf = (item) => {
+      const raw = item.scope + "|" + item.kind + "|" + normalizedText(item.text);
+      let key = keyCache.get(raw);
+      if (!key) {
+        key = itemKey(item);
+        keyCache.set(raw, key);
+      }
+      return key;
+    };
+    const facts = [...new Map([...fromDb.filter((item) => safeMemoryText(item.text)), ...profileFacts]
+      .map((item) => [keyOf(item), item])).values()];
     for (const [key, session] of pendingReminders) if (session.at + 180_000 <= time) pendingReminders.delete(key);
     const priority = [];
     const reminders = [];
@@ -259,17 +275,17 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     const hedged = (item) => v2 && Number.isFinite(item.confidence) && item.confidence < 0.5 ? "好像" + item.text : item.text;
     for (const kind of ["taboo", "promise"]) {
       const candidates = facts.filter((item) => item.kind === kind && item.scope === scope &&
-        (kind === "taboo" || (validDue(item, time) && !(shownAt.get(itemKey(item)) > time) &&
-          !pendingReminders.get(chatId)?.keys.includes(itemKey(item)))));
-      const preferred = new Set(profileFacts.filter((item) => item.kind === kind).map(itemKey));
-      const picked = candidates.sort((a, b) => Number(preferred.has(itemKey(b))) - Number(preferred.has(itemKey(a))))
+        (kind === "taboo" || (validDue(item, time) && !(shownAt.get(keyOf(item)) > time) &&
+          !pendingReminders.get(chatId)?.keys.includes(keyOf(item)))));
+      const preferred = new Set(profileFacts.filter((item) => item.kind === kind).map(keyOf));
+      const picked = candidates.sort((a, b) => Number(preferred.has(keyOf(b))) - Number(preferred.has(keyOf(a))))
         .slice(0, PRIORITY_COUNT);
       priorityOverflow = Math.max(priorityOverflow, candidates.length - picked.length);
       for (const item of picked) {
         const label = kind === "promise" && hedged(item) !== item.text ? "可能的约定，先核实" : KIND_LABEL[kind];
         priority.push(label + "：" + hedged(item));
         mandatoryText.add(normalizedText(item.text));
-        if (kind === "promise") reminders.push(itemKey(item));
+        if (kind === "promise") reminders.push(keyOf(item));
         if (kind === "taboo") {
           const topic = normalizedText(item.text.replace(/^(?:别|不要|不许)(?:再)?(?:拿|提|聊|叫|喊|说)?/, "").replace(/^(?:我的|本人)/, "").replace(/(?:开玩笑|调侃|玩笑)$/, ""));
           if (topic.length >= 2) tabooTopics.push(topic);
@@ -306,7 +322,7 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
       const relevant = Math.max(semantic >= minVectorScore ? semantic : 0, lexical);
       const importance = item.kind === "preference" ? 0.6 : 0.4;
       const freshness = Math.max(0, 1 - Math.max(0, time - item.at) / (90 * DAY));
-      const cooldown = (shownAt.get(itemKey(item)) || 0) > time ? 1 : 0;
+      const cooldown = (shownAt.get(keyOf(item)) || 0) > time ? 1 : 0;
       return { ...item, score: relevant >= 0.32 ?
         0.55 * relevant + 0.25 * importance + 0.20 * freshness - cooldown : -1 };
     }).filter((item) => item.score > 0).sort((a, b) => b.score - a.score || Number(b.scope === scope) - Number(a.scope === scope));
@@ -371,7 +387,7 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
       metrics.injectedRounds++;
       metrics.injectedCharacters += chars(block);
     }
-    const hits = injectedFacts.map((item) => [itemKey(item), time + COOLDOWN]);
+    const hits = injectedFacts.map((item) => [keyOf(item), time + COOLDOWN]);
     for (const [key, expires] of hits) shownAt.set(key, expires);
     store.rememberHits(hits);
     for (const [key, rule] of avoid) if (rule.at + 180_000 <= time) avoid.delete(key);

@@ -113,7 +113,36 @@ export function createProfileStore(file, now = Date.now, purge, v2 = () => false
     injections: raw.injections || {},
   };
 
-  function write() { saveObject(file, saved); }
+  let hitsTimer = null;
+  let hitsDirty = false;
+
+  function cancelHitsTimer() {
+    if (!hitsTimer) return;
+    clearTimeout(hitsTimer);
+    hitsTimer = null;
+  }
+
+  function write() {
+    saveObject(file, saved);
+    cancelHitsTimer();
+    hitsDirty = false;
+  }
+
+  function flushHits() {
+    cancelHitsTimer();
+    if (!hitsDirty) return;
+    write();
+  }
+
+  function scheduleHitsWrite() {
+    hitsDirty = true;
+    if (hitsTimer) return;
+    hitsTimer = setTimeout(() => {
+      hitsTimer = null;
+      try { flushHits(); } catch {}
+    }, 3000);
+    hitsTimer.unref?.();
+  }
 
   function cleanup(time = now()) {
     let changed = false;
@@ -216,8 +245,13 @@ export function createProfileStore(file, now = Date.now, purge, v2 = () => false
 
   function rememberHits(hits) {
     if (!hits.length) return;
-    for (const [key, expires] of hits) saved.injections[key] = expires;
-    write();
+    let changed = false;
+    for (const [key, expires] of hits) {
+      if (saved.injections[key] === expires) continue;
+      saved.injections[key] = expires;
+      changed = true;
+    }
+    if (changed) scheduleHitsWrite();
   }
 
   function forgetHits(scope) {
@@ -268,7 +302,7 @@ export function createProfileStore(file, now = Date.now, purge, v2 = () => false
 
   return {
     cleanup, control, entries, update, block, blockedText, forget, membership, checkpoint, finishNightly, optOut,
-    rememberHits, forgetHits, hits: () => Object.entries(saved.injections),
+    rememberHits, forgetHits, flushHits, hits: () => Object.entries(saved.injections),
     finished: (day, scope) => saved.nightly.day === day && Boolean(saved.nightly.done[scope]),
     auditedRows: day => saved.nightly.day === day ? saved.nightly.auditRows || 0 : 0,
     completedDay: (day) => saved.nightly.day === day && Boolean(saved.nightly.lastRun) && !saved.nightly.failures,
@@ -567,6 +601,10 @@ export function registerProfileLearner(api, {
 
   api.later(1000, sweep);
   api.every(60_000, sweep, "群成员档案整理");
+  api.onDispose?.(() => {
+    try { store.flushHits?.(); }
+    catch (error) { api.log?.warn?.("[profile-learner] 刷新记忆冷却记录失败：" + (error.code || error.name)); }
+  });
   api.on("onebot", (event) => {
     if (event?.post_type !== "notice" || !["group_increase", "group_decrease"].includes(event.notice_type)) return;
     const gid = qqId(event.group_id);

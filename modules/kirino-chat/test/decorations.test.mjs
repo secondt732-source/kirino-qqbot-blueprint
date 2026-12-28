@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { chooseDecoration, registerKirinoExpressions } from "../kirino-expressions.mjs";
-import { classifyOutboundMode } from "../outbound-mode.mjs";
 import { registerVoiceReplies } from "../voice-replies.mjs";
 
 const CHAT = "group:101";

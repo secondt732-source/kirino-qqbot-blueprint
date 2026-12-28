@@ -166,56 +166,47 @@ function parseMoodAndText(rawText) {
   };
 }
 
-async function probeDuration(file) {
-  try {
-    const { stdout } = await execFileAsync("ffprobe", [
-      "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file,
-    ], { timeout: 5000 });
-    return Number(String(stdout || "").trim()) || 0;
-  } catch {
-    return 0;
-  }
-}
-
 async function polishAudioClean(rawFile, outFile, isMiniMax = false) {
   const trimmed = rawFile + ".trim.wav";
   try {
-    const preAf = isMiniMax
-      ? [
-          "highpass=f=75:poles=2",
-          "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-50dB",
-          "areverse",
-          "silenceremove=start_periods=1:start_duration=0.04:start_threshold=-50dB",
-          "areverse",
-          "aresample=24000:resampler=soxr:precision=28",
-        ].join(",")
-      : [
-          "highpass=f=85:poles=2",
-          "adeclick=w=40:o=75",
-          "equalizer=f=6800:t=q:w=1.8:g=-3.0",
-          "lowpass=f=9600:poles=2",
-          "silenceremove=start_periods=1:start_duration=0.03:start_threshold=-46dB",
-          "areverse",
-          "silenceremove=start_periods=1:start_duration=0.05:start_threshold=-46dB",
-          "areverse",
-          "aresample=24000:resampler=soxr:precision=28",
-        ].join(",");
+    const preAf = [
+      ...(isMiniMax
+        ? [
+            "highpass=f=75:poles=2",
+            "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-50dB",
+            "areverse",
+            "silenceremove=start_periods=1:start_duration=0.04:start_threshold=-50dB",
+            "areverse",
+          ]
+        : [
+            "highpass=f=85:poles=2",
+            "adeclick=w=40:o=75",
+            "equalizer=f=6800:t=q:w=1.8:g=-3.0",
+            "lowpass=f=9600:poles=2",
+            "silenceremove=start_periods=1:start_duration=0.03:start_threshold=-46dB",
+            "areverse",
+            "silenceremove=start_periods=1:start_duration=0.05:start_threshold=-46dB",
+            "areverse",
+          ]),
+      "aresample=24000:resampler=soxr:precision=28",
+      "volumedetect",
+    ].join(",");
 
-    await execFileAsync("ffmpeg", [
+    const { stderr } = await execFileAsync("ffmpeg", [
       "-nostdin", "-y", "-i", rawFile,
       "-af", preAf,
       "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le",
       trimmed,
     ], { timeout: 10_000 });
 
-    const dur = await probeDuration(trimmed);
+    const diag = String(stderr || "");
+    // Take the final match: ffmpeg prints an initial n_samples: 0 before filter graph reinit.
+    const nSamplesM = [...diag.matchAll(/n_samples:\s*(\d+)/g)].at(-1);
+    const dur = nSamplesM ? Number(nSamplesM[1]) / 24000 : 0;
     if (dur < 0.2) return false;
 
-    const { stderr } = await execFileAsync("ffmpeg", [
-      "-nostdin", "-i", trimmed, "-af", "volumedetect", "-f", "null", "-",
-    ], { timeout: 6000 });
-    const meanM = String(stderr || "").match(/mean_volume:\s*([-\d.]+)\s*dB/);
-    const maxM = String(stderr || "").match(/max_volume:\s*([-\d.]+)\s*dB/);
+    const meanM = [...diag.matchAll(/mean_volume:\s*([-\d.]+)\s*dB/g)].at(-1);
+    const maxM = [...diag.matchAll(/max_volume:\s*([-\d.]+)\s*dB/g)].at(-1);
     const meanDb = meanM ? Number(meanM[1]) : -19;
     const maxDb = maxM ? Number(maxM[1]) : -3;
     const wantGain = Math.min(-18.5 - meanDb, -2.5 - maxDb);
