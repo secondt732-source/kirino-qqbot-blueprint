@@ -4,7 +4,7 @@
 
 | 范围 | 核验结果 |
 | --- | --- |
-| 对话与感知 | `kirino-chat 7.0.13`、`kirino-perception 1.2.6`、人设 `1.0.8` |
+| 对话与感知 | `kirino-chat 7.0.14`、`kirino-perception 1.2.6`、人设 `1.0.8` |
 | 其余用户模块 | `group-daily 2.1.1`、`memory 1.1.6`、`poke-pro 1.0.0`、`api-wallet 1.0.0` |
 | 健康状态 | 预期 36 个子系统（恢复真人感日报），OneBot 已连接，看门狗和维护定时器运行中 |
 | 测试 | Node.js 24，使用从宿主备份和可逆补丁还原的 Aurabot 1.2.1 测试副本。306 项通过，0 失败，0 跳过 |

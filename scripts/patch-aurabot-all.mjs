@@ -104,6 +104,13 @@ export const AURABOT_PATCHES = [
     reversible: true,
     summary: "P2-03: QQ-confirmed canon quote delivery counter",
   },
+  {
+    id: "reply-targeting",
+    script: "patch-aurabot-reply-targeting.mjs",
+    files: ["src/chat/hub.js", "src/chat/group-policy.js"],
+    reversible: true,
+    summary: "Prevent misattributed auto-quotes on interject/engaged turns, block media-only quote slips, and isolate queued turnState",
+  },
 ];
 
 export function verifyHostVersion(hostDir, expected = SUPPORTED_HOST_VERSION) {

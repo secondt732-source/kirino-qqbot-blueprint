@@ -17,7 +17,22 @@ const CONTINUE = /^(?:那[你我还刚就么]|然后|接下来|下一步|刚才|
 const NEW_TOPIC = /^(?:换个话题|说个别的|先不聊这个|对了[，,])/u;
 const TOPIC_PIVOT = /^(?:换(?:个|个别的)?话题|说(?:个|点)?别的|先不聊这个|对了[，,、：:]|话说[，,、：:]|题外话|另一个问题)/u;
 const REPLY_MISS = /(?:从来|一直|总是|老是|怎么|为什么|咋|又)?(?:不|没)(?:回(?:复)?|理)(?:我|我的)(?:消息|信息|话)?/u;
-const ONLY_MEDIA = /^(?:\s*\[(?:图片|表情(?:包)?|语音|文件|合并转发)\]\s*)+$/u;
+const ONLY_MEDIA = /^(?:\s*\[(?:图片|动画表情|商城表情|QQ表情|表情(?:包)?|语音|视频|短视频|文件|合并转发)\]\s*)+$/u;
+const MEDIA_SEG_TYPES = new Set(['image', 'mface', 'face', 'video', 'record', 'file', 'forward']);
+
+export function isMediaOnlyMessage(msg, text = msg?.wakeText ?? msg?.text ?? '') {
+  const trimmed = String(text ?? '').trim();
+  if (!trimmed || ONLY_MEDIA.test(trimmed)) return true;
+  const rawSegments = Array.isArray(msg?.raw?.message) ? msg.raw.message : null;
+  if (rawSegments?.length) {
+    const hasMeaningfulText = rawSegments.some((seg) => seg?.type === 'text' && String(seg.data?.text ?? '').trim());
+    const hasMedia = rawSegments.some((seg) => MEDIA_SEG_TYPES.has(seg?.type));
+    if (hasMedia && !hasMeaningfulText) return true;
+  }
+  const hasMediaHint = Boolean(msg?.stickers?.length || msg?.images?.length || msg?.records?.length || msg?.files?.length);
+  if (hasMediaHint && !trimmed.replace(/\[[^\]]{1,24}\]/gu, '').trim()) return true;
+  return false;
+}
 
 function bigrams(text) {
   const chars = [...String(text).toLowerCase().matchAll(/[\p{L}\p{N}]/gu)].map((x) => x[0]);
@@ -169,7 +184,7 @@ export function registerRhythm(api, clock = Date.now) {
     if (msg.atOthers || msg.replyId || startsWithOtherName(text, history, msg.userId, policy.wakeWords ?? [])) {
       return veto('这句在跟其他群友说');
     }
-    if (!text || ONLY_MEDIA.test(text)) return veto('单独媒体留作上下文');
+    if (isMediaOnlyMessage(msg, text)) return veto('单独媒体留作上下文');
     const quiet = inTimeWindow(info.timeWindowsHour ?? new Date(now).getHours(), policy.quietHours);
     if (!(policy.interjectChance > 0) || quiet) return veto('群聊插话关闭或处于静默时段');
     // A recent direct poke establishes who is addressing her, even when the model
