@@ -90,16 +90,20 @@ export function registerGroupEq(api) {
     if (base?.reply) return base;
     const obsGap = nowTs - (lastObsAt.get(gid) ?? -Infinity);
     if (v2) {
-      // One local draw for both triggers. No second chance for overlapping
-      // topics, and no new judge calls or prompt tokens.
+      // One local draw for both triggers, prioritizing Kirino's core passions over generic chatter
+      // instead of flattening all weights to the same low base interjectChance.
       if (!gid || obsGap < 30_000 || !(chance > 0)) return base;
       const core = KIRINO_CORE_OBS_RE.test(text);
       const sub = KIRINO_SUB_OBS_RE.test(text);
       const showoff = SHOWOFF_IMG_RE.test(text);
       if (!core && !sub && !showoff) return base;
       const image = showoff && (msg.images?.length || /\[图片\]/.test(text));
-      const weight = core ? 0.80 : sub ? 0.35 : image ? 0.38 : 0.25;
-      if (Math.random() >= Math.min(weight, chance)) return base;
+      const effectiveChance = core
+        ? Math.min(0.65, Math.max(chance * 3.5, 0.28))
+        : sub
+          ? Math.min(0.35, Math.max(chance * 2.0, 0.16))
+          : Math.min(image ? 0.38 : 0.25, chance);
+      if (Math.random() >= effectiveChance) return base;
       lastObsAt.set(gid, nowTs);
       return { reply: true, mode: "interject", reason: core || sub ? "桐乃相关话题" : "晒卡/手办/周边围观吐槽" };
     }

@@ -120,6 +120,7 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
   const shownAt = new Map(store.hits());
   const embeddings = new Map();
   const pendingReminders = new Map();
+  const pendingCooldowns = new Map();
   const sessionTiers = new WeakMap();
   const avoid = new Map();
   let vectorBusy = false;
@@ -210,14 +211,69 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     catch (error) { api.log?.warn?.("[memory-pack] 刷新记忆冷却记录失败：" + (error.code || error.name)); }
   });
 
+  function confirmedScopesFor(event) {
+    const chatId = String(event?.chatId || "");
+    const ownerQQ = api.config().ownerQQ;
+    if (!chatId) return [];
+    if (chatId.startsWith("private:")) {
+      const uid = chatId.slice(8);
+      const s = memberScope(chatId, uid, ownerQQ);
+      return s ? [s] : [];
+    }
+    const uids = new Set();
+    if (Array.isArray(event.answeredUids) && event.answeredUids.length) {
+      for (const u of event.answeredUids) if (u) uids.add(String(u));
+    } else if (event.continuityTargetUid) {
+      uids.add(String(event.continuityTargetUid));
+    } else if (Array.isArray(event.groupTurn?.triggers) && event.groupTurn.triggers.length) {
+      const unique = new Set(event.groupTurn.triggers.map((row) => String(row.uid || "")).filter(Boolean));
+      if (unique.size === 1) uids.add([...unique][0]);
+    } else if (event.userId) {
+      uids.add(String(event.userId));
+    }
+    const scopes = [];
+    for (const uid of uids) {
+      const s = memberScope(chatId, uid, ownerQQ);
+      if (s) scopes.push(s);
+    }
+    return scopes;
+  }
+
   api.on("activity", (event) => {
     if (event?.kind !== "out" || !event.confirmed) return;
-    const pending = pendingReminders.get(event.chatId);
-    if (!pending || now() - pending.at > 180_000) return;
-    const hits = pending.keys.map((key) => [key, pending.until]);
-    for (const [key, expires] of hits) shownAt.set(key, expires);
-    store.rememberHits(hits);
-    pendingReminders.delete(event.chatId);
+    const at = now();
+    const chatId = String(event.chatId || "");
+    const targetScopes = confirmedScopesFor(event);
+    const fallbackChatOnly = !targetScopes.length && !Array.isArray(event.answeredUids);
+    const spoken = String(event.continuityConfirmedText || event.spoken || "").trim();
+    const matchScopes = targetScopes.length ? targetScopes
+      : fallbackChatOnly ? [...new Set([
+        ...[...pendingReminders.values()].filter((row) => row.chatId === chatId).map((row) => row.scope),
+        ...[...pendingCooldowns.values()].filter((row) => row.chatId === chatId).map((row) => row.scope),
+      ])] : [];
+    const committed = [];
+    for (const scopeKey of matchScopes) {
+      const rem = pendingReminders.get(scopeKey);
+      if (rem && rem.chatId === chatId && at - rem.at <= 180_000) {
+        for (const key of rem.keys) committed.push([key, rem.until]);
+        pendingReminders.delete(scopeKey);
+      }
+      const cd = pendingCooldowns.get(scopeKey);
+      if (cd && cd.chatId === chatId && at - cd.at <= 180_000) {
+        for (const entry of cd.entries) {
+          // If confirmed reply text is present, only burn cooldown when the reply actually touches that memory;
+          // if no text was provided (e.g. minimal confirm event), commit normally.
+          if (!spoken || lexicalSimilarity(spoken, entry.text) >= 0.12) {
+            committed.push([entry.key, cd.until]);
+          }
+        }
+        pendingCooldowns.delete(scopeKey);
+      }
+    }
+    if (committed.length) {
+      for (const [key, expires] of committed) shownAt.set(key, expires);
+      store.rememberHits(committed);
+    }
   });
 
   api.on("reply", (text, info) => {
@@ -268,6 +324,7 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     const facts = [...new Map([...fromDb.filter((item) => safeMemoryText(item.text)), ...profileFacts]
       .map((item) => [keyOf(item), item])).values()];
     for (const [key, session] of pendingReminders) if (session.at + 180_000 <= time) pendingReminders.delete(key);
+    for (const [key, session] of pendingCooldowns) if (session.at + 180_000 <= time) pendingCooldowns.delete(key);
     const priority = [];
     const reminders = [];
     const tabooTopics = [];
@@ -276,7 +333,7 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     for (const kind of ["taboo", "promise"]) {
       const candidates = facts.filter((item) => item.kind === kind && item.scope === scope &&
         (kind === "taboo" || (validDue(item, time) && !(shownAt.get(keyOf(item)) > time) &&
-          !pendingReminders.get(chatId)?.keys.includes(keyOf(item)))));
+          !pendingReminders.get(scope)?.keys.includes(keyOf(item)))));
       const preferred = new Set(profileFacts.filter((item) => item.kind === kind).map(keyOf));
       const picked = candidates.sort((a, b) => Number(preferred.has(keyOf(b))) - Number(preferred.has(keyOf(a))))
         .slice(0, PRIORITY_COUNT);
@@ -387,13 +444,19 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
       metrics.injectedRounds++;
       metrics.injectedCharacters += chars(block);
     }
-    const hits = injectedFacts.map((item) => [keyOf(item), time + COOLDOWN]);
-    for (const [key, expires] of hits) shownAt.set(key, expires);
-    store.rememberHits(hits);
+    if (injectedFacts.length && scope) {
+      pendingCooldowns.set(scope, {
+        chatId,
+        scope,
+        at: time,
+        until: time + COOLDOWN,
+        entries: injectedFacts.map((item) => ({ key: keyOf(item), text: item.text })),
+      });
+    }
     for (const [key, rule] of avoid) if (rule.at + 180_000 <= time) avoid.delete(key);
     if (tabooTopics.length) avoid.set(chatId, { at: time, topics: tabooTopics });
     else avoid.delete(chatId);
-    if (reminders.length) pendingReminders.set(chatId, { keys: reminders, at: time, until: time + DAY });
+    if (reminders.length && scope) pendingReminders.set(scope, { chatId, scope, keys: reminders, at: time, until: time + DAY });
     return [
       ...(block ? [{ type: "text", text: block }] : []),
       ...persona.map((text) => ({ type: "text", text })),

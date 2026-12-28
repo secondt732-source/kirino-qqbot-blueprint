@@ -88,7 +88,7 @@ test("revertAllPatches runs in reverse order and flags non-reversible typing pat
     });
     assert.equal(result.ok, true);
     assert.deepEqual(result.manualBackupRequired, ["typing"]);
-    assert.equal(result.reverted[0], "reply-targeting");
+    assert.equal(result.reverted[0], "turn-continuity");
     assert.equal(result.reverted.at(-1), "chat-effort");
     assert.equal(calls.length, AURABOT_PATCHES.length - 1);
   } finally {

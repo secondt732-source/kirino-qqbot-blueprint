@@ -245,9 +245,13 @@ test("wave4: concurrent multi-group and owner-private prompts keep scopes, taboo
   // After embed finishes, vectorBusy is released (pA, rA2, rB2 each embedded only their own missing texts)
   const callsBeforeNow = embedInputs.length;
   assert.ok(callsBeforeNow >= 2);
-  const rB3Now = await prompt(GROUP_B, "乙群独有棋局记录", UID);
+  // Unconfirmed GROUP_B prompt does NOT burn the 2h fact cooldown; confirming GROUP_B commits it.
+  const rB3BeforeConfirm = await prompt(GROUP_B, "乙群独有棋局记录", UID);
   assert.equal(embedInputs.length, callsBeforeNow); // cached hit, no redundant embed call
-  assert.doesNotMatch(rB3Now.block, /乙群独有棋局记录/); // Still within 2h fact cooldown
+  assert.match(rB3BeforeConfirm.block, /乙群独有棋局记录/);
+  confirmOut(GROUP_B);
+  const rB3Now = await prompt(GROUP_B, "乙群独有棋局记录", UID);
+  assert.doesNotMatch(rB3Now.block, /乙群独有棋局记录/); // Now within 2h fact cooldown after confirmed delivery
   f.advance(2 * 3600_000 + 1);
   const rB3AfterCooldown = await prompt(GROUP_B, "乙群独有棋局记录", UID);
   assert.match(rB3AfterCooldown.block, /乙群独有棋局记录/);

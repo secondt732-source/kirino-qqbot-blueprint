@@ -111,6 +111,13 @@ export const AURABOT_PATCHES = [
     reversible: true,
     summary: "Prevent misattributed auto-quotes on interject/engaged turns, block media-only quote slips, and isolate queued turnState",
   },
+  {
+    id: "turn-continuity",
+    script: "patch-aurabot-turn-continuity.mjs",
+    files: ["src/chat/hub.js"],
+    reversible: true,
+    summary: "Pass multi-speaker single-target continuityConfirmedText and sentCount to hooks.send for stale-followup cancellation",
+  },
 ];
 
 export function verifyHostVersion(hostDir, expected = SUPPORTED_HOST_VERSION) {

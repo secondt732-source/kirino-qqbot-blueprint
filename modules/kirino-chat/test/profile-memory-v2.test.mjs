@@ -190,6 +190,9 @@ test("scoped recall hedges legacy facts, expires volatile facts and retains P0 p
   assert.equal((block.match(/喜好：好像棋谱/g) || []).length, 3);
   assert.doesNotMatch(block, /过期|小区/u);
   assert([...block].length <= PACK_LIMIT);
+  // Reading alone does not burn cooldown; confirmed delivery to this member commits cooldown.
+  assert.match(await run(), /棋谱红茶/u);
+  hooks.get("activity")({ kind: "out", chatId: GROUP, confirmed: 1, answeredUids: [MEMBER], spoken: "棋谱红茶不错" });
   assert.doesNotMatch(await run(), /棋谱红茶/u);
   store.optOut(SCOPE);
   assert.doesNotMatch(await run(), /棋谱/u);

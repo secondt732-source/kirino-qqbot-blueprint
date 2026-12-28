@@ -2,7 +2,7 @@
 
 基于 Aurabot 和 OneBot v11 的中文 QQ 机器人。桐乃可以在群里接话、聊番、读图和听语音，也能在私聊里续接之前的话题。群友档案按群和发言人分开，主人手账只用于核验后的主人私聊。
 
-**当前版本** · 对话 7.0.14 · 感知 1.2.6 · 日报 2.1.1 · 人设 1.0.8
+**当前版本** · 对话 7.0.15 · 感知 1.2.6 · 日报 2.1.1 · 人设 1.0.8
 
 本仓库提供六个用户模块、脱敏人设、配置示例和部署脚本。生产宿主另有定制，部署前请核对 [运行快照](SNAPSHOT.md) 和 [部署与恢复](docs/deployment-operations.md)。私有配置、聊天记录和运行数据不随仓库分发。
 
@@ -34,7 +34,7 @@ flowchart TB
   end
 
   subgraph Core["6 个用户模块"]
-    KC["kirino-chat v7.0.14 · 对话与关系"]
+    KC["kirino-chat v7.0.15 · 对话与关系"]
     KP["kirino-perception v1.2.6 · 多模态与作品资料"]
     MEM["memory v1.1.6 · 分域记忆与健康总览"]
     GD["group-daily v2.1.1 · 群日报与话题摘要"]
@@ -74,7 +74,7 @@ kirino-qqbot-blueprint/
 ├── tools/
 │   └── kirino-panel-launcher.example.sh   # macOS 一键拉起 SSH 隧道 + 真假掉线探测 + 重启脚本模板
 └── modules/                               # 全部 6 个生产运行模块完整源码
-    ├── kirino-chat/                       # 核心大脑 v7.0.14
+    ├── kirino-chat/                       # 核心大脑 v7.0.15
     ├── kirino-perception/                 # 多模态与公开作品资料
     ├── memory/                            # SQLite 与健康总览
     ├── group-daily/                       # 杂志级群聊深度日报 v2.1.1

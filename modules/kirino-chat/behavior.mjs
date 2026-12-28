@@ -12,6 +12,9 @@ const JUDGE_GAP = 10_000;
 const JUDGE_LIMIT = 80;
 const JUDGE_TIMEOUT = 2800;
 const CLOSE = /^(?:(?:那就)?算了(?:吧|啦)?|不用(?:回|说)?了|先不聊了|到这儿吧|就这样(?:吧)?|睡了|晚安)[，。！!？?～~\s]*$/u;
+const LOW_SIGNAL_ACK = /^(?:哈+|呵+|嘿+|草+|笑死(?:了)?|确实|嗯+|哦+|噢+|行+|好耶|6+|牛+|ok|好的?呀?|懂了|收到|乐|绷|绝了)[，。！!～~\s]*$/iu;
+const ASKED_QUESTION = /[?？]|(?:选|留|要|吃|看|去|挑)哪[个一]|还是|吗[？?！!\s]*$/u;
+const MAX_ACTIVE_THREADS = 3;
 const QUESTION = /[?？]|什么|怎么|为啥|为什么|哪[个一部集款里]|咋|多少|有没有|能不能|是不是|吗$|呢$/u;
 const CONTINUE = /^(?:那[你我还刚就么]|然后|接下来|下一步|刚才|所以|再说说|继续|我问的是|我是说)/u;
 const NEW_TOPIC = /^(?:换个话题|说个别的|先不聊这个|对了[，,])/u;
@@ -102,15 +105,38 @@ export function registerRhythm(api, clock = Date.now) {
 
   function group(chatId) {
     if (!groups.has(chatId)) groups.set(chatId, {
-      last: null, turns: new Map(), stops: new Map(), recentPokes: new Map(), judgeAt: -Infinity, judging: false,
+      last: null, threads: new Map(), latestInbound: new Map(), turns: new Map(), stops: new Map(), recentPokes: new Map(), judgeAt: -Infinity, judging: false,
     });
     return groups.get(chatId);
   }
 
-  function finishTopic(state, at) {
-    state.last = null;
+  function activeThread(state, uid, now, window) {
+    const key = String(uid || '');
+    for (const [k, row] of state.threads) if (now < row.at || now - row.at > window) state.threads.delete(k);
+    if (key && state.threads.has(key)) return state.threads.get(key);
+    return state.last && now >= state.last.at && now - state.last.at <= window ? state.last : null;
+  }
+
+  function finishTopic(state, at, uid = '') {
+    const key = String(uid || '');
+    if (key) {
+      state.threads.delete(key);
+      if (state.last?.answered?.has(key) && state.last.answered.size <= 1) state.last = null;
+    } else {
+      state.last = null;
+    }
     state.topicStoppedAt = at;
     stats.topicStops++;
+  }
+
+  function isSupersededFollowup(chatId, turn, sentCount) {
+    if (!(sentCount > 0) || !chatId?.startsWith('group:') || !turn?.triggers?.length) return false;
+    const uids = new Set(turn.triggers.map((row) => String(row.uid || '')).filter(Boolean));
+    if (uids.size !== 1) return false;
+    const uid = [...uids][0];
+    const receivedAt = Number.isFinite(turn.receivedAt) ? turn.receivedAt : Math.max(...turn.triggers.map((row) => Number(row.t) || 0));
+    const latest = group(chatId).latestInbound.get(uid) || 0;
+    return latest > receivedAt;
   }
 
   function isCancelled(chatId, turn) {
@@ -162,6 +188,11 @@ export function registerRhythm(api, clock = Date.now) {
     const { msg, explicit, now, capped, history, policy } = info;
     if (base?.stopGroupFollowup || base?.blockKirinoInterject || !Array.isArray(history)) return base;
     const state = group(msg.chatId);
+    if (msg.userId) {
+      const uidKey = String(msg.userId);
+      state.latestInbound.set(uidKey, Math.max(now, state.latestInbound.get(uidKey) || 0));
+      if (state.latestInbound.size > 128) state.latestInbound.delete(state.latestInbound.keys().next().value);
+    }
     const text = msg.wakeText.trim();
     const window = followupWindow();
     for (const [uid, turn] of state.turns) if (now - turn.at > window) state.turns.delete(uid);
@@ -170,6 +201,7 @@ export function registerRhythm(api, clock = Date.now) {
       if (continuity()) context.close(msg.chatId,msg.userId);
       state.stops.set(msg.userId, now);
       state.turns.delete(msg.userId);
+      state.threads.delete(String(msg.userId));
       if (state.last?.answered.has(msg.userId)) state.last.answered.delete(msg.userId);
       stats.stopped++;
       return { ...skip('对方收尾，停止接话'), stopGroupFollowup: true };
@@ -197,7 +229,7 @@ export function registerRhythm(api, clock = Date.now) {
       stats.followup++;
       return engage('同一群友刚戳过她，补接未回复的追问');
     }
-    const last = state.last;
+    const last = activeThread(state, msg.userId, now, window);
     if (last && tuned() && now >= last.at && now - last.at <= window && (TOPIC_PIVOT.test(text) || changedTopic(msg, history, last))) {
       // A semantic refinement may have no lexical overlap. Reuse the existing bounded judge,
       // only for the already confirmed participant; explicit pivots and all vetoes still win.
@@ -215,11 +247,15 @@ export function registerRhythm(api, clock = Date.now) {
       }
       if (continuity()) context.close(msg.chatId,msg.userId);
       // A new participant's unrelated message must not close another person's thread.
-      if (same) finishTopic(state, now);
+      if (same) finishTopic(state, now, msg.userId);
       return same ? { ...skip('当前话题已结束'), stopGroupFollowup: true } : skip('其他群友的话题不强行续接');
     }
     if (!last || now < last.at || now - last.at > window || (!tuned() && NEW_TOPIC.test(text))) {
       return base.mode === 'interject' ? base : skip('当前没有可以直接续接的一轮');
+    }
+    // Low-signal laughter/acks (e.g. "哈哈") should not force a follow-up unless Kirino just asked a question.
+    if (LOW_SIGNAL_ACK.test(text) && !ASKED_QUESTION.test(String(last.text || '').trim())) {
+      return skip('简短附和无需强行接话');
     }
     if ((state.turns.get(msg.userId)?.count || 0) >= Math.min(policy.engagedMax ?? MAX_TURNS, MAX_TURNS)) {
       return veto('该群友的免 @ 续聊已到上限');
@@ -260,7 +296,15 @@ export function registerRhythm(api, clock = Date.now) {
         count: (state.turns.get(uid)?.count || 0) + 1, at,
       });
     }
-    state.last = { at, answered, text: event.spoken, question: triggers.filter((x) => answered.has(String(x.uid))).map((x) => x.text).join(' ').slice(0, 300) };
+    const entry = { at, answered, text: event.spoken, question: triggers.filter((x) => answered.has(String(x.uid))).map((x) => x.text).join(' ').slice(0, 300) };
+    state.last = entry;
+    for (const uid of answered) {
+      const uidKey = String(uid);
+      const userQuestion = triggers.filter((x) => String(x.uid) === uidKey).map((x) => x.text).join(' ').slice(0, 300) || entry.question;
+      state.threads.delete(uidKey);
+      state.threads.set(uidKey, { at, answered: new Set([uidKey]), text: event.spoken, question: userQuestion });
+      while (state.threads.size > MAX_ACTIVE_THREADS) state.threads.delete(state.threads.keys().next().value);
+    }
   });
 
   api.on('onebot', (event) => {
@@ -303,7 +347,15 @@ export function registerRhythm(api, clock = Date.now) {
     return context.prompt(admitted,info);
   });
   api.on('reply', (value, info) => guard(value, info.chatId, info.groupTurn));
-  api.on('send', (value, info) => guard(value, info.chatId, info.groupTurn));
+  api.on('send', (value, info) => {
+    const admitted = guard(value, info.chatId, info.groupTurn);
+    if (admitted === null) return null;
+    if (isSupersededFollowup(info.chatId, info.groupTurn, info.sentCount)) {
+      stats.cancelled++;
+      return null;
+    }
+    return admitted;
+  });
   api.route('/behavior/status', () => ({ ok: true, presence: 'light', groupScopes: groups.size,
     followupWindowMs: followupWindow(), dialogueScopes: context.stats().threads, ...stats }));
   return { stats };

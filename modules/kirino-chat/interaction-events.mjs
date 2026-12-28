@@ -1,5 +1,5 @@
 import { isHarassment } from "./cold-war.mjs";
-import { LANDMINE_RE, apologizesForComment, boundaryEmotionEnabled, lastingBoundary } from "./emotion.mjs";
+import { isLandmine, apologizesForComment, boundaryEmotionEnabled, lastingBoundary } from "./emotion.mjs";
 import { IMPRESSION_REPEAT_WINDOW, impressionSignal, advanceImpressionHistory, impressionTuningEnabled } from "./impression.mjs";
 import { memberScope, normalizedText, promptSpeaker } from "./memory-scope.mjs";
 import { timeWindows } from "./time-windows.mjs";
@@ -36,7 +36,7 @@ export function registerInteractionEvents(api, { coldWar, now = Date.now } = {})
     if (isHarassment(text)) type = "harassment";
     else if (kind === "group" && coldWar?.()?.canForgive?.(msg, text)) type = "coldApology";
     else if (boundary) type = "boundary";
-    else if (LANDMINE_RE.test(text) && !boundaryRepair) type = "landmine";
+    else if (isLandmine(text, boundaryTuned) && !boundaryRepair) type = "landmine";
     else if (signal && signal !== "normal") type = "impression";
     const event = { scope, at, text, type, signal, boundary, tuned };
     byObject.set(msg, event);

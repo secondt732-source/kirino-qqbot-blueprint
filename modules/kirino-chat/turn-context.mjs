@@ -44,10 +44,12 @@ export function createTurnContext(options={}) {
     if(!(Number(event.confirmed)>0)||!bot||turn?.source==='speakup'||turn?.continuityMixed||event.source==='speakup')return false;
     let who,user,mids=[];
     if(event.chatId.startsWith('group:')){
-      who=groupSpeaker(turn);
+      const explicitTarget=id(event.continuityTargetUid)||(Array.isArray(event.answeredUids)&&event.answeredUids.length===1?id(event.answeredUids[0]):'');
+      who=groupSpeaker(turn)||explicitTarget;
       if(!who)return false;
-      user=clean(turn.triggers.map(x=>x.text).join(' '),opts.maxText);
-      mids=turn.triggers.map(x=>String(x.mid||x.messageId||'')).filter(Boolean);
+      const ownTriggers=(turn?.triggers||[]).filter(x=>id(x.uid)===who);
+      user=clean(ownTriggers.length?ownTriggers.map(x=>x.text).join(' '):event.userText,opts.maxText);
+      mids=(ownTriggers.length?ownTriggers:(turn?.triggers||[])).map(x=>String(x.mid||x.messageId||'')).filter(Boolean);
     }else{
       if(!event.chatId.startsWith('private:')||turn?.source!=='private-reply')return false;
       who=id(event.chatId.slice(8));
@@ -81,10 +83,14 @@ export function createTurnContext(options={}) {
     const chatId=String(info?.chat?.chatId||info?.chatId||'');
     if(info?.steer||info?.source==='speakup'||info?.groupTurn?.source==='speakup'||info?.groupTurn?.continuityMixed)return '';
     if(info?.chat?.kind==='group'){
-      const who=groupSpeaker(info.groupTurn);
       const sender=id(info.senderId);
-      if(!who||sender!==who||(info.extraSenders||[]).some(x=>id(x)!==who)||(info.speakers||[]).some(x=>id(x)!==who))return '';
-      return scope(chatId,who);
+      const who=groupSpeaker(info.groupTurn);
+      if(who&&sender===who&&!(info.extraSenders||[]).some(x=>id(x)!==who)&&!(info.speakers||[]).some(x=>id(x)!==who))return scope(chatId,who);
+      // Allow multi-speaker group continuity when the current turn clearly targets one verified sender.
+      const triggerPeople=new Set((info.groupTurn?.triggers||[]).map(x=>id(x.uid)).filter(Boolean));
+      const directTarget=id(info.directRequester?.uid);
+      if(sender&&(triggerPeople.size===1&&triggerPeople.has(sender)||directTarget===sender))return scope(chatId,sender);
+      return '';
     }
     if(info?.chat?.kind==='private'){
       const who=id(info.senderId);

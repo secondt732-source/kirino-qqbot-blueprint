@@ -9,6 +9,21 @@ const clamp = (value) => Math.max(0, Math.min(10, value));
 const localDay = (time) => Math.floor((time + 8 * 60 * MINUTE) / DAY);
 
 export const LANDMINE_RE = /脸(?:还|这么|真|好|挺|太)?圆|圆脸|胖了|二选一|只能选一个|恶心游戏|宅.{0,12}丢人|梅露露.{0,12}垃圾|儿童动画.{0,6}幼稚/;
+const ORDINARY_LANDMINE_RE = /脸(?:还|这么|真|好|挺|太)?圆|圆脸|胖了|恶心游戏|宅.{0,12}丢人|梅露露.{0,12}垃圾|儿童动画.{0,6}幼稚/;
+const COERCION_REL_RE = /朋友|友情|家人|大家|黑猫|绫濑|綾瀬|沙织|京介|关系|人际/;
+const COERCION_HOBBY_RE = /兴趣|爱好|梅露露|二次元|美少女游戏|galgame|动漫|动画|手办|谷子|妹[☆星]?空|宅/i;
+const COERCION_FORCE_RE = /二选一|只能选一个|必须选一个|选边|放弃一个|舍弃一个/;
+
+export function isCoercionChoice(text) {
+  const s = String(text ?? "");
+  return COERCION_FORCE_RE.test(s) && COERCION_REL_RE.test(s) && COERCION_HOBBY_RE.test(s);
+}
+
+export function isLandmine(text, tuned = true) {
+  const s = String(text ?? "");
+  if (!tuned) return LANDMINE_RE.test(s);
+  return ORDINARY_LANDMINE_RE.test(s) || isCoercionChoice(s);
+}
 export const APOLOGY_RE = /对不起|我错了|抱歉|给你道歉|刚才.{0,10}不该/;
 export const REAL_HELP_RE = /不用谢|替你.{0,8}(?:做好|找到了|修好|拿到|搞定)|帮你.{0,10}(?:弄好|找到了|做好|改完|解决了|买到了?|挡过去|搞定)|给你带了|查好了发你|我.{0,8}(?:帮了你|替你保守秘密|保守了秘密)/;
 export const EFFORT_PRAISE_RE = /(?:真|很|挺|好|这么|特别|超).{0,5}(?:努力|用功|刻苦)|(?:训练|成绩|进步|练习).{0,12}(?:厉害|扎实|真棒|明显|很强)|(?:梅露露|妹[☆星]?空).{0,12}(?:好看|超燃|写得好|真棒)/i;
@@ -52,16 +67,22 @@ export function nextJealousy(record, text, time, tuned = true, rules = DEFAULT_R
   return { jealous: clamp(current + gain - loss), jealousAt: time, jealousDay: day, jealousEarned: earned + gain };
 }
 
+const PREF_DOUBLE_NEG_RE = /(?:不是|并非|没说|并不是|倒不是)\s*(?:不喜欢|讨厌|看不惯|没兴趣)/u;
+const PREF_QUESTION_RE = /(?:不好看|不怎么样|没意思|幼稚|不对.*胃口|不喜欢).{0,4}(?:吗|么|[?？])|[?？]\s*$/u;
+const PREF_LOCAL_DETAIL_RE = /(?:梅露露|妹[☆星]?空|儿童动画).{0,6}的.{0,6}(?:这[个套集版张段句]|那[个套集版张段句]|配色|画风|滤镜|镜头|涂装|台词|配音|封面|发型|衣服|造型|细节)|(?:这[个套集版张段句]|那[个套集版张段句]).{0,6}(?:配色|画风|滤镜|镜头|涂装|台词|造型)/u;
+
 export function lastingBoundary(text, tuned = true) {
-  if (tuned && apologizesForComment(text)) return null;
-  if (/(?:朋友|兴趣|爱好|梅露露|黑猫).{0,28}(?:二选一|只能选一个)|(?:二选一|只能选一个).{0,20}(?:朋友|兴趣|爱好|梅露露|黑猫)/.test(text)) {
+  const s = String(text ?? "");
+  if (tuned && apologizesForComment(s)) return null;
+  if (tuned ? isCoercionChoice(s) : /(?:朋友|兴趣|爱好|梅露露|黑猫).{0,28}(?:二选一|只能选一个)|(?:二选一|只能选一个).{0,20}(?:朋友|兴趣|爱好|梅露露|黑猫)/.test(s)) {
     return { key: "forced-choice", type: "coercion", text: "别逼我在朋友和兴趣之间选边" };
   }
-  if (/宅.{0,12}丢人|梅露露.{0,12}垃圾|你.{0,10}喜欢的.{0,8}游戏.{0,8}恶心/.test(text) ||
-      (tuned ? /(?:你|看(?:梅露露|儿童动画)的人).{0,12}(?:活该被笑|真丢人|没品|脑子有病)|(?:笑你|嘲笑你).{0,10}(?:宅|幼稚|看动画)|你(?:就是|真是|是个)(?:废物|没教养的东西)/.test(text) : /儿童动画.{0,6}幼稚/.test(text))) {
+  if (/宅.{0,12}丢人|梅露露.{0,12}垃圾|你.{0,10}喜欢的.{0,8}游戏.{0,8}恶心/.test(s) ||
+      (tuned ? /(?:你|看(?:梅露露|儿童动画)的人).{0,12}(?:活该被笑|真丢人|没品|脑子有病)|(?:笑你|嘲笑你).{0,10}(?:宅|幼稚|看动画)|你(?:就是|真是|是个)(?:废物|没教养的东西)/.test(s) : /儿童动画.{0,6}幼稚/.test(s))) {
     return { key: "mocked-interest", type: "humiliation", text: "别当众嘲笑我喜欢的作品" };
   }
-  if (tuned && /(?:不喜欢|没兴趣看|看不惯)(?:梅露露|妹[☆星]?空|儿童动画)|(?:梅露露|妹[☆星]?空|儿童动画).{0,8}(?:不好看|不怎么样|没意思|幼稚|不对我胃口)/.test(text)) {
+  if (tuned && /(?:不喜欢|没兴趣看|看不惯|别聊|不想聊)(?:梅露露|妹[☆星]?空|儿童动画)|(?:梅露露|妹[☆星]?空|儿童动画).{0,8}(?:不好看|不怎么样|没意思|幼稚|不对我胃口)/.test(s)) {
+    if (PREF_DOUBLE_NEG_RE.test(s) || PREF_QUESTION_RE.test(s) || PREF_LOCAL_DETAIL_RE.test(s)) return null;
     return { key: "preference-conflict", type: "preference", text: "遇到作品口味分歧就简短带过" };
   }
   return null;
@@ -138,7 +159,7 @@ export function nextEmotion(record, text, time, { mode, tuned = true, interactio
     level = "repair";
   } else if (boundary?.type === "preference") {
     cue = "作品口味不同 简短带过";
-  } else if (mode === "landmine" || (legacy && (boundary || (LANDMINE_RE.test(text) && !(tuned && apologizesForComment(text)))))) {
+  } else if (mode === "landmine" || (legacy && (boundary || (isLandmine(text, tuned) && !(tuned && apologizesForComment(text)))))) {
     alter(3, -1, 2, STRONG);
     state.tailLeft = 3;
     state.tailUntil = time + TAIL_LIFE;
