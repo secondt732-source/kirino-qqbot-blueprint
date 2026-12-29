@@ -1,272 +1,274 @@
-// Kirino Bond & Impression Card (Typst 0.15 Retina Edition)
+// Kirino Weekly · 里世界八卦特刊 / 辣妹手账拼贴印象卡 (Typst 0.15 Retina Edition)
 #let d = json("data.json")
 
 #set page(
   width: 680pt,
   height: auto,
-  margin: 24pt,
-  fill: rgb("#fdf7f2"),
+  margin: 22pt,
+  fill: rgb("#fff4f0"),
 )
 
 #set text(
   font: ("WenQuanYi Micro Hei", "Noto Sans CJK SC", "DejaVu Sans"),
-  size: 13pt,
-  fill: rgb("#28232d"),
+  size: 12pt,
+  fill: rgb("#261f29"),
   lang: "zh",
 )
 
 #let c-primary = rgb(d.accentHex)
-#let c-muted = rgb("#6f6878")
-#let c-border = rgb("#eadfd6")
+#let c-hot = rgb("#ff5733")
+#let c-pink = rgb("#e64980")
+#let c-gold = rgb("#f59f00")
+#let c-purple = rgb("#7048e8")
+#let c-cyan = rgb("#1098ad")
+#let c-dark = rgb("#211b24")
+#let c-muted = rgb("#726675")
+
+#let delta-str = if d.dailyDelta > 0 { "（今日 +" + str(d.dailyDelta) + "）" } else if d.dailyDelta < 0 { "（今日 " + str(d.dailyDelta) + "）" } else { "" }
+#let headline = if d.title != "" { "本期头版：" + d.title } else { "本期观察：" + d.name }
 
 #block(
   width: 100%,
-  fill: white,
-  stroke: 1.4pt + c-border,
-  radius: 18pt,
+  fill: rgb("#fffdfb"),
+  stroke: 2.2pt + c-dark,
+  radius: 10pt,
   clip: true,
 )[
-  // Header gradient strip
+  // 杂志八卦周刊刊头
   #block(
     width: 100%,
-    fill: gradient.linear(c-primary, c-primary.lighten(22%), angle: 18deg),
-    inset: (x: 24pt, y: 18pt),
+    fill: c-dark,
+    inset: (x: 20pt, y: 13pt),
   )[
     #grid(
-      columns: (72pt, 1fr, auto),
-      gutter: 16pt,
+      columns: (1fr, auto),
+      gutter: 12pt,
       align: horizon,
-      if (d.avatarFile != "") {
-        box(stroke: 2.5pt + white, radius: 36pt, clip: true)[
-          #image(d.avatarFile, width: 68pt, height: 68pt)
-        ]
-      } else {
-        circle(radius: 34pt, fill: white.transparentize(78%), stroke: 2pt + white)[
-          #align(center + horizon)[#text(size: 26pt, weight: "bold", fill: white)[#d.name.clusters().at(0, default: "?")]]
-        ]
-      },
       [
-        #box(fill: white.transparentize(80%), radius: 12pt, inset: (x: 9pt, y: 2.5pt))[
-          #text(fill: white, size: 10pt, weight: "bold")[KIRINO SECRET NOTE · 桐乃私密印象卡]
-        ]
-        #v(5pt)
-        #text(fill: white, size: 22pt, weight: "bold")[#d.name]
+        #text(fill: rgb("#ffd43b"), size: 10pt, weight: "bold", tracking: 1.5pt)[KIRINO WEEKLY · 里世界八卦特刊]
         #v(3pt)
-        #text(fill: rgb("#fff3ec"), size: 11.5pt)[关系档位：#d.tierLabel  ·  #d.scopeLabel]
+        #text(fill: white, size: 21pt, weight: "bold")[#headline]
       ],
       box(
-        fill: white.transparentize(82%),
-        radius: 14pt,
-        inset: (x: 14pt, y: 10pt),
+        fill: c-primary,
+        stroke: 1.6pt + white,
+        radius: 26pt,
+        inset: (x: 13pt, y: 8pt),
       )[
         #align(center)[
-          #text(fill: white, size: 10pt)[#d.metricLabel]
-          #v(2pt)
-          #text(fill: white, size: 26pt, weight: "bold")[#d.score]
+          #text(fill: rgb("#fff3bf"), size: 8.5pt, weight: "bold")[#d.metricLabel]
+          #v(1pt)
+          #text(fill: white, size: 19pt, weight: "bold")[#d.score]
         ]
       ]
     )
   ]
 
-  // Body
-  #block(width: 100%, inset: 22pt)[
-    // Unified Progress Bar (好感度 for owner / 友谊力 for others)
-    #let delta-str = if d.dailyDelta > 0 { "（今日 +" + str(d.dailyDelta) + "）" } else if d.dailyDelta < 0 { "（今日 " + str(d.dailyDelta) + "）" } else { "" }
+  // 黄色爆款副标题条
+  #block(
+    width: 100%,
+    fill: rgb("#ffe066"),
+    stroke: (bottom: 1.6pt + c-dark),
+    inset: (x: 20pt, y: 6.5pt),
+  )[
     #grid(
       columns: (1fr, auto),
+      gutter: 8pt,
       align: horizon,
-      text(size: 11.5pt, weight: "bold", fill: c-muted)[#(d.metricLabel)进度 #text(fill: c-primary)[#delta-str]],
-      text(size: 11.5pt, weight: "bold", fill: c-primary)[#(d.score) / 100],
-    )
-    #v(6pt)
-    #block(width: 100%, height: 11pt, radius: 5.5pt, fill: rgb("#f3eae2"), clip: true)[
-      #rect(width: calc.max(4%, d.score * 1%), height: 11pt, fill: gradient.linear(c-primary, rgb("#ff922b")), radius: 5.5pt)
-    ]
-    #if d.recentChanges.len() > 0 [
-      #v(10pt)
-      #block(
-        width: 100%,
-        fill: rgb("#faf6f2"),
-        stroke: 0.8pt + rgb("#efe4da"),
-        radius: 8pt,
-        inset: (x: 11pt, y: 7pt),
-      )[
-        #text(size: 10pt, fill: c-muted)[近期加减：#d.recentChanges.join("  ·  ")]
+      text(size: 10pt, weight: "bold", fill: c-dark)[独家曝光：#d.name（#d.tierLabel）#delta-str · 活跃 #d.days 天 / 共鸣 #d.otakuHits 次],
+      if d.valuation != "" [
+        #box(fill: c-dark, radius: 4pt, inset: (x: 8pt, y: 2.5pt))[
+          #text(size: 9.5pt, weight: "bold", fill: rgb("#ffe066"))[估值：#d.valuation]
+        ]
+      ] else [
+        #box(fill: c-dark, radius: 4pt, inset: (x: 8pt, y: 2.5pt))[
+          #text(size: 9.5pt, weight: "bold", fill: rgb("#ffe066"))[#d.scopeLabel]
+        ]
       ]
-    ]
-    #v(14pt)
-
-    // 3 Mini Stats
-    #let stat-box(lbl, val) = block(
-      width: 100%,
-      fill: rgb("#fcf8f4"),
-      stroke: 0.9pt + rgb("#efe4da"),
-      radius: 10pt,
-      inset: (x: 12pt, y: 9pt),
-    )[
-      #text(size: 10pt, fill: c-muted)[#lbl]
-      #v(3pt)
-      #text(size: 16pt, weight: "bold", fill: rgb("#28232d"))[#val]
-    ]
-    #grid(
-      columns: (1fr, 1fr, 1fr),
-      gutter: 10pt,
-      stat-box("累计互动消息", str(d.msgs) + " 条"),
-      stat-box("相伴活跃天数", str(d.days) + " 天"),
-      stat-box("二次元同频度", str(d.otakuHits) + " 次共鸣"),
     )
-    #v(16pt)
+  ]
 
-    // Impression Tags
-    #text(size: 12pt, weight: "bold", fill: c-muted)[桐乃悄悄贴的印象标签]
-    #v(7pt)
-    #for tag in d.tags [
-      #box(
-        fill: c-primary.lighten(86%),
-        stroke: 0.8pt + c-primary.lighten(55%),
-        radius: 14pt,
-        inset: (x: 11pt, y: 4.5pt),
-      )[#text(size: 11.5pt, weight: "bold", fill: c-primary.darken(15%))[\##tag]]
-      #h(7pt)
-    ]
-
-    // 1. 神人称号 + 离谱估值
-    #if d.title != "" or d.valuation != "" [
-      #v(13pt)
+  // 主体手账拼贴区
+  #block(width: 100%, inset: 18pt)[
+    // 近期加减轻提示条（如有）
+    #if d.recentChanges.len() > 0 [
       #block(
         width: 100%,
-        fill: rgb("#fff4e6"),
-        stroke: 1pt + rgb("#ffd8a8"),
-        radius: 10pt,
-        inset: (x: 14pt, y: 10pt),
+        fill: rgb("#faf4ef"),
+        stroke: 0.9pt + rgb("#ebd9cc"),
+        radius: 6pt,
+        inset: (x: 10pt, y: 5pt),
       )[
+        #text(size: 9.5pt, fill: c-muted)[近期动向：#d.recentChanges.join("  ·  ")]
+      ]
+      #v(11pt)
+    ]
+
+    // 上排：左头像贴纸 + 标签 + 成分拆解；右诊断便利贴 + 原话挂墙
+    #grid(
+      columns: (1fr, 1.12fr),
+      gutter: 14pt,
+      align: top,
+      [
         #grid(
-          columns: (1fr, auto),
+          columns: (60pt, 1fr),
           gutter: 10pt,
           align: horizon,
+          if (d.avatarFile != "") {
+            box(stroke: 2.2pt + c-dark, radius: 30pt, clip: true)[
+              #image(d.avatarFile, width: 56pt, height: 56pt)
+            ]
+          } else {
+            circle(radius: 28pt, fill: c-pink, stroke: 2.2pt + c-dark)[
+              #align(center + horizon)[#text(fill: white, size: 21pt, weight: "bold")[#d.name.clusters().at(0, default: "?")]]
+            ]
+          },
           [
-            #text(size: 9.5pt, weight: "bold", fill: rgb("#d9480f"))[★ 本群神人称号]
-            #v(2pt)
-            #text(size: 14.5pt, weight: "bold", fill: rgb("#2b2118"))[#(if d.title != "" { d.title } else { "未命名神秘物种" })]
-          ],
-          if d.valuation != "" [
-            #box(
-              fill: rgb("#2b2118"),
-              radius: 8pt,
-              inset: (x: 10pt, y: 6pt),
-            )[
-              #text(size: 9pt, fill: rgb("#ffd8a8"))[离谱估值 ]
-              #text(size: 11pt, weight: "bold", fill: white)[#d.valuation]
+            #text(size: 9.5pt, weight: "bold", fill: c-pink)[★ 辣妹私密贴纸]
+            #v(4pt)
+            #for tag in d.tags [
+              #box(
+                fill: rgb("#fff0f6"),
+                stroke: 1pt + c-pink,
+                radius: 12pt,
+                inset: (x: 7pt, y: 2.5pt),
+              )[#text(size: 9.5pt, weight: "bold", fill: c-pink)[\##tag]]
+              #v(3pt)
             ]
           ]
         )
-      ]
-    ]
-
-    // 2. 桐乃精神状态诊断书
-    #if d.diagnosis != "" or d.prescription != "" [
-      #v(11pt)
-      #block(
-        width: 100%,
-        fill: rgb("#f8f5ff"),
-        stroke: 0.9pt + rgb("#e5dbff"),
-        radius: 10pt,
-        inset: (x: 14pt, y: 10pt),
-      )[
-        #text(size: 10pt, weight: "bold", fill: rgb("#6741d9"))[＋ 桐乃精神状态诊断书]
-        #if d.diagnosis != "" [
-          #v(4pt)
-          #text(size: 11.5pt, weight: "bold", fill: rgb("#28232d"))[确诊：#d.diagnosis]
+        #if d.formula.len() > 0 [
+          #v(10pt)
+          #block(
+            width: 100%,
+            fill: rgb("#fff9db"),
+            stroke: 1.2pt + c-dark,
+            radius: 7pt,
+            inset: 10pt,
+          )[
+            #text(size: 10pt, weight: "bold", fill: c-dark)[★ 成分拆解配方]
+            #v(6pt)
+            #let cols = (c-hot, c-gold, c-purple)
+            #block(width: 100%, height: 9pt, radius: 4.5pt, stroke: 1pt + c-dark, clip: true)[
+              #stack(
+                dir: ltr,
+                ..d.formula.enumerate().map(((i, item)) => rect(
+                  width: item.pct * 1%,
+                  height: 9pt,
+                  fill: cols.at(calc.rem(i, cols.len())),
+                ))
+              )
+            ]
+            #v(6pt)
+            #for (i, item) in d.formula.enumerate() [
+              #let fc = cols.at(calc.rem(i, cols.len()))
+              #grid(
+                columns: (1fr, auto),
+                text(size: 9.5pt, fill: c-dark)[#text(fill: fc, weight: "bold")[●] #item.label],
+                text(size: 9.5pt, weight: "bold", fill: fc)[#(item.pct)%],
+              )
+              #v(2pt)
+            ]
+          ]
         ]
-        #if d.prescription != "" [
-          #v(3pt)
-          #text(size: 10.5pt, fill: rgb("#4f485c"))[桐乃处方：#d.prescription]
+      ],
+      [
+        #if d.diagnosis != "" or d.prescription != "" [
+          #block(
+            width: 100%,
+            fill: rgb("#fff0f6"),
+            stroke: 1.4pt + c-dark,
+            radius: 8pt,
+            inset: 12pt,
+          )[
+            #grid(
+              columns: (1fr, auto),
+              align: horizon,
+              text(size: 10pt, weight: "bold", fill: c-pink)[✎ 桐乃手写诊断便利贴],
+              box(fill: c-pink, radius: 3pt, inset: (x: 6pt, y: 1.8pt))[
+                #text(size: 8.5pt, weight: "bold", fill: white)[#d.stamp]
+              ]
+            )
+            #if d.diagnosis != "" [
+              #v(6pt)
+              #text(size: 13pt, weight: "bold", fill: c-dark)[确诊：#d.diagnosis]
+            ]
+            #if d.prescription != "" [
+              #v(5pt)
+              #text(size: 10.5pt, fill: rgb("#4a3b47"))[处方：#d.prescription]
+            ]
+          ]
+        ]
+        #if d.quote != "" [
+          #v(10pt)
+          #block(
+            width: 100%,
+            fill: c-dark,
+            radius: 8pt,
+            inset: (x: 12pt, y: 9pt),
+          )[
+            #text(size: 9pt, weight: "bold", fill: rgb("#ffe066"))[★ 本期社死原话挂墙]
+            #v(3pt)
+            #text(size: 11.5pt, style: "italic", fill: white)[「#d.quote」]
+          ]
         ]
       ]
-    ]
+    )
 
-    // Ingredient Formula (群友成分配方)
-    #if d.formula.len() > 0 [
-      #v(13pt)
-      #let f-colors = (c-primary, rgb("#f59f00"), rgb("#7950f2"))
-      #text(size: 11.5pt, weight: "bold", fill: c-muted)[桐乃鉴定 · 成分配方]
-      #v(6pt)
-      #block(width: 100%, height: 9pt, radius: 4.5pt, fill: rgb("#f3eae2"), clip: true)[
-        #stack(
-          dir: ltr,
-          ..d.formula.enumerate().map(((i, item)) => rect(
-            width: item.pct * 1%,
-            height: 9pt,
-            fill: f-colors.at(calc.rem(i, f-colors.len())),
-          ))
-        )
-      ]
-      #v(6pt)
-      #for (i, item) in d.formula.enumerate() [
-        #let fc = f-colors.at(calc.rem(i, f-colors.len()))
-        #box(
-          fill: fc.lighten(88%),
-          stroke: 0.7pt + fc.lighten(60%),
-          radius: 10pt,
-          inset: (x: 9pt, y: 3.5pt),
-        )[#text(size: 10.5pt, weight: "bold", fill: fc.darken(18%))[#(item.pct)% #(item.label)]]
-        #h(6pt)
-      ]
-    ]
     #v(14pt)
 
-    // 3. 俺妹全员围殴小本本
+    // 底部：三张彩色撕纸留言便签（桐乃 / 黑猫 / 绫濑）
+    #text(size: 10.5pt, weight: "bold", fill: c-dark)[▼ 秘密笔记本接龙吐槽（绝不准偷看！）]
+    #v(8pt)
     #block(
       width: 100%,
-      fill: rgb("#272330"),
-      radius: 12pt,
-      inset: (x: 18pt, y: 15pt),
+      fill: rgb("#fff4e6"),
+      stroke: 1.4pt + c-dark,
+      radius: 8pt,
+      inset: (x: 14pt, y: 10pt),
     )[
-      #text(fill: rgb("#ffad73"), size: 12pt, weight: "bold")[✎ 俺妹全员围殴 · 私密小本本]
-      #if d.quote != "" [
-        #v(8pt)
-        #block(
-          width: 100%,
-          fill: rgb("#342e40"),
-          stroke: (left: 2.5pt + rgb("#ffad73")),
-          radius: (right: 6pt),
-          inset: (x: 11pt, y: 7pt),
-        )[
-          #text(fill: rgb("#cfc5dc"), size: 10pt, weight: "bold")[原话挂墙：]
-          #text(fill: rgb("#f6ecdf"), size: 11pt, style: "italic")[「#(d.quote)」]
-        ]
-      ]
+      #text(size: 10pt, weight: "bold", fill: c-hot)[★ 高坂桐乃（主笔）]
+      #v(3pt)
+      #text(size: 12.5pt, fill: c-dark)[“#d.verdict”]
+    ]
+
+    #if d.kuroneko != "" or d.ayase != "" [
       #v(8pt)
-      #text(fill: rgb("#ffad73"), size: 10.5pt, weight: "bold")[高坂桐乃：]
-      #text(fill: rgb("#f7f2ee"), size: 13pt)[“#(d.verdict)”]
-      #if d.kuroneko != "" [
-        #v(8pt)
-        #block(
-          width: 100%,
-          fill: rgb("#312a3d"),
-          radius: 7pt,
-          inset: (x: 11pt, y: 6.5pt),
-        )[
-          #text(fill: rgb("#d0bfff"), size: 10pt, weight: "bold")[黑猫补刀：]
-          #text(fill: rgb("#e9e2f5"), size: 11pt)[“#(d.kuroneko)”]
-        ]
-      ]
-      #if d.ayase != "" [
-        #v(6pt)
-        #block(
-          width: 100%,
-          fill: rgb("#2a313d"),
-          radius: 7pt,
-          inset: (x: 11pt, y: 6.5pt),
-        )[
-          #text(fill: rgb("#99e9f2"), size: 10pt, weight: "bold")[绫濑补刀：]
-          #text(fill: rgb("#e3f7fa"), size: 11pt)[“#(d.ayase)”]
-        ]
-      ]
-      #v(8pt)
-      #align(right)[
-        #text(fill: rgb("#8f879c"), size: 9.5pt)[#(if d.updatedDate != "" { "点评更新于 " + d.updatedDate } else { "尚未首次点评" }) · 绝不准得意忘形哦]
-      ]
+      #grid(
+        columns: if d.kuroneko != "" and d.ayase != "" { (1fr, 1fr) } else { (1fr,) },
+        gutter: 10pt,
+        ..if d.kuroneko != "" {
+          (block(
+            width: 100%,
+            fill: rgb("#f3f0ff"),
+            stroke: 1.3pt + c-purple,
+            radius: 8pt,
+            inset: (x: 12pt, y: 9pt),
+          )[
+            #text(size: 9.5pt, weight: "bold", fill: c-purple)[☾ 黑猫 · 五更琉璃]
+            #v(3pt)
+            #text(size: 10.5pt, fill: rgb("#2b1e40"))[“#d.kuroneko”]
+          ],)
+        } else { () },
+        ..if d.ayase != "" {
+          (block(
+            width: 100%,
+            fill: rgb("#e3fafc"),
+            stroke: 1.3pt + c-cyan,
+            radius: 8pt,
+            inset: (x: 12pt, y: 9pt),
+          )[
+            #text(size: 9.5pt, weight: "bold", fill: c-cyan)[✿ 新垣绫濑]
+            #v(3pt)
+            #text(size: 10.5pt, fill: rgb("#163238"))[“#d.ayase”]
+          ],)
+        } else { () },
+      )
+    ]
+
+    #v(8pt)
+    #align(right)[
+      #text(size: 9pt, fill: c-muted)[#(if d.updatedDate != "" { "特刊出刊日：" + d.updatedDate } else { "尚未首次点评" }) · 绝不准得意忘形哦]
     ]
   ]
 ]

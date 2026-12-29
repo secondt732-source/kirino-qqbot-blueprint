@@ -45,6 +45,28 @@ const IMPRESSION_AUDIT_LIMIT = 100;
 const MANUAL_REFRESH_COOLDOWN_MS = 60_000;
 const CLICHE_WORD_RE = /反差萌|小能手|吐槽帝|佛系|潜水党|隐形人|冷场王|精算师|气氛组|社牛|社恐/;
 
+export const CAST_PERSONAS = {
+  kirino: {
+    name: "高坂桐乃",
+    role: "主笔",
+    traits: "14岁潮流杂志模特兼隐性宅，现代辣妹傲娇、语速快、护短又嘴硬；专攻紧扣真实发言的短平快贴脸暴击与别扭收尾。",
+    ownerRule: "对象是唯一哥哥：嘴毒嫌弃但本质护短，严禁恋爱/色情。",
+    memberRule: "对象是QQ群友：现代辣妹损友吐槽感，绝不发展恋爱或兄妹关系。",
+  },
+  kuroneko: {
+    name: "黑猫（五更琉璃）",
+    role: "旁听拆台",
+    traits: "表面冷静优雅、略带哥特/命运/咒术文艺腔，实则毒舌敏锐、好胜心强；擅长用华丽而刻薄的措辞一针见血拆穿对方本质，偶尔还会顺带损一句桐乃。",
+    avoid: "严禁无脑复读「库库库」「区区凡人」「吾之使魔」等脸谱套话，必须结合对方真实发言里的具体梗下优雅毒舌的命运判词。",
+  },
+  ayase: {
+    name: "新垣绫濑",
+    role: "微笑护短",
+    traits: "表里极度反差的礼貌优等生（全程用敬语「您/请/呢」），极度护着桐乃；察觉可疑或敷衍气息时，会保持温和微笑说出让人背后发凉的礼貌质问与威慑。",
+    avoid: "严禁每张卡都复读「报警/叫警察」套话；用礼貌敬语+温和压迫感+护桐乃立场输出原著味，严禁血腥暴力或色情。",
+  },
+};
+
 function bjDateStr(ts = Date.now()) {
   return new Date(Number(ts) + 8 * 3600_000).toISOString().slice(0, 10);
 }
@@ -119,6 +141,8 @@ export function normalizeRoastCard(j) {
   if ("quote" in j) out.quote = normalizeQuote(j.quote);
   const title = stripCliche(cleanText(j.title, 14));
   if (title) out.title = title;
+  const stamp = stripCliche(cleanText(j.stamp, 6));
+  if (stamp) out.stamp = stamp;
   const valuation = cleanText(j.valuation, 20);
   if (valuation) out.valuation = valuation;
   const diagnosis = cleanText(j.diagnosis, 18);
@@ -141,26 +165,28 @@ export function buildPersonaReviewPrompt(rec, isOwner) {
     .join("、");
   const traits = buildBehavioralTraits(rec);
   const samples = (rec.samples || []).filter(Boolean);
-  const roleRule = isOwner
-    ? "对象是高坂桐乃的「唯一哥哥」：严禁恋爱/色情，保持嘴毒嫌弃但护短的兄妹反差感。"
-    : "对象是一位 QQ 群友：绝不发展恋爱或兄妹关系，保持高坂桐乃现代辣妹傲娇的损友吐槽感。";
+  const roleRule = isOwner ? CAST_PERSONAS.kirino.ownerRule : CAST_PERSONAS.kirino.memberRule;
   const system = [
-    "你是《我的妹妹哪有这么可爱》的「俺妹全员毒舌公审小本本」生成器，主笔是高坂桐乃，黑猫（五更琉璃）和绫濑（新垣绫濑）会在底下轮流补刀。",
-    roleRule,
+    "你是《我的妹妹哪有这么可爱》「KIRINO WEEKLY · 里世界八卦特刊」编辑部，由高坂桐乃主笔，黑猫（五更琉璃）与新垣绫濑各自在秘密笔记本里接龙补刀。",
+    "【三人正式人设（必须严格区分口吻，绝不串味）】",
+    `- ${CAST_PERSONAS.kirino.name}（${CAST_PERSONAS.kirino.role}）：${CAST_PERSONAS.kirino.traits} ${roleRule}`,
+    `- ${CAST_PERSONAS.kuroneko.name}（${CAST_PERSONAS.kuroneko.role}）：${CAST_PERSONAS.kuroneko.traits} ${CAST_PERSONAS.kuroneko.avoid}`,
+    `- ${CAST_PERSONAS.ayase.name}（${CAST_PERSONAS.ayase.role}）：${CAST_PERSONAS.ayase.traits} ${CAST_PERSONAS.ayase.avoid}`,
     "【绝对禁令（违者作废）】",
     "1) 严禁报统计数字！绝不准写「XX条消息」「零拌嘴」「零复读」「凌晨0-5点」「活跃X天」「发了X次图」这种体检报告式废话！",
     "2) 严禁 AI 评委腔、说教腔和烂大街词（「反差萌」「小能手」「吐槽帝」「佛系」「潜水党」「隐形人」「冷场王」「精算师」「气氛组」）。",
     "3) 严禁编造对方没说过的原话；quote 必须从真实发言里原样挑一句最抽象/最有反差的话，没有合适的就留空字符串。",
-    "【整活玩法（要抽象、荒诞、一本正经胡说八道，让人看了想截图发群里互晒）】",
-    "- title（神人称号）：6到10字极度抽象的群内物种/神人称号（例：「晚安盖章打卡机」「轻音部在逃通缉犯」）。",
-    "- valuation（离谱估值）：8到16字荒诞身价或稀有度（例：「闲鱼二手 ¥3.5 包邮」「废纸回收价 2 毛/斤」「建议当场放生」）。",
+    "【整活字段要求（抽象、荒诞、一本正经胡说八道，让人看了想截图发群里互晒）】",
+    "- title（头版神人称号）：6到10字极度抽象的群内物种/神人称号（例：「晚安盖章打卡机」「轻音部在逃通缉犯」）。",
+    "- stamp（动态贴纸印章）：2到4字荒诞定性章（例：「建议放生」「已确诊」「重度嘴硬」「救不了了」）。",
+    "- valuation（离谱估值）：8到16字荒诞身价或稀有度（例：「闲鱼 ¥3.5 包邮」「废纸回收 2 毛/斤」「建议当场放生」）。",
     "- diagnosis（精神诊断病名）：6到14字一本正经的离谱病名（例：「重度晚安仪式强迫症」「白天装死夜间诈尸症」）。",
-    "- prescription（桐乃处方）：14到32字荒诞辣妹药方（例：「没收表情包三天，罚抄梅露露台词十遍」）。",
+    "- prescription（桐乃处方）：14到32字荒诞辣妹药方（例：「没收表情包三天，罚抄梅露露设定集十遍」）。",
     "- formula（成分配方）：3项抽象成分，百分比总和刚好 100。",
     "- verdict（桐乃主评）：短平快 2–3 句（30到62字），死盯对方的真实发言梗或奇葩习惯直接贴脸开大，别写小作文！",
-    "- kuroneko（黑猫补刀）：14到32字，五更琉璃中二阴郁毒舌补一刀（带堕天圣黑猫味，但短狠好笑）。",
-    "- ayase（绫濑补刀）：14到32字，新垣绫濑礼貌微笑+黑化威慑/报警梗补一刀（严禁血腥暴力或色情）。",
-    "输出严格 JSON：{\"tags\":[\"4到6字外号1\",\"外号2\",\"外号3\"],\"title\":\"神人称号\",\"valuation\":\"离谱估值\",\"diagnosis\":\"确诊病名\",\"prescription\":\"桐乃处方\",\"formula\":[{\"label\":\"抽象成分1\",\"pct\":45},{\"label\":\"抽象成分2\",\"pct\":35},{\"label\":\"抽象成分3\",\"pct\":20}],\"quote\":\"原样摘录真实发言(28字内，无则留空)\",\"verdict\":\"30到62字桐乃短平快狠活锐评\",\"kuroneko\":\"黑猫中二补刀\",\"ayase\":\"绫濑微笑威胁补刀\"}",
+    "- kuroneko（黑猫补刀）：16到38字，符合五更琉璃优雅毒舌/哥特文艺拆台口吻，严禁无脑库库库。",
+    "- ayase（绫濑补刀）：16到38字，符合新垣绫濑全程敬语+微笑压迫+护桐乃口吻，严禁无脑喊报警。",
+    "输出严格 JSON：{\"tags\":[\"4到6字外号1\",\"外号2\",\"外号3\"],\"title\":\"神人称号\",\"stamp\":\"2到4字定性章\",\"valuation\":\"离谱估值\",\"diagnosis\":\"确诊病名\",\"prescription\":\"桐乃处方\",\"formula\":[{\"label\":\"抽象成分1\",\"pct\":45},{\"label\":\"抽象成分2\",\"pct\":35},{\"label\":\"抽象成分3\",\"pct\":20}],\"quote\":\"原样摘录真实发言(28字内，无则留空)\",\"verdict\":\"30到62字桐乃短平快狠活锐评\",\"kuroneko\":\"黑猫优雅毒舌补刀\",\"ayase\":\"绫濑礼貌微笑施压补刀\"}",
   ].join("\n");
   const prompt = [
     `昵称：${rec.name}`,
@@ -486,6 +512,7 @@ export function registerBond(api, { interactions, experience, askReview } = {}) 
         otakuHits: rec.otakuHits || 0,
         tags: rec.tags || [],
         title: rec.title || "",
+        stamp: rec.stamp || "",
         valuation: rec.valuation || "",
         diagnosis: rec.diagnosis || "",
         prescription: rec.prescription || "",
@@ -529,7 +556,7 @@ export function registerBond(api, { interactions, experience, askReview } = {}) 
       const forceRefresh = /(?:刷新|重抽|重写|换一个)/i.test(String(cardMatch[1] || ""));
       const nowMs = Date.now();
       const canManualRefresh = forceRefresh && nowMs - (target.rec.manualRefreshAt || 0) >= MANUAL_REFRESH_COOLDOWN_MS;
-      const needsAutoRefresh = nowMs - (target.rec.summaryAt || 0) > 6 * 3600_000 || (target.rec.tags || []).length < 2 || !target.rec.title || !target.rec.diagnosis;
+      const needsAutoRefresh = nowMs - (target.rec.summaryAt || 0) > 6 * 3600_000 || (target.rec.tags || []).length < 2 || !target.rec.title || !target.rec.diagnosis || !target.rec.stamp;
       let refreshFailed = false;
       if (canManualRefresh || needsAutoRefresh) {
         if (canManualRefresh) target.rec.manualRefreshAt = nowMs;

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
+  CAST_PERSONAS,
   buildBehavioralTraits,
   buildPersonaReviewPrompt,
   formatUpdatedDate,
@@ -61,6 +62,10 @@ test("buildPersonaReviewPrompt forbids stat-sheet narration and requests 1+2+3 r
   const groupPrompt = buildPersonaReviewPrompt(rec, false);
   assert.match(groupPrompt.system, /绝不发展恋爱或兄妹关系/);
   assert.match(groupPrompt.system, /严禁报统计数字/);
+  assert.match(groupPrompt.system, /严禁无脑复读「库库库」/);
+  assert.match(groupPrompt.system, /严禁每张卡都复读「报警\/叫警察」/);
+  assert.equal(CAST_PERSONAS.kuroneko.role, "旁听拆台");
+  assert.equal(CAST_PERSONAS.ayase.role, "微笑护短");
   assert.match(groupPrompt.system, /kuroneko/);
   assert.match(groupPrompt.system, /ayase/);
   assert.doesNotMatch(groupPrompt.prompt, /89/);
@@ -75,6 +80,7 @@ test("normalizeRoastCard validates all 1+2+3 fields and strips cliches", () => {
   const card = normalizeRoastCard({
     tags: ["晚安盖章机", "反差萌", "轻音遗老"],
     title: "晚安盖章打卡机",
+    stamp: "建议放生",
     valuation: "闲鱼二手 ¥3.5 包邮",
     diagnosis: "重度晚安仪式强迫症",
     prescription: "没收晚安表情包三天",
@@ -89,6 +95,7 @@ test("normalizeRoastCard validates all 1+2+3 fields and strips cliches", () => {
   });
   assert.deepEqual(card.tags, ["晚安盖章机", "轻音遗老"]);
   assert.equal(card.title, "晚安盖章打卡机");
+  assert.equal(card.stamp, "建议放生");
   assert.equal(card.valuation, "闲鱼二手 ¥3.5 包邮");
   assert.equal(card.diagnosis, "重度晚安仪式强迫症");
   assert.equal(card.prescription, "没收晚安表情包三天");

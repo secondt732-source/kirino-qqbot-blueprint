@@ -4,7 +4,7 @@
 
 | 范围 | 核验结果 |
 | --- | --- |
-| 对话与感知 | `kirino-chat 7.1.2`、`kirino-perception 1.2.6`、人设 `1.0.8` |
+| 对话与感知 | `kirino-chat 7.1.3`、`kirino-perception 1.2.6`、人设 `1.0.8` |
 | 其余用户模块 | `group-daily 2.1.1`、`memory 1.1.6`、`poke-pro 1.0.0`、`api-wallet 1.0.0` |
 | 验证 | Node.js 24 离线测试。宿主集成另需隔离的 Aurabot 1.2.1 副本。 |
 
