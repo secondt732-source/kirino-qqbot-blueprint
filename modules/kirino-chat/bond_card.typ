@@ -130,23 +130,78 @@
       #h(7pt)
     ]
 
+    // 1. 神人称号 + 离谱估值
+    #if d.title != "" or d.valuation != "" [
+      #v(13pt)
+      #block(
+        width: 100%,
+        fill: rgb("#fff4e6"),
+        stroke: 1pt + rgb("#ffd8a8"),
+        radius: 10pt,
+        inset: (x: 14pt, y: 10pt),
+      )[
+        #grid(
+          columns: (1fr, auto),
+          gutter: 10pt,
+          align: horizon,
+          [
+            #text(size: 9.5pt, weight: "bold", fill: rgb("#d9480f"))[★ 本群神人称号]
+            #v(2pt)
+            #text(size: 14.5pt, weight: "bold", fill: rgb("#2b2118"))[#(if d.title != "" { d.title } else { "未命名神秘物种" })]
+          ],
+          if d.valuation != "" [
+            #box(
+              fill: rgb("#2b2118"),
+              radius: 8pt,
+              inset: (x: 10pt, y: 6pt),
+            )[
+              #text(size: 9pt, fill: rgb("#ffd8a8"))[离谱估值 ]
+              #text(size: 11pt, weight: "bold", fill: white)[#d.valuation]
+            ]
+          ]
+        )
+      ]
+    ]
+
+    // 2. 桐乃精神状态诊断书
+    #if d.diagnosis != "" or d.prescription != "" [
+      #v(11pt)
+      #block(
+        width: 100%,
+        fill: rgb("#f8f5ff"),
+        stroke: 0.9pt + rgb("#e5dbff"),
+        radius: 10pt,
+        inset: (x: 14pt, y: 10pt),
+      )[
+        #text(size: 10pt, weight: "bold", fill: rgb("#6741d9"))[＋ 桐乃精神状态诊断书]
+        #if d.diagnosis != "" [
+          #v(4pt)
+          #text(size: 11.5pt, weight: "bold", fill: rgb("#28232d"))[确诊：#d.diagnosis]
+        ]
+        #if d.prescription != "" [
+          #v(3pt)
+          #text(size: 10.5pt, fill: rgb("#4f485c"))[桐乃处方：#d.prescription]
+        ]
+      ]
+    ]
+
     // Ingredient Formula (群友成分配方)
     #if d.formula.len() > 0 [
-      #v(14pt)
+      #v(13pt)
       #let f-colors = (c-primary, rgb("#f59f00"), rgb("#7950f2"))
-      #text(size: 12pt, weight: "bold", fill: c-muted)[桐乃鉴定 · 成分配方]
-      #v(7pt)
-      #block(width: 100%, height: 10pt, radius: 5pt, fill: rgb("#f3eae2"), clip: true)[
+      #text(size: 11.5pt, weight: "bold", fill: c-muted)[桐乃鉴定 · 成分配方]
+      #v(6pt)
+      #block(width: 100%, height: 9pt, radius: 4.5pt, fill: rgb("#f3eae2"), clip: true)[
         #stack(
           dir: ltr,
           ..d.formula.enumerate().map(((i, item)) => rect(
             width: item.pct * 1%,
-            height: 10pt,
+            height: 9pt,
             fill: f-colors.at(calc.rem(i, f-colors.len())),
           ))
         )
       ]
-      #v(7pt)
+      #v(6pt)
       #for (i, item) in d.formula.enumerate() [
         #let fc = f-colors.at(calc.rem(i, f-colors.len()))
         #box(
@@ -158,16 +213,16 @@
         #h(6pt)
       ]
     ]
-    #v(16pt)
+    #v(14pt)
 
-    // Kirino Secret Verdict Note
+    // 3. 俺妹全员围殴小本本
     #block(
       width: 100%,
       fill: rgb("#272330"),
       radius: 12pt,
       inset: (x: 18pt, y: 15pt),
     )[
-      #text(fill: rgb("#ffad73"), size: 12pt, weight: "bold")[✎ 高坂桐乃的私密评价]
+      #text(fill: rgb("#ffad73"), size: 12pt, weight: "bold")[✎ 俺妹全员围殴 · 私密小本本]
       #if d.quote != "" [
         #v(8pt)
         #block(
@@ -177,12 +232,37 @@
           radius: (right: 6pt),
           inset: (x: 11pt, y: 7pt),
         )[
-          #text(fill: rgb("#cfc5dc"), size: 10pt, weight: "bold")[小本本原话挂墙：]
+          #text(fill: rgb("#cfc5dc"), size: 10pt, weight: "bold")[原话挂墙：]
           #text(fill: rgb("#f6ecdf"), size: 11pt, style: "italic")[「#(d.quote)」]
         ]
       ]
       #v(8pt)
-      #text(fill: rgb("#f7f2ee"), size: 13.5pt)[“#(d.verdict)”]
+      #text(fill: rgb("#ffad73"), size: 10.5pt, weight: "bold")[高坂桐乃：]
+      #text(fill: rgb("#f7f2ee"), size: 13pt)[“#(d.verdict)”]
+      #if d.kuroneko != "" [
+        #v(8pt)
+        #block(
+          width: 100%,
+          fill: rgb("#312a3d"),
+          radius: 7pt,
+          inset: (x: 11pt, y: 6.5pt),
+        )[
+          #text(fill: rgb("#d0bfff"), size: 10pt, weight: "bold")[黑猫补刀：]
+          #text(fill: rgb("#e9e2f5"), size: 11pt)[“#(d.kuroneko)”]
+        ]
+      ]
+      #if d.ayase != "" [
+        #v(6pt)
+        #block(
+          width: 100%,
+          fill: rgb("#2a313d"),
+          radius: 7pt,
+          inset: (x: 11pt, y: 6.5pt),
+        )[
+          #text(fill: rgb("#99e9f2"), size: 10pt, weight: "bold")[绫濑补刀：]
+          #text(fill: rgb("#e3f7fa"), size: 11pt)[“#(d.ayase)”]
+        ]
+      ]
       #v(8pt)
       #align(right)[
         #text(fill: rgb("#8f879c"), size: 9.5pt)[#(if d.updatedDate != "" { "点评更新于 " + d.updatedDate } else { "尚未首次点评" }) · 绝不准得意忘形哦]
