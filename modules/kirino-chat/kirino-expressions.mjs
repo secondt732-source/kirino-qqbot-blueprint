@@ -5,6 +5,7 @@
 
 import { stickerReplySettings } from "./runtime.mjs";
 import { outboundModesEnabled } from "./outbound-mode.mjs";
+import { wantsSpace, correctsTurn } from "./turn-intent.mjs";
 import { aurabotPath, gatewayExtensionsEnabled } from "./runtime.mjs";
 import { voiceAsText } from "./voice-replies.mjs";
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -474,7 +475,13 @@ export function registerKirinoExpressions(api, replyContext, { experience, clock
   api.on('reply/items', (items, info) => {
     if (!Array.isArray(items) || !items.length) return items;
     const config = api.config?.();
-    if (outboundModesEnabled(config) && ["guide", "serious"].includes(info?.outboundMode) && items.every((item) => item.kind === "text")) return items;
+    if (outboundModesEnabled(config) && (["guide", "serious"].includes(info?.outboundMode) ||
+        wantsSpace(info?.userText) || correctsTurn(info?.userText))) {
+      const plain = items.filter(item => !["voice", "sticker", "face", "poke"].includes(item.kind));
+      const voices = items.filter(item => item.kind === "voice");
+      if (!voices.length) return plain.length === items.length ? items : plain;
+      return [...voiceAsText(plain, voices, info?.chatId), ...plain.filter(item => item.kind !== "text")];
+    }
     if (config?.ext?.["kirino-chat"]?.decorationGateEnabled !== false) return gatedItems(items, info, config);
     const chatId = String(info?.chatId || '');
     const voiceItem = items.find((i) => i?.kind === 'voice');

@@ -1,4 +1,6 @@
 // 群聊高情商节奏 v2.0：严肃静默 + 晒卡/手办围观 + 分群氛围适配 + 主动搭话防尴尬自适应 + 颜文字/生活彩蛋（零旧表情包冲突）
+import { classifyOutboundMode } from "./outbound-mode.mjs";
+import { wantsSpace, correctsTurn } from "./turn-intent.mjs";
 import { aurabotPath } from "./runtime.mjs";
 import { inTimeWindow } from "./time-windows.mjs";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -77,7 +79,7 @@ export function registerGroupEq(api) {
       }
       return base;
     }
-    if (SERIOUS_RE.test(text)) {
+    if (SERIOUS_RE.test(text) || classifyOutboundMode(text) === "serious") {
       return { reply: false, mode: "none", reason: "群里在聊严肃或争执话题，保持静默不插嘴" };
     }
 
@@ -88,6 +90,7 @@ export function registerGroupEq(api) {
       return base?.mode === "interject" ? { reply: false, mode: "none", reason: "本轮禁止插话" } : base;
     }
     if (base?.reply) return base;
+    if (correctsTurn(text) || wantsSpace(text)) return base;
     const obsGap = nowTs - (lastObsAt.get(gid) ?? -Infinity);
     if (v2) {
       // One local draw for both triggers, prioritizing Kirino's core passions over generic chatter
@@ -210,13 +213,13 @@ export function registerGroupEq(api) {
     if (!Array.isArray(content) || info?.chat?.kind !== "group" || info.source === "speakup" || info.groupTurn?.source === "speakup") return content;
     const joined = String(info.queryText ?? content.filter((c) => c?.type === "text" && typeof c.text === "string")
       .flatMap((c) => c.text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("【"))).slice(-3).join(" "));
-    if (SERIOUS_RE.test(joined) || /求助|好难受|救救我|怎么办|帮我|查一下/u.test(joined)) return content;
+    if (classifyOutboundMode(joined) !== "daily" || wantsSpace(joined) || correctsTurn(joined) || SERIOUS_RE.test(joined) || /求助|好难受|救救我|怎么办|帮我|查一下/u.test(joined)) return content;
     const hints = [];
 
     if (/\[动画表情\]|\[表情包\]|斗图/.test(joined)) {
-      hints.push("【表情吐槽】对方甩了表情包，直接顺着情绪回 3–10 字极短吐槽（别用“这表情/这张”起手解说图面），可按气氛二选一配一个贴合表情包（<sticker:名字>）或二次元颜文字（绝不同时发）。");
+      hints.push("【表情吐槽】对方甩了表情包，顺着情绪接梗（别用“这表情/这张”起手解说图面），可按气氛二选一配一个贴合表情包（<sticker:名字>）或二次元颜文字（绝不同时发）。");
     }
-    if (SHOWOFF_IMG_RE.test(joined)) {
+    if (!hints.length && SHOWOFF_IMG_RE.test(joined)) {
       hints.push("【晒图围观】确实在分享战果才接具体细节，不猜抽卡结果，不拿失落开玩笑。");
     }
     if (!hints.length) return content;

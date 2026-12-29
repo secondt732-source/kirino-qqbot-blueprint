@@ -87,23 +87,29 @@ function attachMemoryPack(f, options = {}) {
   const relationship = registerRelationship(f.api);
   const empty = { query: () => [], view: () => null, forget() {} };
   const pack = registerMemoryPack(f.api, { store, relationship, bond: empty, lore: empty, slang: empty, now: f.now, ...options });
+  let mid = 0;
   const prompt = async (chatId, queryText, userId = UID) => {
     const info = {
+      groupTurn: chatId.startsWith("group:")
+        ? { triggers: [{ mid: String(++mid), uid: userId, t: f.now(), text: queryText }] }
+        : { source: "private-reply", receivedAt: f.now() },
       senderId: userId,
       queryText,
       chat: { kind: chatId.split(":")[0], chatId, userId },
     };
     const parts = await f.hooks.get("prompt").at(-1)([{ type: "text", text: queryText }], info);
     return {
+      groupTurn: info.groupTurn,
       block: parts.find((p) => p.text.startsWith("【记忆资料"))?.text || "",
       injected: parts.slice(0, -1).map((p) => p.text).join("\n"),
       all: parts.map((p) => p.text).join("\n"),
       tier: pack.getTier(info),
     };
   };
-  const replyFilter = (text, chatId) => f.hooks.get("reply").at(-1)(text, { chatId });
-  const confirmOut = (chatId) => {
-    for (const fn of f.hooks.get("activity") || []) fn({ kind: "out", chatId, confirmed: true });
+  const replyFilter = (text, chatId, groupTurn) => f.hooks.get("reply").at(-1)(text, { chatId, groupTurn });
+  const confirmOut = (chatId, groupTurn, continuityConfirmedText) => {
+    for (const fn of f.hooks.get("activity") || []) fn({ kind: "out", chatId, confirmed: true,
+      groupTurn, answeredUids: [UID], continuityConfirmedText });
   };
   return { store, pack, prompt, replyFilter, confirmOut };
 }
@@ -224,14 +230,14 @@ test("wave4: concurrent multi-group and owner-private prompts keep scopes, taboo
   assert.equal(pack.status().metrics.lexicalFallbackRounds, 2);
   assert.equal(pack.status().metrics.vectorSkippedRounds, 1);
 
-  // Taboo reply filter is keyed by chatId: blocks GROUP_A, never GROUP_B or GROUP_C
-  assert.equal(replyFilter("哈哈旧黑历史真好玩", GROUP_A), "换个话题聊吧");
-  assert.equal(replyFilter("哈哈旧黑历史真好玩", GROUP_B), "哈哈旧黑历史真好玩");
-  assert.equal(replyFilter("哈哈旧黑历史真好玩", GROUP_C), "哈哈旧黑历史真好玩");
+  // Taboo reply filter follows the correct turn even when two group members respond concurrently.
+  assert.equal(replyFilter("哈哈旧黑历史真好玩", GROUP_A, rA.groupTurn), "换个话题聊吧");
+  assert.equal(replyFilter("哈哈旧黑历史真好玩", GROUP_B, rB.groupTurn), "哈哈旧黑历史真好玩");
+  assert.equal(replyFilter("哈哈旧黑历史真好玩", GROUP_C, rA.groupTurn), "哈哈旧黑历史真好玩");
 
-  // Confirming outbound message in GROUP_A only commits GROUP_A reminders to shownAt (24h).
-  // GROUP_B remains unconfirmed in pendingReminders (180s in-flight dedup), then re-appears once 180s expires.
-  confirmOut(GROUP_A);
+  // Confirming outbound message in GROUP_A only commits GROUP_A reminders for the rest of the day.
+  // GROUP_B remains unconfirmed (180s in-flight dedup), then re-appears once 180s expires.
+  confirmOut(GROUP_A, rA.groupTurn, "甲群今天发图约定");
   const rA2 = await prompt(GROUP_A, "随便聊聊", UID);
   const rB2 = await prompt(GROUP_B, "随便聊聊", UID);
   assert.doesNotMatch(rA2.block, /甲群今天发图约定/);
@@ -249,7 +255,7 @@ test("wave4: concurrent multi-group and owner-private prompts keep scopes, taboo
   const rB3BeforeConfirm = await prompt(GROUP_B, "乙群独有棋局记录", UID);
   assert.equal(embedInputs.length, callsBeforeNow); // cached hit, no redundant embed call
   assert.match(rB3BeforeConfirm.block, /乙群独有棋局记录/);
-  confirmOut(GROUP_B);
+  confirmOut(GROUP_B, rB3BeforeConfirm.groupTurn, "乙群独有棋局记录");
   const rB3Now = await prompt(GROUP_B, "乙群独有棋局记录", UID);
   assert.doesNotMatch(rB3Now.block, /乙群独有棋局记录/); // Now within 2h fact cooldown after confirmed delivery
   f.advance(2 * 3600_000 + 1);
@@ -276,7 +282,7 @@ test("wave4: dropCooldown during in-flight embedding discards stale vector resul
   pack.dropCooldown(SCOPE_A);
   resolveFirst();
   const resA = await pendingA;
-  assert.match(resA.block, /甲群模型展/); // Lexical fallback still works
+  assert.doesNotMatch(resA.block, /甲群模型展/); // A forgotten turn cannot reappear through lexical fallback.
 
   // Next request in GROUP_B must re-embed cleanly and see only GROUP_B
   const resB = await prompt(GROUP_B, "乙群读书会", UID);
@@ -734,9 +740,9 @@ test("wave4: smartBubbleLimit enforces exact length, tier, scope, replyTo, media
     [{ kind: "text", value: "前 后", replyTo: "22" }],
   );
 
-  // Non-text media keeps relative position on both split and merge
+  // Keep media and omit replyTo when there was no target.
   assert.deepEqual(smartBubbleLimit([txt("前"), pic, txt("后")], info, l2, OWNER), [txt("前"), pic, txt("后")]);
-  assert.deepEqual(smartBubbleLimit([txt("前"), pic, txt("后")], info, { tier: "L1", scope: SCOPE_A }, OWNER), [{ kind: "text", value: "前 后", replyTo: undefined }, pic]);
+  assert.deepEqual(smartBubbleLimit([txt("前"), pic, txt("后")], info, { tier: "L1", scope: SCOPE_A }, OWNER), [{ kind: "text", value: "前 后" }, pic]);
   const noInfoMixed = [pic, txt("前"), txt("后")];
   assert.equal(smartBubbleLimit(noInfoMixed), noInfoMixed);
 

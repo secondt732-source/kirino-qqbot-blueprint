@@ -3,7 +3,7 @@ import { familiarOutbound, outboundModeFor, outboundModesEnabled } from "./outbo
 
 import { registrationFor } from "./registration.mjs";
 import { cleanFinalReply, guardReplyItems } from "./final-reply-guard.mjs";
-import { naturalDialogueEnabled, naturalPersona, NATURAL_FORMAT } from "./natural-dialogue.mjs";
+import { naturalDialogueEnabled, personaSource, NATURAL_PERSONA, NATURAL_FORMAT } from "./natural-dialogue.mjs";
 
 const { version } = JSON.parse(readFileSync(new URL("./module.json", import.meta.url), "utf8"));
 const files = [
@@ -35,7 +35,7 @@ export function smartBubbleLimit(items, info, turn, ownerQQ) {
       return items;
     }
   }
-  const merged = { ...texts[0], replyTo: targets.values().next().value, value: texts.map((item) => item.value).join(" ") };
+  const merged = { ...texts[0], ...(targets.size ? { replyTo: targets.values().next().value } : {}), value: texts.map((item) => item.value).join(" ") };
   let placed = false;
   return items.flatMap((item) => {
     if (item.kind !== "text") return [item];
@@ -137,7 +137,12 @@ export default {
     registry.start("final-reply-guard", (child) => { child.on("reply", cleanFinalReply); child.on("reply/items", guardReplyItems); });
     registry.start("dialogue-rules", (child) => {
       child.on("rules", rules => rules + "\n- 只发送给对方看的最终聊天正文。不要输出推理、英文自我纠错、格式检查、候选草稿或对 QQ 表情标签的讨论；这些过程绝不能混进回复。");
-      child.on("persona", (text) => naturalPersona(text,child.config()));
+      let lastSource = "pending";
+      child.on("persona", (text) => {
+        lastSource = personaSource(text, child.config());
+        return lastSource === "natural" ? NATURAL_PERSONA : text;
+      });
+      child.route?.("/dialogue/status", () => ({ enabled: naturalDialogueEnabled(child.config()), lastSource }));
       child.on("rules", (rules) => rules.replace(
         /- 像真人打字一样，一句一行[^\n]*/,
         naturalDialogueEnabled(child.config()) ? NATURAL_FORMAT :
@@ -147,7 +152,7 @@ export default {
       ));
     });
     registry.start("memory-cycle", registerMemoryCycle);
-    add("rhythm", "behavior", "registerRhythm");
+    const rhythm = add("rhythm", "behavior", "registerRhythm");
     add("presence", "behavior", "registerPresence");
     add("private-reasoning", "private-reasoning", "registerPrivateReasoning");
     let coldWar;
@@ -160,14 +165,18 @@ export default {
       readBondScore: (chatId, uid) => bond?.familiarityScore?.(chatId, uid),
     });
     bond = add("bond", "bond", "registerBond", { interactions });
-    let controls;
+    let controls, pack;
     const learner = add("profile-learner", "profile-learner", "registerProfileLearner", {
       bond: bond?.view,
       purge: (scope) => controls?.purge(scope) ?? false,
+      invalidate: scope => {
+        rhythm?.invalidate(scope);
+        pack?.dropCooldown(scope);
+      },
     });
     const store = learner?.store;
     let circadian;
-    const pack = registry.start("memory-pack", (child) => {
+    pack = registry.start("memory-pack", (child) => {
       if (!store || !rel) throw new Error("需要群档案和关系模块");
       const module = modules.get("memory-pack");
       if (module.status === "rejected") throw module.reason;
@@ -178,7 +187,7 @@ export default {
       if (!store || !rel || !bond) throw new Error("需要群档案、关系和好感模块");
       const module = modules.get("memory-ctl");
       if (module.status === "rejected") throw module.reason;
-      return module.value.registerMemoryControls(child, { store, relationship: rel, bond, pack });
+      return module.value.registerMemoryControls(child, { store, relationship: rel, bond, pack, invalidate: rhythm?.invalidate });
     });
     add("group-eq", "group-eq", "registerGroupEq");
     const lifeMem = add("life-memory", "life-memory", "registerLifeMemory");

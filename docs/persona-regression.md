@@ -42,3 +42,9 @@ node --test modules/kirino-chat/test/persona-version.test.mjs modules/kirino-cha
 ## 记录人工验收
 
 对受影响的探针使用合成对话。逐题记录探针 ID、人设版本、模型、推理档位、通过或失败和简短理由。长聊探针先走十轮左右的相同合成上下文。语气、信息边界和格式分别判定，比较两版时固定模型与档位。
+
+## 7.1.0 对话验证与切换
+
+- 默认卡采用自然模式。角色偏好写入固定正文，关系档位限制称呼和公开程度。每轮按当前意图选择提示。自定义卡保留原正文，已有格式和安全检查仍适用。回环接口 `/aurabot/api/ext/kirino-chat/dialogue/status` 的 `lastSource` 只报告最近一次读取卡片的来源，可能为 pending、natural、custom 或 original。将 `ext.kirino-chat.naturalDialogueEnabled` 设为 false 可切回原卡和旧表达规则。
+- 短期前文按会话和成员区分，群内三分钟、私聊十分钟，只注入有确认正文的最近两轮。多人来源矛盾、主动搭话、撤回、已停止的旧轮次不带入。设置 `dialogueContinuityEnabled` 为 false 可关闭短期前文注入。清除进程内的临时状态需要重载模块。停止主动追问不依赖开启档案学习。
+- 使用 `node --test modules/kirino-chat/test/conversation-flow.test.mjs modules/kirino-chat/test/memory-receipts.test.mjs` 检查人设、语气、拒聊、改口、撤回、被打断的旧稿和回执归属。上线前在隔离宿主复测私聊 groupTurn 对象传递、混合触发、首条与追加气泡前的更正、主动话题和真实网关返回形态。未知送达状态不计入已提醒。精确片语匹配可能漏记大幅改述。

@@ -1,3 +1,4 @@
+import { closesConversation, wantsSpace } from "./turn-intent.mjs";
 import { memberScope } from "./memory-scope.mjs";
 import { profileLearningEnabled, strictProfileText } from "./profile-facts.mjs";
 import { beijingHour, inTimeWindow, timeWindows } from "./time-windows.mjs";
@@ -20,7 +21,8 @@ function interest(text, cfg, discussionCard) {
 
 // A veto only on existing owner-private speakup turns. Never schedules or sends a message.
 export function registerOwnerSpeakup(api, lifeMem, clock, sceneAvailable) {
-  let latest, offer;
+  let latest, offer, pausedChat;
+  const paused = (chatId, turn) => Boolean(pausedChat && pausedChat === chatId && turn?.source === "speakup");
   const discussionCard = term => {
     try { return api.use?.("kirino-perception")?.discussionCard?.(term) || null; }
     catch { return null; }
@@ -38,14 +40,19 @@ export function registerOwnerSpeakup(api, lifeMem, clock, sceneAvailable) {
     if (ev?.kind !== "in" || memberScope(ev.chatId, ev.userId, cfg.ownerQQ) !== "private:owner") return;
     offer = undefined;
     latest = undefined;
-    if (!guardedOwner(cfg) || cfg.dryRun || cfg.enabled === false || cfg.memory?.enabled === false) return;
     const text = String(ev.text || "").trim();
+    // Respect a request for space even with profile learning switched off.
+    if (text && !/^[/／【\[]/u.test(text)) {
+      pausedChat = closesConversation(text) || CLOSE.test(text) || wantsSpace(text) ? ev.chatId : undefined;
+    }
+    if (!guardedOwner(cfg) || cfg.dryRun || cfg.enabled === false || cfg.memory?.enabled === false) return;
     const closed = !text || CLOSE.test(text) || /^[/／【\[]/u.test(text);
     latest = { id: ev.chatId, at: clock(), closed, card: closed ? undefined : interest(text, cfg, discussionCard) };
   });
 
   function check(value, info, sending) {
     const turn = info?.groupTurn, cfg = api.config();
+    if (paused(info?.chatId, turn)) return null;
     if (turn?.source !== "speakup" || !info?.chatId?.startsWith("private:") ||
         (!guardedOwner(cfg) && !offer)) return value;
     const at = clock();
@@ -61,6 +68,7 @@ export function registerOwnerSpeakup(api, lifeMem, clock, sceneAvailable) {
   // The live host can randomly convert plain text to voice or add a sticker
   // before this hook. Restore exactly one validated text item before TTS.
   api.on("reply/items", (items, info) => {
+    if (paused(info?.chatId, info?.groupTurn)) return null;
     if (info?.groupTurn?.source !== "speakup" || !info?.chatId?.startsWith("private:") ||
         (!guardedOwner(api.config()) && !offer)) return items;
     if (!Array.isArray(items)) return null;
@@ -72,6 +80,7 @@ export function registerOwnerSpeakup(api, lifeMem, clock, sceneAvailable) {
 
   return (content, info) => {
     const { chat, groupTurn: turn } = info, cfg = api.config();
+    if (paused(chat.chatId, turn) || (pausedChat === chat.chatId && info.source === "speakup")) return null;
     if (!guardedOwner(cfg) || chat.kind !== "private" ||
         (info.source !== "speakup" && turn?.source !== "speakup")) return undefined;
     const at = clock();

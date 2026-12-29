@@ -1,3 +1,4 @@
+import { conversationFocus } from "./turn-intent.mjs";
 import { naturalDialogueEnabled } from "./natural-dialogue.mjs";
 // 桐乃动态关系分层 (L0 表世界 -> L1 表世界朋友 -> L2 里世界宅友 -> L2+ 老搭档 / L3 哥哥) + 三轴情绪 (Tsun/Dere/Rival) + 踩雷降级 + 按需世界书
 import { createHash, createHmac, randomBytes } from "node:crypto";
@@ -127,6 +128,7 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
   const file = api.dataDir("relations.json");
   const chatTurns = new Map();
   const replyTurns = new Map();
+  const byTurn = new WeakMap();
   const store = readObject(file, { users: {}, axes: {} });
   store.axes ||= {};
   store.atmosphere ||= {};
@@ -327,7 +329,13 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
 
   function replyContext(info) {
     const nowAt = now();
-    const row = replyTurns.get(turnKey(String(info?.chatId || ""), info?.userText));
+    const exact = byTurn.get(info?.groupTurn);
+    const row = exact || replyTurns.get(turnKey(String(info?.chatId || ""), info?.userText));
+    if (row && (row.chatId !== info?.chatId)) return { tier: "L0", state: BASE_AXES };
+    if (row && info?.groupTurn?.triggers?.length) {
+      const senders = new Set(info.groupTurn.triggers.map(trigger => memberScope(info.chatId, trigger.uid, api.config().ownerQQ)));
+      if (senders.size !== 1 || !senders.has(row.scope)) return { tier: "L0", state: BASE_AXES };
+    }
     if (row?.expiresAt > nowAt && !row.ambiguous) return row;
     return { tier: "L0", state: BASE_AXES };
   }
@@ -343,8 +351,11 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
     const protectedEvent = event && event.type !== "ordinary";
     const ownText = interactions ? event?.text || "" : text;
     const humanTurn = cfg.ext?.["kirino-chat"]?.humanTurnV2Enabled === true;
+    const mode = classifyOutboundMode(ownText);
+    const intent = naturalDialogueEnabled(cfg) && advance && scope && !filming && ownText &&
+      (!protectedEvent || event.type === "impression") ? conversationFocus(ownText, mode) : "";
     const focus = humanTurn && advance && scope && !filming && ownText && (!protectedEvent || event.type === "impression")
-      ? turnFocus(ownText, classifyOutboundMode(ownText)) : null;
+      ? intent || turnFocus(ownText, mode) : null;
     const tuned = cfg.ext?.["kirino-chat"]?.relationshipProgressionEnabled !== false;
     const emotionTuned = boundaryEmotionEnabled(cfg);
     const emotionRules = boundaryEmotionRules(cfg);
@@ -414,10 +425,10 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
       for (const [key, old] of replyTurns) if (old.expiresAt <= time) replyTurns.delete(key);
       const key = turnKey(chatId, text);
       const previous = replyTurns.get(key);
-      replyTurns.set(key, {
-        tier: filming ? "L0" : tier, scope, state: result.state, tail: result.tail, level: result.level,
-        expiresAt: time + 300_000, ambiguous: Boolean(previous && (previous.scope !== scope || previous.ambiguous)),
-      });
+      const row = { chatId, tier: filming ? "L0" : tier, scope, state: result.state,
+        tail: result.tail, level: result.level, expiresAt: time + 300_000 };
+      if (info.groupTurn && typeof info.groupTurn === "object") byTurn.set(info.groupTurn, row);
+      replyTurns.set(key, previous && (previous.scope !== scope || previous.ambiguous) ? { ...row, ambiguous: true } : row);
     }
     let micro = "";
     const microSettings = cfg.ext?.["kirino-chat"];
@@ -439,6 +450,9 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
         }
       }
     }
+    if (intent && result?.level !== "strong" && result?.level !== "repair") {
+      return { tier, group, style: turnStyle(tier), axes: "【此轮】" + intent, anchor: false };
+    }
     if (humanTurn) {
       // One cue at most. Safety events are never reclassified as casual banter.
       const reaction = focus === null || result?.level === "strong" ? result : { cue: focus };
@@ -447,7 +461,7 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
       // boundary/repair cues and existing memory/relationship authorization.
       const scene = freshOrdinaryTurn && !axes && focus === null && !filming && !jealousy && !micro &&
         !result?.tail && !["strong", "repair"].includes(result?.level) && !axes?.startsWith("【群气氛】")
-        ? selectCanonExpression(ownText, tier, classifyOutboundMode(ownText)) : null;
+        ? selectCanonExpression(ownText, tier, mode) : null;
       const cue = scene ? "【此轮表达】" + scene.hint : axes;
       return { tier, group, style: turnStyle(tier), axes: cue, jealousy: cue ? "" : jealousy, micro, anchor: false };
     }

@@ -150,8 +150,10 @@ test("Phase 1: member B's unrelated reply never consumes member A's reminder or 
     { config: () => ({ ownerQQ: "999", memory: { enabled: true }, ext: { "kirino-chat": {} } }), use: () => memory, on: (name, fn) => hooks.set(name, fn) },
     { store, now: () => now, relationship: { prepare: () => ({ tier: "L2" }), characterHints: async () => [] } }
   );
+  let mid = 0, groupTurn;
   const promptFor = async (uid, queryText) => {
-    const parts = await hooks.get("prompt")([], { chat: { chatId: CHAT, kind: "group" }, senderId: uid, queryText });
+    groupTurn = { triggers: [{ uid, mid: String(++mid), t: now, text: queryText }] };
+    const parts = await hooks.get("prompt")([], { chat: { chatId: CHAT, kind: "group" }, groupTurn, senderId: uid, queryText });
     return parts.map((p) => p.text).join("\n");
   };
 
@@ -161,7 +163,7 @@ test("Phase 1: member B's unrelated reply never consumes member A's reminder or 
 
   // Member B gets an unrelated confirmed reply in the same group
   await promptFor(BOB, "晚饭吃什么");
-  hooks.get("activity")({ kind: "out", chatId: CHAT, confirmed: 1, answeredUids: [BOB], spoken: "去吃拉面吧" });
+  hooks.get("activity")({ kind: "out", chatId: CHAT, confirmed: 1, groupTurn, answeredUids: [BOB], continuityConfirmedText: "去吃拉面吧" });
 
   // After 181s in-flight dedup expires, member A's reminder & thread are BOTH still intact!
   now += 181_000;
@@ -170,7 +172,7 @@ test("Phase 1: member B's unrelated reply never consumes member A's reminder or 
   assert.match(a2, /梅露露短片剪辑进度/);
 
   // Only when member A receives a confirmed reply mentioning the thread does cooldown commit
-  hooks.get("activity")({ kind: "out", chatId: CHAT, confirmed: 1, answeredUids: [ALICE], spoken: "梅露露短片剪辑进度怎么样了，成片发来看看" });
+  hooks.get("activity")({ kind: "out", chatId: CHAT, confirmed: 1, groupTurn, answeredUids: [ALICE], continuityConfirmedText: "梅露露短片剪辑进度怎么样了，晚上发同人短片成片哦" });
   const a3 = await promptFor(ALICE, "梅露露短片剪辑");
   assert.doesNotMatch(a3, /晚上发同人短片成片/);
   assert.doesNotMatch(a3, /梅露露短片剪辑进度/);

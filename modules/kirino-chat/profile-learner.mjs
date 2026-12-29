@@ -255,7 +255,7 @@ export function createProfileStore(file, now = Date.now, purge, v2 = () => false
   }
 
   function forgetHits(scope) {
-    const keys = Object.keys(saved.injections).filter((key) => key.startsWith(scope + "|"));
+    const keys = Object.keys(saved.injections).filter((key) => key.startsWith(scope + "|") || key.includes("|public|" + scope + "|"));
     if (!keys.length) return;
     for (const key of keys) delete saved.injections[key];
     write();
@@ -416,7 +416,7 @@ function merge(existing, added, key, limit) {
 }
 
 export function registerProfileLearner(api, {
-  now = Date.now, ask = (opts) => askLiteJson(opts, api), bond, purge,
+  now = Date.now, ask = (opts) => askLiteJson(opts, api), bond, purge, invalidate,
   store = createProfileStore(api.dataDir("profiles.json"), now, purge, () => profileLearningEnabled(api.config())),
 } = {}) {
   let running = false;
@@ -454,6 +454,7 @@ export function registerProfileLearner(api, {
     }
     try {
       store.optOut(scope);
+      invalidate?.(scope);
     } catch {
       await api.reply(msg, "未能确认退出，请稍后重试");
       return true;
@@ -610,7 +611,9 @@ export function registerProfileLearner(api, {
     const gid = qqId(event.group_id);
     const uid = qqId(event.user_id);
     if (!gid || !uid || uid === String(api.config().botQQ || "") || !(api.config().allow?.groups || []).map(String).includes(gid)) return;
-    store.membership(memberScope("group:" + gid, uid, api.config().ownerQQ), event.notice_type === "group_decrease");
+    const scope = memberScope("group:" + gid, uid, api.config().ownerQQ);
+    if (event.notice_type === "group_decrease") invalidate?.(scope);
+    store.membership(scope, event.notice_type === "group_decrease");
   });
   return { store, learnDay, sweep, groupMemoryPrivacy(value, max, chatId, uid) {
     const scope = chatId && uid && memberScope(chatId, uid, api.config().ownerQQ);

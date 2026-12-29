@@ -180,8 +180,10 @@ test("scoped recall hedges legacy facts, expires volatile facts and retains P0 p
     at: time - DAY, saidAt: time - DAY, source: "auto" }] }) };
   registerMemoryPack({ config: () => config, use: () => memory, on: (name, fn) => hooks.set(name, fn) },
     { store, now: () => time, relationship: { prepare: () => ({ tier: "L1" }), characterHints: async () => [] } });
+  let mid = 0, groupTurn;
   const run = async () => {
-    const parts = await hooks.get("prompt")([], { chat: { chatId: GROUP, kind: "group" }, senderId: MEMBER, queryText: "棋谱" });
+    groupTurn = { triggers: [{ uid: MEMBER, mid: String(++mid), t: time, text: "棋谱" }] };
+    const parts = await hooks.get("prompt")([], { chat: { chatId: GROUP, kind: "group" }, groupTurn, senderId: MEMBER, queryText: "棋谱" });
     return parts.map(({ text }) => text).join("\n");
   };
   const block = await run();
@@ -192,7 +194,7 @@ test("scoped recall hedges legacy facts, expires volatile facts and retains P0 p
   assert([...block].length <= PACK_LIMIT);
   // Reading alone does not burn cooldown; confirmed delivery to this member commits cooldown.
   assert.match(await run(), /棋谱红茶/u);
-  hooks.get("activity")({ kind: "out", chatId: GROUP, confirmed: 1, answeredUids: [MEMBER], spoken: "棋谱红茶不错" });
+  hooks.get("activity")({ kind: "out", chatId: GROUP, confirmed: 1, groupTurn, answeredUids: [MEMBER], continuityConfirmedText: "棋谱红茶不错" });
   assert.doesNotMatch(await run(), /棋谱红茶/u);
   store.optOut(SCOPE);
   assert.doesNotMatch(await run(), /棋谱/u);

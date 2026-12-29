@@ -84,8 +84,8 @@ function createHarness(t, options = {}) {
     onDispose: (fn) => { disposers.push(fn); return () => {}; },
     onebot: (action, params, opts) => onebotImpl(action, params, opts),
     think: (prompt, opts) => thinkImpl(prompt, opts),
-    sendText: async (chatId, text) => { calls.sendText.push({ chatId, text }); },
-    sendSegments: async (chatId, segs, tag) => { calls.sendSegments.push({ chatId, segs, tag }); },
+    sendText: async (chatId, text) => { calls.sendText.push({ chatId, text }); return { message_id: "private" }; },
+    sendSegments: async (chatId, segs, tag) => { calls.sendSegments.push({ chatId, segs, tag }); return { message_id: "group" }; },
     reply: async (msg, text) => { calls.reply.push({ msg, text }); },
   };
 
@@ -112,7 +112,9 @@ function createHarness(t, options = {}) {
     },
     emitSend: (segs, info) => (hooks.get("send") || []).reduce((acc, fn) => fn(acc, info), segs),
     emitOnebot: (ev) => { for (const fn of hooks.get("onebot") || []) fn(ev); },
-    runRoute: (path, query = {}) => routes.get(path)({ query }),
+    runRoute: (path, query = {}, req = {}) => routes.get(path)({
+      query, method: "POST", socket: { remoteAddress: "::1" }, headers: { host: "localhost" }, ...req,
+    }),
     dispose: () => { for (const fn of disposers) fn(); },
   };
 }
@@ -162,7 +164,7 @@ test("owner private catch-up filters strictly, caps at four, persists handledIds
 
   const saved = JSON.parse(readFileSync(join(h.dir, "catchup-state.json"), "utf8"));
   for (const id of ["p-seen", "p-2", "p-3", "p-4", "p-5"]) {
-    assert.ok(saved.handledIds.includes(id), `expected handledIds to contain ${id}`);
+    assert.ok(saved.handledIds.includes("private:" + OWNER_QQ + ":" + id), `expected handledIds to contain ${id}`);
   }
   assert.equal(saved.stats.privateRecovered, 4);
 
@@ -237,11 +239,14 @@ test("dryRun, disabled, standard-only, disconnected, and concurrency lock all bl
   const h = createHarness(t, { histories });
 
   // dry=1 previews without side effects
-  const dry = await h.runRoute("/catchup/run", { dry: "1" });
+  const dry = await h.runRoute("/catchup/run", { dry: "1" }, { method: "GET" });
   assert.equal(dry.ok, true);
   assert.equal(dry.dryRun, true);
-  assert.equal(dry.recoveredChats, 1);
-  assert.equal(dry.recoveredMsgs, 1);
+  assert.equal(dry.candidateChats, 1);
+  assert.equal(dry.candidateMsgs, 1);
+  assert.equal(dry.recoveredChats, 0);
+  assert.equal(dry.recoveredMsgs, 0);
+  assert.doesNotMatch(JSON.stringify(dry), /漏掉的话|private:/);
   assert.equal(h.calls.think.length, 0);
   assert.equal(h.calls.sendText.length, 0);
   assert.equal(existsSync(join(h.dir, "catchup-state.json")), false);
@@ -283,7 +288,7 @@ test("dryRun, disabled, standard-only, disconnected, and concurrency lock all bl
   assert.equal(hLock.calls.sendText.length, 1);
 });
 
-test("manual catch-up command is owner-only and live send hook prevents catching up older messages", async (t) => {
+test("manual catch-up command is owner-only and confirmed live replies prevent catching up older messages", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
   const histories = {
     [`private:${OWNER_QQ}`]: [
@@ -299,8 +304,9 @@ test("manual catch-up command is owner-only and live send hook prevents catching
   assert.equal(h.calls.onebot.length, 0);
   assert.equal(h.calls.reply.length, 0);
 
-  // Live outgoing reply updates lastBotReplyAt -> older message is not recovered
+  // Only a confirmed activity updates the persistent cutoff
   h.emitSend([textSeg("ok")], { chatId: `private:${OWNER_QQ}` });
+  for (const fn of h.hooks.get("activity")) fn({ kind: "out", confirmed: true, chatId: `private:${OWNER_QQ}` });
   const ownerHandled = await h.emitMessage({ chatId: `private:${OWNER_QQ}`, userId: OWNER_QQ, text: "/补漏" });
   assert.equal(ownerHandled, true);
   assert.equal(h.calls.think.length, 0);
@@ -337,13 +343,14 @@ test("state persists across restart, ring buffer caps handledIds, and corrupt st
 
   const saved = JSON.parse(readFileSync(join(dir, "catchup-state.json"), "utf8"));
   assert.equal(saved.handledIds.length, 400);
-  assert.ok(saved.handledIds.includes("live-460"));
-  assert.ok(!saved.handledIds.includes("live-1"));
+  assert.ok(saved.handledIds.includes(`group:${GROUP_A}:live-460`));
+  assert.ok(!saved.handledIds.includes(`group:${GROUP_A}:live-1`));
 
-  // Fresh instance loads persisted handledIds and skips live-460
+  // A group ID collision must not suppress an independent private message on restart.
   const h2 = createHarness(t, { dir, histories });
   const report = await h2.runRoute("/catchup/run");
-  assert.equal(report.recoveredChats, 0);
+  assert.equal(report.recoveredChats, 1);
+  assert.equal(h2.calls.sendText.length, 1);
   assert.equal(h2.runRoute("/catchup/status").trackedHandledIds, 400);
 
   // Corrupt JSON state file does not crash registration
@@ -426,16 +433,21 @@ test("history fetch errors and empty or failed think calls stay isolated and rel
     await new Promise((r) => setImmediate(r));
   }
   const res1 = await run1;
-  assert.equal(res1.ok, true);
-  assert.equal(res1.recoveredChats, 1);
+  assert.equal(res1.ok, false);
+  assert.equal(res1.candidateChats, 1);
+  assert.equal(res1.recoveredChats, 0);
+  assert.deepEqual(res1.details.map((item) => item.outcome), ["history-failed", "history-failed", "empty"]);
   assert.equal(h.calls.sendText.length, 0);
   assert.equal(h.calls.sendSegments.length, 0);
-  assert.ok(h.logs.some(([lvl, m]) => lvl === "warn" && m.includes("私聊历史检索失败")));
-  assert.ok(h.logs.some(([lvl, m]) => lvl === "warn" && m.includes(`群 ${GROUP_A} 历史检索失败`)));
+  assert.ok(h.logs.some(([lvl, m]) => lvl === "warn" && m.includes("私聊补漏未完成")));
+  assert.ok(h.logs.some(([lvl, m]) => lvl === "warn" && m.includes("群聊补漏未完成")));
 
   // Lock must be released; a later run executes cleanly instead of reporting "already running"
   const res2 = await h.runRoute("/catchup/run");
-  assert.equal(res2.ok, true);
+  assert.equal(res2.ok, false);
+  assert.equal(thinkCount, 2);
+  assert.equal(res2.details.at(-1).outcome, "generation-failed");
+  assert.doesNotMatch(JSON.stringify(h.logs), /boom|timeout|桐乃测试/);
   assert.equal(res2.recoveredChats, 0);
   assert.equal(h.runRoute("/catchup/status").ok, true);
 });
@@ -473,7 +485,7 @@ test("empty or whitespace botQQ never matches missing @ target or missing histor
     assert.equal(report.ok, true);
     assert.equal(report.recoveredChats, 2);
     assert.equal(report.recoveredMsgs, 2);
-    assert.deepEqual(report.details.map((d) => d.chatId), [`private:${OWNER_QQ}`, `group:${GROUP_B}`]);
+    assert.deepEqual(report.details.map((d) => d.kind), ["private", "group"]);
     assert.equal(h.calls.sendText.length, 1);
     assert.equal(h.calls.sendText[0].chatId, `private:${OWNER_QQ}`);
     assert.equal(h.calls.sendSegments.length, 1);
@@ -523,4 +535,204 @@ test("group history reads run concurrently while outbound group sends stay stagg
   await new Promise((r) => setImmediate(r));
   const report = await runPromise;
   assert.equal(report.recoveredChats, 2);
+});
+
+const direct = (mid, user_id = OWNER_QQ, text = "桐乃在吗") => ({
+  message_id: mid, user_id, time: SEC(T0 - 60_000), message: [textSeg(text)],
+});
+const privateChat = `private:${OWNER_QQ}`;
+const groupChat = `group:${GROUP_A}`;
+
+test("only verified private owners and local managers may trigger catch-up, and GET cannot send", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T0 });
+  const h = createHarness(t, { histories: { [privateChat]: [direct("private")] } });
+  const request = (overrides) => h.runRoute("/catchup/run", {}, overrides);
+  for (const req of [
+    { socket: {} },
+    { headers: { host: "example.invalid" } },
+    { headers: { host: "localhost", "x-forwarded-for": "" } },
+    { headers: { host: "localhost", origin: "https://example.invalid" } },
+  ]) assert.equal((await request(req)).code, 403);
+  assert.equal((await request({ method: "GET" })).code, 405);
+  for (const chatId of [groupChat, "private:" + OTHER_QQ]) {
+    assert.equal(await h.emitMessage({ chatId, userId: OWNER_QQ, text: "补漏" }), false);
+  }
+  h.config.dryRun = true;
+  assert.equal(await h.emitMessage({ chatId: privateChat, userId: OWNER_QQ, text: "补漏" }), true);
+  assert.equal(h.calls.onebot.length, 0);
+  assert.equal(h.calls.reply.length, 0);
+});
+
+test("generation errors, draft-only output and explicit send failures retry safely, with no false success", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T0 });
+  const responses = ["<think>内部草稿</think>", "[CQ:at,qq=all]", "第一条", "<analysis>草稿</analysis>第二条"];
+  const h = createHarness(t, {
+    histories: { [privateChat]: [direct("retry"), direct("retry")] },
+    thinkImpl: async () => responses.shift(),
+  });
+  const confirmed = h.api.sendText;
+  h.api.sendText = async () => ({ status: "failed", retcode: 1 });
+  for (const expected of ["empty", "empty", "failed"]) {
+    const report = await h.runRoute("/catchup/run");
+    assert.equal(report.details[0].outcome, expected);
+    assert.equal(report.candidateMsgs, 1);
+    assert.equal(report.recoveredMsgs, 0);
+    assert.equal(report.ok, false);
+    assert.equal(h.runRoute("/catchup/status").trackedHandledIds, 0);
+    assert.equal(h.runRoute("/catchup/status").pendingCount, 0);
+  }
+  h.api.sendText = confirmed;
+  const retry = await h.runRoute("/catchup/run");
+  assert.equal(retry.recoveredMsgs, 1);
+  assert.equal(h.calls.sendText[0].text, "第二条");
+  assert.equal(h.runRoute("/catchup/status").stats.privateRecovered, 1);
+});
+
+test("missing acknowledgements and gateway timeouts leave durable reservations without credit", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T0 });
+  for (const result of [async () => undefined, async () => { throw new Error("private marker"); }]) {
+    const histories = { [privateChat]: [direct("uncertain")] };
+    const h = createHarness(t, { histories });
+    h.api.sendText = result;
+    const report = await h.runRoute("/catchup/run");
+    assert.equal(report.recoveredChats, 0);
+    assert.equal(report.details[0].outcome, "unknown");
+    assert.equal(report.pendingCount, 1);
+    assert.equal(report.ok, false);
+    assert.doesNotMatch(JSON.stringify(h.logs), /private marker/);
+    h.dispose();
+    const restarted = createHarness(t, { dir: h.dir, histories });
+    const after = await restarted.runRoute("/catchup/run");
+    assert.equal(after.pendingCount, 1);
+    assert.equal(after.ok, false);
+    assert.equal(restarted.calls.think.length, 0);
+    assert.equal(restarted.runRoute("/catchup/status").stats.privateRecovered, 0);
+    assert.doesNotMatch(readFileSync(join(h.dir, "catchup-state.json"), "utf8"), /桐乃在吗/);
+  }
+});
+
+test("stale catch-up cannot send after stop, recall, revocation, disconnect or unload while composing", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T0 });
+  for (const cancel of [
+    (h) => { h.config.enabled = false; },
+    (h) => { h.config.dryRun = true; },
+    (h) => { h.config.ext["kirino-chat"].onebotStandardOnly = true; },
+    (h) => { h.config.botQQ = OTHER_QQ; },
+    (h) => { h.config.allow.groups = []; },
+    (h) => h.setOnebotState("disconnected"),
+    (h) => h.emitOnebot({ post_type: "notice", notice_type: "group_recall", group_id: GROUP_A, message_id: "ask" }),
+    (h) => h.emitMessage({ chatId: groupChat, userId: OTHER_QQ, text: "别回了" }),
+    (h) => h.emitSend([textSeg("正在回复")], { chatId: groupChat }),
+    (h) => h.dispose(),
+  ]) {
+    const wait = Promise.withResolvers();
+    const h = createHarness(t, { histories: { [groupChat]: [direct("ask", OTHER_QQ)] }, thinkImpl: () => wait.promise });
+    const run = h.runRoute("/catchup/run");
+    await new Promise((r) => setImmediate(r));
+    await cancel(h);
+    wait.resolve("还在");
+    const report = await run;
+    assert.equal(report.details[0].outcome, "cancelled");
+    assert.equal(report.recoveredMsgs, 0);
+    assert.equal(h.calls.sendSegments.length, 0);
+    assert.equal(h.calls.sendText.length, 0);
+  }
+  for (const cancel of [
+    (h) => { h.config.ownerQQ = OTHER_QQ; },
+    (h) => h.emitOnebot({ post_type: "notice", notice_type: "friend_recall", user_id: OWNER_QQ, message_id: "peer" }),
+  ]) {
+    const h = createHarness(t, {
+      histories: { [privateChat]: [direct("peer")] },
+      thinkImpl: async () => { cancel(h); return "还在"; },
+    });
+    const report = await h.runRoute("/catchup/run");
+    assert.equal(report.recoveredMsgs, 0);
+    assert.equal(h.calls.sendText.length, 0);
+  }
+});
+
+test("group stop applies per author, group IDs are isolated, unrelated @ and wrong chat history are ignored", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
+  const h = createHarness(t, {
+    config: { allow: { groups: [GROUP_A, GROUP_A, "bad"] } },
+    histories: { [groupChat]: [
+      direct("stop-me", OTHER_QQ), direct("same", THIRD_QQ),
+      { ...direct("someone-else", OTHER_QQ), message: [atSeg(THIRD_QQ), textSeg("桐乃")] },
+      { ...direct("other-group", THIRD_QQ), group_id: GROUP_B },
+      { ...direct("private", THIRD_QQ), message_type: "private" },
+      direct("fake", "all"), direct("", THIRD_QQ), direct("indirect", THIRD_QQ, "我觉得桐乃挺好"),
+      direct("third", THIRD_QQ, "他在等桐乃"), direct("cmd", THIRD_QQ, "桐乃 /补漏"),
+      { ...direct("summary", THIRD_QQ), message: [{ type: "image", data: { summary: "桐乃" } }] },
+      { ...direct("stop", OTHER_QQ, "桐乃，先别回了"), time: SEC(T0 - 1000) },
+    ] },
+  });
+  await h.emitMessage({ chatId: "group:" + GROUP_B, userId: THIRD_QQ, messageId: "same" });
+  const report = await h.runRoute("/catchup/run");
+  assert.equal(report.recoveredMsgs, 1);
+  assert.equal(h.calls.onebot.length, 2);
+  assert.equal(h.calls.sendSegments[0].segs[0].data.qq, THIRD_QQ);
+  assert.doesNotMatch(JSON.stringify(report), /桐乃|group:|private:/);
+});
+
+test("an uncertain group attempt still enforces the full stagger and later groups can succeed independently", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
+  const h = createHarness(t, {
+    histories: { [groupChat]: [direct("same", OTHER_QQ)], ["group:" + GROUP_B]: [direct("same", OTHER_QQ)] },
+  });
+  const attempts = [];
+  h.api.sendSegments = async (chatId) => {
+    attempts.push(Date.now());
+    if (chatId === groupChat) throw new Error("timeout");
+    return { data: { message_id: "ack" } };
+  };
+  const run = h.runRoute("/catchup/run");
+  await new Promise((r) => setImmediate(r));
+  t.mock.timers.tick(3499);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(attempts, [T0]);
+  t.mock.timers.tick(1);
+  const report = await run;
+  assert.deepEqual(attempts, [T0, T0 + 3500]);
+  assert.equal(report.ok, false);
+  assert.equal(report.candidateChats, 2);
+  assert.equal(report.recoveredChats, 1);
+  assert.equal(report.recoveredMsgs, 1);
+  assert.equal(report.pendingCount, 1);
+  assert.equal(h.runRoute("/catchup/status").stats.groupRecovered, 1);
+});
+
+test("legacy IDs still suppress duplicates and damaged state cannot be overwritten or used to send", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T0 });
+  const dir = mkdtempSync(join(tmpdir(), "kirino-catchup-legacy-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "catchup-state.json");
+  const histories = { [privateChat]: [direct("bare")] };
+  writeFileSync(file, JSON.stringify({ handledIds: ["bare"] }));
+  const legacy = createHarness(t, { dir, histories });
+  assert.equal((await legacy.runRoute("/catchup/run")).candidateMsgs, 0);
+  legacy.dispose();
+  writeFileSync(file, "{broken");
+  const damaged = createHarness(t, { dir, histories });
+  assert.equal((await damaged.runRoute("/catchup/run")).reason, "state unavailable");
+  assert.equal(damaged.calls.onebot.length, 0);
+  damaged.dispose();
+  assert.equal(readFileSync(file, "utf8"), "{broken");
+});
+
+test("a separate live conversation in a busy group does not cancel another member's pending answer", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T0 });
+  const h = createHarness(t, {
+    histories: { [groupChat]: [direct("original", OTHER_QQ, "在吗，桐乃？")] },
+    thinkImpl: async () => {
+      await h.emitMessage({ chatId: groupChat, userId: THIRD_QQ, text: "先不聊了" });
+      h.emitSend([textSeg("晚安")], { chatId: groupChat, groupTurn: { triggers: [{ uid: THIRD_QQ }] } });
+      for (const fn of h.hooks.get("activity")) fn({
+        kind: "out", confirmed: true, chatId: groupChat, answeredUids: [THIRD_QQ],
+      });
+      return "在呀";
+    },
+  });
+  const report = await h.runRoute("/catchup/run");
+  assert.equal(report.recoveredMsgs, 1);
+  assert.equal(h.calls.sendSegments[0].segs[0].data.qq, OTHER_QQ);
 });

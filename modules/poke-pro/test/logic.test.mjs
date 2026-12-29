@@ -143,8 +143,8 @@ test('parseCommandPool 支持逗号和换行', () => {
 })
 
 test('parsePokeTargets 解析 群:QQ', () => {
-  const out = parsePokeTargets(['460973561:1959676873', '123:456'])
-  assert.deepEqual(out, [{ groupId: 460973561, userId: 1959676873 }, { groupId: 123, userId: 456 }])
+  const out = parsePokeTargets(['100001:200002', '123:456'])
+  assert.deepEqual(out, [{ groupId: 100001, userId: 200002 }, { groupId: 123, userId: 456 }])
 })
 
 test('parsePokeTargets 丢掉格式错误的', () => {

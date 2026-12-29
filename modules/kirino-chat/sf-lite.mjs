@@ -1,4 +1,4 @@
-// 后台轻量小模型统一封装 (SiliconFlow Qwen/Qwen2.5-7B-Instruct)
+// 后台轻量小模型统一封装 (SiliconFlow Qwen3)
 // 把群聊边缘续聊判断、群黑话提炼、Mem0 记忆去重从 DeepSeek 分流到低成本小模型，保留 DeepSeek 预算给主对话。
 
 import { aurabotPath, siliconFlowKey } from './runtime.mjs';
@@ -7,10 +7,12 @@ import { dirname } from 'node:path';
 
 const LITE_MODEL = 'Qwen/Qwen3-30B-A3B-Instruct-2507';
 const BALANCE_COOLDOWN_MS = 30 * 60_000;
-let balanceBlockedUntil = 0;
+// Each trip starts a new generation. A late 200/402 from the previous batch
+// must neither unlock the circuit nor extend the cooldown.
+let circuit = { until: 0, probing: false };
 
 export function resetLiteCircuit() {
-  balanceBlockedUntil = 0;
+  circuit = { until: 0, probing: false };
 }
 
 function recordLiteSpend(usage, api) {
@@ -27,13 +29,15 @@ function recordLiteSpend(usage, api) {
 }
 
 export async function askLite({ system = '', prompt = '', maxTokens = 400, temperature = 0.2, timeoutMs = 8000, onError } = {}, api) {
+  const current = circuit;
+  if (current.until > Date.now() || current.probing) { onError?.("balance"); return null; }
   const apiKey = siliconFlowKey(api);
   if (!apiKey) { onError?.("configuration"); return null; }
-  const now = Date.now();
-  if (balanceBlockedUntil > now) { onError?.("balance"); return null; }
   const messages = [];
   if (system) messages.push({ role: 'system', content: system });
   messages.push({ role: 'user', content: String(prompt || '') });
+  // Preserve normal parallelism. After a 402 only the first caller tests recovery.
+  if (current.until) current.probing = true;
   try {
     const res = await fetch('https://api.siliconflow.cn/v1/chat/completions', {
       method: 'POST',
@@ -43,21 +47,25 @@ export async function askLite({ system = '', prompt = '', maxTokens = 400, tempe
     });
     if (!res.ok) {
       if (res.status === 402) {
-        balanceBlockedUntil = Date.now() + BALANCE_COOLDOWN_MS;
-        api?.log?.warn?.('[sf-lite] SiliconFlow 余额不足(402)，轻量模型熔断冷却 30 分钟');
+        if (current === circuit) {
+          circuit = { until: Date.now() + BALANCE_COOLDOWN_MS, probing: false };
+          api?.log?.warn?.('[sf-lite] SiliconFlow 余额不足(402)，轻量模型熔断冷却 30 分钟');
+        }
         onError?.("balance");
       } else {
         onError?.(res.status === 429 ? "rateLimit" : "http");
       }
       return null;
     }
-    balanceBlockedUntil = 0;
     const data = await res.json();
+    if (current === circuit && current.probing) resetLiteCircuit();
     recordLiteSpend(data?.usage, api);
     return String(data?.choices?.[0]?.message?.content || '').trim() || null;
   } catch (err) {
     onError?.(err?.name === "TimeoutError" ? "timeout" : "transport");
     return null;
+  } finally {
+    current.probing = false;
   }
 }
 

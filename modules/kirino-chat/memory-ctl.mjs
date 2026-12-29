@@ -90,7 +90,7 @@ async function quotedOwnMessage(api, msg, uid, group) {
   return text.length <= 1000 ? text.trim() : "";
 }
 
-export function registerMemoryControls(api, { store, relationship, bond, pack, slang, now = Date.now }) {
+export function registerMemoryControls(api, { store, relationship, bond, pack, slang, invalidate, now = Date.now }) {
   const directory = logDir(api);
   api.later(5000, () => cleanupOldChatlogs(api.log, directory));
   api.every(DAY, () => cleanupOldChatlogs(api.log, directory), "chatlog-60d-cleanup");
@@ -100,6 +100,7 @@ export function registerMemoryControls(api, { store, relationship, bond, pack, s
     const memory = api.use("memory");
     if (!match || !memory?.editScopedState) return false;
     const [, group, uid] = match;
+    invalidate?.(scope);
     relationship.forget(scope);
     bond.forget(scope);
     pack?.dropCooldown(scope);
@@ -189,6 +190,7 @@ export function registerMemoryControls(api, { store, relationship, bond, pack, s
         }
         const time = now();
         store.block(scope, quoted);
+        invalidate?.(scope);
         pack?.dropCooldown(scope);
         const matches = (text) => normalizedText(text) === needle || store.blockedText(scope, text);
         markEvidence(directory, group, uid, matches, time);
@@ -246,6 +248,17 @@ export function registerMemoryControls(api, { store, relationship, bond, pack, s
         }
         const choose = rows().filter((row) => clear || String(row.id).startsWith(remove[1]) || String(row.text).includes(remove[1]));
         const targets = new Set((clear ? choose : choose.slice(0, 10)).map((row) => row.id));
+        if (targets.size || clear) {
+          invalidate?.(scope);
+          if (scope === "private:owner") {
+            const affected = new Set(choose.filter(row => targets.has(row.id)).map(row => memoryMetadata(row, cfg.ownerQQ).scope));
+            affected.delete(scope);
+            for (const key of affected) {
+              invalidate?.(key);
+              pack?.dropCooldown(key);
+            }
+          }
+        }
         if (group && targets.size) {
           for (const row of choose.slice(0, 10)) store.block(scope, row.text);
           markEvidence(directory, group, uid, (text) => store.blockedText(scope, text), now());

@@ -100,12 +100,16 @@ function register(t, f, options = {}) {
   const empty = { query: () => [], view: () => null, forget() {} };
   const pack = registerMemoryPack(api, { store, relationship, bond: empty, lore: empty, slang: empty, now, ...options });
   registerMemoryControls(api, { store, relationship, bond: empty, pack, now });
+  let mid = 0;
   const prompt = async (chatId, queryText, userId = UID) => {
+    const groupTurn = chatId.startsWith("group:")
+      ? { triggers: [{ uid: userId, mid: String(++mid), t: now(), text: queryText }] }
+      : { source: "private-reply", receivedAt: now() };
     const parts = await hooks.get("prompt").at(-1)([{ type: "text", text: queryText }], {
-      senderId: userId, queryText,
+      senderId: userId, queryText, groupTurn,
       chat: { kind: chatId.split(":")[0], chatId, userId },
     });
-    return { block: parts.find((p) => p.text.startsWith("【记忆资料"))?.text || "", all: parts.map((p) => p.text).join("\n") };
+    return { groupTurn, block: parts.find((p) => p.text.startsWith("【记忆资料"))?.text || "", all: parts.map((p) => p.text).join("\n") };
   };
   return { prompt, store, pack, relationship };
 }
@@ -151,12 +155,14 @@ test("the memory pack keeps all admitted P0 text, applies the cap and suppresses
   for (const entry of [...taboos, ...promises.map((p) => p.text)]) assert(first.block.includes(entry));
   assert.match(first.block, /未完话题：棋谱约定/);
   assert.match(first.block, /用自己的话.*别复述原话、日期/);
-  for (const onActivity of f.hooks.get("activity")) onActivity({ kind: "out", chatId: A, confirmed: 1 });
+  assert.equal(f.hooks.get("reply")[0](taboos[0], { chatId: A, groupTurn: first.groupTurn }), "换个话题聊吧");
+  for (const onActivity of f.hooks.get("activity")) onActivity({ kind: "out", chatId: A, confirmed: 1,
+    groupTurn: first.groupTurn, answeredUids: [UID], continuityConfirmedText: promises.map(p => p.text).join(" ") });
   f.dispose();
   const restarted = register(t, f);
   const second = await restarted.prompt(A, "棋谱约定");
   assert.doesNotMatch(second.block, /未完话题：棋谱约定|今天的约定/);
-  assert.equal(f.hooks.get("reply")[0](taboos[0], { chatId: A }), "换个话题聊吧");
+  assert.equal(f.hooks.get("reply").at(-1)(taboos[0], { chatId: A, groupTurn: second.groupTurn }), "换个话题聊吧");
   f.advance(2 * 3600_000 + 1);
   assert.match((await prompt(A, "棋谱约定")).block, /未完话题：棋谱约定/);
   assert.ok([...buildMemoryBlock(["雷点"], ["字".repeat(400), "留得下"])].length <= PACK_LIMIT);

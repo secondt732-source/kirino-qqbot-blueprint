@@ -1,3 +1,6 @@
+import { classifyOutboundMode } from "./outbound-mode.mjs";
+import { naturalDialogueEnabled } from "./natural-dialogue.mjs";
+import { conversationFocus } from "./turn-intent.mjs";
 import { EFFORT_PRAISE_RE, LANDMINE_RE, REAL_HELP_RE } from "./emotion.mjs";
 import { impressionDeltaSettings, groupPacingEnabled } from "./runtime.mjs";
 import { DAY, groupScope, memberScope, normalizedText, promptSpeaker } from "./memory-scope.mjs";
@@ -192,12 +195,15 @@ export function registerImpression(api, { bond, relationship, replyMode, interac
     const direct = directRecord(msg, info.explicit);
     const state = direct ? update(msg, text, time) : bond.impressionView(msg.chatId, msg.userId, time);
     if (!base.reply || !state || replyMode?.({ kind: "group", chatId: msg.chatId }, msg.userId)?.keepReply) return base;
+    if (info.explicit && classifyOutboundMode(text) === "serious") return base;
     const owner = api.isOwner(msg.userId);
     if (impressionPolicy(state.band, text, owner, random)) return base;
     return { reply: false, mode: "none", reason: "个人印象档暂不接话" };
   });
   api.on("prompt", (content, info) => {
     if (!Array.isArray(content) || info?.chat?.kind !== "group" || !info.queryText) return content;
+    const mode = classifyOutboundMode(info.queryText);
+    if (mode !== "daily" || (naturalDialogueEnabled(api.config()) && conversationFocus(info.queryText, mode))) return content;
     const uid = promptSpeaker(info);
     const chatId = String(info.chat.chatId);
     const scope = memberScope(chatId, uid, api.config().ownerQQ);
@@ -208,7 +214,7 @@ export function registerImpression(api, { bond, relationship, replyMode, interac
     if (!intent) return content;
     const tier = relationship?.resolveTier(uid, chatId, "", false, true) || "L0";
     const soft = ["L0", "L1"].includes(tier) || replyMode?.(info.chat, uid)?.filming;
-    const replyTurn = relationship?.replyContext({ chatId, userText: info.queryText });
+    const replyTurn = relationship?.replyContext({ chatId, userText: info.queryText, groupTurn: info.groupTurn });
     const event = interactions?.forTurn(info, info.queryText);
     const owned = !event || ["ordinary", "impression"].includes(event.type);
     const tuned = impressionTuningEnabled(api.config());
@@ -223,6 +229,7 @@ export function registerImpression(api, { bond, relationship, replyMode, interac
     return [{ type: "text", text: "【本轮】" + note }, ...content];
   });
   api.on("reply", (text, info) => {
+    if (typeof text !== "string" || !text.trim() || classifyOutboundMode(info?.userText, text) !== "daily") return text;
     const turn = relationship?.replyContext(info);
     if (!turn?.scope || !info?.chatId?.startsWith("group:")) return text;
     const uid = turn.scope.split(":").at(-1);

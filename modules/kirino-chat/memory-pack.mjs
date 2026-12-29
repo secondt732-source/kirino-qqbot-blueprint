@@ -1,12 +1,15 @@
 import { createHash } from "node:crypto";
+import { groupDeliveryTarget, groupPromptTarget } from "./turn-context.mjs";
 import { activeFact, DAY, groupScope, memberScope, memoryMetadata, normalizedText, promptSpeaker, scopeType } from "./memory-scope.mjs";
-import { beijingDay, PRIORITY_COUNT, PRIORITY_VALUE_LIMIT, safeDisplayName, safeMemoryText } from "./profile-learner.mjs";
+import { beijingDay, promiseDue, PRIORITY_COUNT, PRIORITY_VALUE_LIMIT, safeDisplayName, safeMemoryText } from "./profile-learner.mjs";
 import { activeProfileFact, factText, profileLearningEnabled, strictProfileAlias, strictProfileText } from "./profile-facts.mjs";
 
 export const PACK_LIMIT = 320;
 const VECTOR_LIMIT = 12;
 const LEXICAL_SLOTS = 8;
 const COOLDOWN = 2 * 3600_000;
+const TURN_TTL = 180_000;
+const MAX_PENDING_TURNS = 256;
 const HEAD = "【记忆资料，仅供参考】";
 const RECALL_STYLE = "记结论，用自己的话，可说记不准；别复述原话、日期或主动汇报。";
 const KIND_LABEL = { taboo: "避让，勿提及或调侃", promise: "今天的约定", thread: "未完话题", preference: "喜好", role: "分工", milestone: "过往事件", fact: "有关事实", joke: "本群梗" };
@@ -59,8 +62,8 @@ function cosine(a, b) {
   return left && right ? sum / Math.sqrt(left * right) : 0;
 }
 
-function validDue(entry, now) {
-  return entry.due === beijingDay(now);
+function groupAllowed(group, config) {
+  return !group || !Array.isArray(config.allow?.groups) || config.allow.groups.some(id => "group:" + id === group);
 }
 
 function itemKey(item) {
@@ -68,10 +71,46 @@ function itemKey(item) {
   return item.scope + "|" + item.kind + "|" + digest;
 }
 
+// A recall score measures relevance, not whether the reply actually mentioned the
+// fact. Remove only routine prefixes, then require the remaining phrase verbatim.
+function mentionNeedle(item) {
+  const full = normalizedText(item.text);
+  const topic = item.kind === "promise"
+    ? full.replace(/^(?:我答应|我保证|我们约好|约好了?|说定了)?(?:今天|明天|后天|[0-9]{8})?/u, "")
+    : full.replace(/^(?:我|本人)(?:喜欢|最爱|偏爱|打算|正在|准备|计划)/u, "");
+  return chars(topic) >= 2 ? topic : full;
+}
+
+// Group triggers survive cloning. For private replies without message IDs,
+// require the original turn object (same contract as life-memory). A timestamp,
+// the last speaker or an identical sentence cannot prove ownership.
+const messageId = row => String(row?.mid || row?.messageId || "");
+
+function turnKey(chatId, turn) {
+  if (!turn || typeof turn !== "object") return null;
+  const rows = turn.triggers;
+  if (groupScope(chatId) && Array.isArray(rows) && rows.length &&
+      rows.every((row) => row?.uid && messageId(row) && messageId(row) !== "0")) {
+    return JSON.stringify([chatId, rows.map((row) => [String(row.uid), messageId(row)])]);
+  }
+  return turn;
+}
+
+function confirmedFor(event, turn) {
+  if (event.chatId !== turn.chatId || !(Number(event.confirmed) > 0) ||
+      event.groupTurn?.continuityMixed || event.groupTurn?.source === "speakup" || event.source === "speakup" ||
+      typeof event.continuityConfirmedText !== "string" || !event.continuityConfirmedText.trim()) return false;
+  if (!groupScope(turn.chatId)) {
+    return event.groupTurn?.source === "private-reply" && (event.userId == null || String(event.userId) === turn.uid);
+  }
+  return (event.continuityTargetUid != null || event.answeredUids != null) && groupDeliveryTarget(event) === turn.uid;
+}
+
 function profileItems(profile, scope, time, v2) {
   if (!profile) return [];
   const add = (kind, field, list) => (list || []).flatMap((value) => {
-    const metadata = v2 ? activeProfileFact(profile, field, value, time) : { text: factText(value) };
+    const metadata = v2 ? activeProfileFact(profile, field, value, time) :
+      { text: factText(value), expiresAt: value?.expiresAt };
     if (!metadata) return [];
     const at = Number.isFinite(value?.at) ? value.at : Number(profile.updatedAt) || 0;
     return [{ scope, kind, at: metadata.lastSeenAt ?? at,
@@ -119,10 +158,8 @@ export function buildMemoryBlock(priority, optional) {
 export function registerMemoryPack(api, { store, relationship, bond, lore, slang, replyMode, now = Date.now, embed }) {
   const shownAt = new Map(store.hits());
   const embeddings = new Map();
-  const pendingReminders = new Map();
-  const pendingCooldowns = new Map();
+  const pending = new Map();
   const sessionTiers = new WeakMap();
-  const avoid = new Map();
   let vectorBusy = false;
   let vectorEngine;
   let requestCount = 0;
@@ -199,88 +236,72 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
 
   function getTier(info) { return sessionTiers.get(info)?.tier || "L0"; }
 
+  function prune(at) {
+    for (const [key, turn] of pending) {
+      if (at < turn.at || at - turn.at >= TURN_TTL || (store.control(turn.scope).revision || 0) !== turn.revision) {
+        pending.delete(key);
+      }
+    }
+  }
+
   function dropCooldown(scope) {
-    for (const key of shownAt.keys()) if (key.startsWith(scope + "|")) shownAt.delete(key);
+    const publicPart = "|public|" + scope + "|";
+    for (const [key, turn] of pending) {
+      if (turn.scope === scope || (turn.chatId === scope && !turn.ready)) pending.delete(key);
+      else if (turn.chatId === scope) turn.entries = turn.entries.filter(entry => !entry.key.includes(publicPart));
+    }
+    for (const key of shownAt.keys()) if (key.startsWith(scope + "|") || key.includes(publicPart)) shownAt.delete(key);
     store.forgetHits(scope);
     cacheGeneration++;
     embeddings.clear();
   }
 
   api.onDispose?.(() => {
+    pending.clear();
     try { store.flushHits?.(); }
     catch (error) { api.log?.warn?.("[memory-pack] 刷新记忆冷却记录失败：" + (error.code || error.name)); }
   });
 
-  function confirmedScopesFor(event) {
-    const chatId = String(event?.chatId || "");
-    const ownerQQ = api.config().ownerQQ;
-    if (!chatId) return [];
-    if (chatId.startsWith("private:")) {
-      const uid = chatId.slice(8);
-      const s = memberScope(chatId, uid, ownerQQ);
-      return s ? [s] : [];
-    }
-    const uids = new Set();
-    if (Array.isArray(event.answeredUids) && event.answeredUids.length) {
-      for (const u of event.answeredUids) if (u) uids.add(String(u));
-    } else if (event.continuityTargetUid) {
-      uids.add(String(event.continuityTargetUid));
-    } else if (Array.isArray(event.groupTurn?.triggers) && event.groupTurn.triggers.length) {
-      const unique = new Set(event.groupTurn.triggers.map((row) => String(row.uid || "")).filter(Boolean));
-      if (unique.size === 1) uids.add([...unique][0]);
-    } else if (event.userId) {
-      uids.add(String(event.userId));
-    }
-    const scopes = [];
-    for (const uid of uids) {
-      const s = memberScope(chatId, uid, ownerQQ);
-      if (s) scopes.push(s);
-    }
-    return scopes;
-  }
-
-  api.on("activity", (event) => {
-    if (event?.kind !== "out" || !event.confirmed) return;
-    const at = now();
-    const chatId = String(event.chatId || "");
-    const targetScopes = confirmedScopesFor(event);
-    const fallbackChatOnly = !targetScopes.length && !Array.isArray(event.answeredUids);
-    const spoken = String(event.continuityConfirmedText || event.spoken || "").trim();
-    const matchScopes = targetScopes.length ? targetScopes
-      : fallbackChatOnly ? [...new Set([
-        ...[...pendingReminders.values()].filter((row) => row.chatId === chatId).map((row) => row.scope),
-        ...[...pendingCooldowns.values()].filter((row) => row.chatId === chatId).map((row) => row.scope),
-      ])] : [];
-    const committed = [];
-    for (const scopeKey of matchScopes) {
-      const rem = pendingReminders.get(scopeKey);
-      if (rem && rem.chatId === chatId && at - rem.at <= 180_000) {
-        for (const key of rem.keys) committed.push([key, rem.until]);
-        pendingReminders.delete(scopeKey);
-      }
-      const cd = pendingCooldowns.get(scopeKey);
-      if (cd && cd.chatId === chatId && at - cd.at <= 180_000) {
-        for (const entry of cd.entries) {
-          // If confirmed reply text is present, only burn cooldown when the reply actually touches that memory;
-          // if no text was provided (e.g. minimal confirm event), commit normally.
-          if (!spoken || lexicalSimilarity(spoken, entry.text) >= 0.12) {
-            committed.push([entry.key, cd.until]);
-          }
-        }
-        pendingCooldowns.delete(scopeKey);
-      }
-    }
-    if (committed.length) {
-      for (const [key, expires] of committed) shownAt.set(key, expires);
-      store.rememberHits(committed);
+  api.on("onebot", (event) => {
+    if (event?.post_type !== "notice" || event.notice_type !== "group_recall" || !event.message_id) return;
+    const chatId = "group:" + event.group_id;
+    for (const [key, turn] of pending) {
+      if (turn.chatId === chatId && turn.mids.includes(String(event.message_id))) pending.delete(key);
     }
   });
 
+  api.on("activity", (event) => {
+    if (event?.kind !== "out") return;
+    const at = now();
+    prune(at);
+    const key = turnKey(event.chatId, event.groupTurn);
+    const turn = pending.get(key);
+    if (!turn || !confirmedFor(event, turn)) return;
+    pending.delete(key);
+    const cfg = api.config();
+    if (cfg.memory?.enabled === false || cfg.dryRun || !groupAllowed(groupScope(turn.chatId), cfg) ||
+        profileLearningEnabled(cfg) !== turn.v2 ||
+        memberScope(turn.chatId, turn.uid, cfg.ownerQQ) !== turn.scope) return;
+    const body = normalizedText(event.continuityConfirmedText);
+    const committed = [];
+    for (const entry of turn.entries) {
+      if (!entry.needle || !body.includes(entry.needle) || shownAt.get(entry.key) > at) continue;
+      if ((entry.due && entry.due !== beijingDay(at)) || (Number.isFinite(entry.expiresAt) && entry.expiresAt <= at)) continue;
+      // Today's reminder must not suppress an identical appointment tomorrow.
+      const expires = entry.due ? promiseDue(entry.due) + DAY : at + COOLDOWN;
+      shownAt.set(entry.key, expires);
+      committed.push([entry.key, expires]);
+    }
+    if (committed.length) store.rememberHits(committed);
+  });
+
   api.on("reply", (text, info) => {
-    const rule = avoid.get(info?.chatId);
-    if (!rule || now() - rule.at > 180_000 || typeof text !== "string") return text;
+    if (typeof text !== "string" || !text) return text;
+    prune(now());
+    const turn = pending.get(turnKey(info?.chatId, info?.groupTurn));
+    if (!turn || turn.chatId !== info.chatId || !turn.topics.length) return text;
     const body = normalizedText(text);
-    return rule.topics.some((topic) => body.includes(topic)) ? "换个话题聊吧" : text;
+    return turn.topics.some((topic) => body.includes(topic)) ? "换个话题聊吧" : text;
   });
 
   api.on("prompt", async (content, info) => {
@@ -288,23 +309,55 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     if (!Array.isArray(content) || !chat || chat.kind === "system" || !chat.chatId) return content;
     const time = now();
     const cfg = api.config();
-    const uid = promptSpeaker(info);
     const chatId = String(chat.chatId);
-    avoid.delete(chatId);
     const group = groupScope(chatId);
+    const triggers = Array.isArray(info.groupTurn?.triggers) ? info.groupTurn.triggers : [];
+    const uid = group && triggers.length ? groupPromptTarget(info) : promptSpeaker(info);
+    if (chat.kind === "private" && (!uid || chatId !== "private:" + uid ||
+        (chat.userId != null && String(chat.userId) !== uid))) return content;
+    if ((chat.kind === "group" && !group) || !groupAllowed(group, cfg)) return content;
+    const ambiguous = group && triggers.length && !uid;
     const scope = memberScope(chatId, uid, cfg.ownerQQ);
     const revision = store.control(scope).revision || 0;
     const optedOut = group && store.control(scope).profileOptedOutAt;
     const v2 = profileLearningEnabled(cfg);
-    const profile = scope && !optedOut ? store.entries(scope) : null;
     const frozen = scope && store.control(scope).frozenAt;
-    const query = String(info.queryText || "").trim().slice(0, 320);
+    const profile = scope && !frozen && !optedOut ? store.entries(scope) : null;
+    const mixed = group && uid && triggers.some(row => String(row?.uid) !== uid);
+    const query = (mixed ? triggers.filter(row => String(row.uid) === uid).map(row => row.text).join(" ")
+      : String(info.queryText || "")).trim().slice(0, 320);
     const filming = Boolean(replyMode?.(chat, info.senderId)?.filming);
-    const prepared = relationship.prepare(info, frozen ? "" : query, Boolean(scope && query && !frozen), { filming });
+    const prepared = ambiguous ? { tier: "L0" } :
+      relationship.prepare(info, frozen ? "" : query, Boolean(scope && query && !frozen), { filming });
     sessionTiers.set(info, filming ? { ...prepared, tier: "L0" } : prepared);
-    const persona = await relationship.characterHints(query, prepared, filming);
+    prune(time);
+    const bound = turnKey(chatId, info.groupTurn);
+    const key = bound ?? Symbol();
+    const turn = { chatId, uid, scope, at: time, revision, v2, entries: [], topics: [],
+      mids: triggers.map(messageId) };
+    const reactive = info.source !== "speakup" && info.groupTurn?.source !== "speakup";
+    const enabled = cfg.memory?.enabled !== false;
+    const track = enabled && (scope || group);
+    if (track) {
+      pending.set(key, turn);
+      if (pending.size > MAX_PENDING_TURNS) pending.delete(pending.keys().next().value);
+    }
+    const valid = () => {
+      const current = api.config();
+      if (profileLearningEnabled(current) === v2 && memberScope(chatId, uid, current.ownerQQ) === scope &&
+          (store.control(scope).revision || 0) === revision && (!track || pending.get(key) === turn) &&
+          enabled === (current.memory?.enabled !== false) && groupAllowed(group, current)) return true;
+      if (pending.get(key) === turn) pending.delete(key);
+      sessionTiers.delete(info);
+      return false;
+    };
+    const persona = ambiguous ? [] : await relationship.characterHints(query, prepared, filming);
+    if (!valid()) return content;
     const memory = api.use("memory");
-    if (!memory?.scopedPack || cfg.memory?.enabled === false) return [...persona.map((text) => ({ type: "text", text })), ...content];
+    if (!memory?.scopedPack || !enabled) {
+      if (track) pending.delete(key);
+      return [...persona.map((text) => ({ type: "text", text })), ...content];
+    }
     const scopes = new Set([group, frozen || optedOut ? "" : scope].filter(Boolean));
     const state = memory.scopedState();
     const rows = state.items || [];
@@ -323,34 +376,8 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     };
     const facts = [...new Map([...fromDb.filter((item) => safeMemoryText(item.text)), ...profileFacts]
       .map((item) => [keyOf(item), item])).values()];
-    for (const [key, session] of pendingReminders) if (session.at + 180_000 <= time) pendingReminders.delete(key);
-    for (const [key, session] of pendingCooldowns) if (session.at + 180_000 <= time) pendingCooldowns.delete(key);
-    const priority = [];
-    const reminders = [];
-    const tabooTopics = [];
-    const mandatoryText = new Set();
-    const hedged = (item) => v2 && Number.isFinite(item.confidence) && item.confidence < 0.5 ? "好像" + item.text : item.text;
-    for (const kind of ["taboo", "promise"]) {
-      const candidates = facts.filter((item) => item.kind === kind && item.scope === scope &&
-        (kind === "taboo" || (validDue(item, time) && !(shownAt.get(keyOf(item)) > time) &&
-          !pendingReminders.get(scope)?.keys.includes(keyOf(item)))));
-      const preferred = new Set(profileFacts.filter((item) => item.kind === kind).map(keyOf));
-      const picked = candidates.sort((a, b) => Number(preferred.has(keyOf(b))) - Number(preferred.has(keyOf(a))))
-        .slice(0, PRIORITY_COUNT);
-      priorityOverflow = Math.max(priorityOverflow, candidates.length - picked.length);
-      for (const item of picked) {
-        const label = kind === "promise" && hedged(item) !== item.text ? "可能的约定，先核实" : KIND_LABEL[kind];
-        priority.push(label + "：" + hedged(item));
-        mandatoryText.add(normalizedText(item.text));
-        if (kind === "promise") reminders.push(keyOf(item));
-        if (kind === "taboo") {
-          const topic = normalizedText(item.text.replace(/^(?:别|不要|不许)(?:再)?(?:拿|提|聊|叫|喊|说)?/, "").replace(/^(?:我的|本人)/, "").replace(/(?:开玩笑|调侃|玩笑)$/, ""));
-          if (topic.length >= 2) tabooTopics.push(topic);
-        }
-      }
-    }
-    for (const [key, deadline] of shownAt) if (deadline <= time) shownAt.delete(key);
-
+    const mandatoryText = new Set(facts.filter((item) => item.kind === "taboo" || item.kind === "promise")
+      .map((item) => normalizedText(item.text)));
     const ordinary = query ? facts.filter((item) => !["taboo", "promise"].includes(item.kind) && !mandatoryText.has(normalizedText(item.text))) : [];
     const humanTurn = cfg.ext?.["kirino-chat"]?.humanTurnV2Enabled === true;
     const pool = humanTurn ? ordinary.map((item) => ({ ...item, lexical: lexicalSimilarity(query, item.text) })) : ordinary;
@@ -368,20 +395,57 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
         metrics.vectorErrors[code] = (metrics.vectorErrors[code] || 0) + 1;
       } else if (vectorState === "timeout") metrics.vectorTimeoutRounds++;
     }
-    if (profileLearningEnabled(api.config()) !== v2 || (store.control(scope).revision || 0) !== revision) {
-      return [...persona.map((text) => ({ type: "text", text })), ...content];
+    const readyAt = now();
+    prune(readyAt);
+    if (!valid()) return content;
+    turn.ready = true;
+    const priority = [];
+    const reminders = [];
+    const tabooTopics = [];
+    const reserved = new Set();
+    const day = beijingDay(readyAt);
+    for (const other of pending.values()) {
+      if (other.scope !== scope) continue;
+      for (const entry of other.entries) if (entry.due === day) reserved.add(entry.key);
     }
+    const hedged = (item) => v2 && Number.isFinite(item.confidence) && item.confidence < 0.5 ? "好像" + item.text : item.text;
+    for (const kind of ["taboo", "promise"]) {
+      const candidates = facts.filter((item) => item.kind === kind && item.scope === scope &&
+        (kind === "taboo" || (reactive && item.due === day && !(shownAt.get(keyOf(item)) > readyAt) &&
+          !reserved.has(keyOf(item)))));
+      const preferred = new Set(profileFacts.filter((item) => item.kind === kind).map(keyOf));
+      const picked = candidates.sort((a, b) => Number(preferred.has(keyOf(b))) - Number(preferred.has(keyOf(a))))
+        .slice(0, PRIORITY_COUNT);
+      priorityOverflow = Math.max(priorityOverflow, candidates.length - picked.length);
+      for (const item of picked) {
+        const label = kind === "promise" && hedged(item) !== item.text ? "可能的约定，先核实" : KIND_LABEL[kind];
+        const line = label + "：" + hedged(item);
+        priority.push(line);
+        if (kind === "promise") reminders.push({ item, line });
+        if (kind === "taboo") {
+          const topic = normalizedText(item.text.replace(/^(?:别|不要|不许)(?:再)?(?:拿|提|聊|叫|喊|说)?/, "").replace(/^(?:我的|本人)/, "").replace(/(?:开玩笑|调侃|玩笑)$/, ""));
+          if (topic.length >= 2) tabooTopics.push(topic);
+        }
+      }
+    }
+    for (const [key, deadline] of shownAt) if (deadline <= readyAt) shownAt.delete(key);
+
+    // Public facts can inform everyone, but each member has a separate repetition budget.
+    const cooldownKey = (item) => item.scope === group && scope ? scope + "|public|" + keyOf(item) : keyOf(item);
     const configuredMin = Number(api.config()?.ext?.["kirino-chat"]?.vectorMinScore);
     const minVectorScore = Number.isFinite(configuredMin) && configuredMin >= 0.60 && configuredMin <= 0.90 ? configuredMin : 0.60;
+    const explicitRecall = reactive && /还记得|记不记得|上次说的|之前提过的|刚才说的/u.test(query) ? normalizedText(query) : "";
     const scored = pool.map((item) => {
       const semantic = vectors?.get(item.text) || 0;
       const lexical = humanTurn ? item.lexical : lexicalSimilarity(query, item.text);
       const relevant = Math.max(semantic >= minVectorScore ? semantic : 0, lexical);
       const importance = item.kind === "preference" ? 0.6 : 0.4;
       const freshness = Math.max(0, 1 - Math.max(0, time - item.at) / (90 * DAY));
-      const cooldown = (shownAt.get(keyOf(item)) || 0) > time ? 1 : 0;
-      return { ...item, score: relevant >= 0.32 ?
-        0.55 * relevant + 0.25 * importance + 0.20 * freshness - cooldown : -1 };
+      const cooling = shownAt.get(cooldownKey(item)) > readyAt;
+      const needle = cooling && explicitRecall && scope === item.scope ? mentionNeedle(item) : "";
+      const requested = needle && chars(needle) >= 2 && explicitRecall.includes(needle);
+      return { ...item, score: requested ? 1 : !cooling && relevant >= 0.32 ?
+        0.55 * relevant + 0.25 * importance + 0.20 * freshness : -1 };
     }).filter((item) => item.score > 0).sort((a, b) => b.score - a.score || Number(b.scope === scope) - Number(a.scope === scope));
     const ranked = [];
     const selected = new Set();
@@ -397,7 +461,7 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     const display = (item) => (KIND_LABEL[item.kind] || "相关记忆") + "：" + hedged(item);
 
     const groupBond = !frozen && !optedOut && uid ? bond?.view(chatId, uid) : null;
-    const global = scope && !optedOut && uid ? store.entries("user:" + uid) : null;
+    const global = scope && !frozen && !optedOut && uid ? store.entries("user:" + uid) : null;
     const groupHasMemory = Boolean(!frozen && (profile || fromDb.some((item) => item.scope === scope) || groupBond));
     const coreProfile = group && !v2 && uid && !frozen && !optedOut && !store.control(scope).forgottenAt && uid !== String(cfg.ownerQQ) ?
       state.groupProfiles?.[group]?.[uid] : null;
@@ -444,19 +508,17 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
       metrics.injectedRounds++;
       metrics.injectedCharacters += chars(block);
     }
-    if (injectedFacts.length && scope) {
-      pendingCooldowns.set(scope, {
-        chatId,
-        scope,
-        at: time,
-        until: time + COOLDOWN,
-        entries: injectedFacts.map((item) => ({ key: keyOf(item), text: item.text })),
-      });
+    if (!bound || !scope || frozen || optedOut) pending.delete(key);
+    else if (track) {
+      turn.topics = tabooTopics;
+      if (reactive) turn.entries = [
+        ...injectedFacts.filter((item) => !(shownAt.get(cooldownKey(item)) > readyAt))
+          .map((item) => ({ key: cooldownKey(item), needle: mentionNeedle(item), expiresAt: item.expiresAt })),
+        ...reminders.filter(({ line }) => included.has(line)).map(({ item }) =>
+          ({ key: keyOf(item), needle: mentionNeedle(item), due: item.due })),
+      ];
+      if (!turn.entries.length && !turn.topics.length) pending.delete(key);
     }
-    for (const [key, rule] of avoid) if (rule.at + 180_000 <= time) avoid.delete(key);
-    if (tabooTopics.length) avoid.set(chatId, { at: time, topics: tabooTopics });
-    else avoid.delete(chatId);
-    if (reminders.length && scope) pendingReminders.set(scope, { chatId, scope, keys: reminders, at: time, until: time + DAY });
     return [
       ...(block ? [{ type: "text", text: block }] : []),
       ...persona.map((text) => ({ type: "text", text })),

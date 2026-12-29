@@ -529,3 +529,9 @@ curl -fsS http://127.0.0.1:16190/aurabot/api/memory/scopes
 - 夜间提炼按北京时间统计有合格成员的群。任一成员提炼失败，则该群该次为失败，重试会更新结果。旁路日志 `profile-pii-audit.jsonl` 计数并保留规则类别、所在字段和长度档位。候选正文、引用、群号和账号均不写入旁路。
 - `legacy.inMain` 统计主库的 legacy 事实，包含已失效和拒记的记录。保留足够年龄证据的旧记录在满 90 天后归档至 `modules-data/memory/legacy-memory-archive.json`。日记、事件及已明确归属的群和私聊记录保持原有生命周期。归档写入成功后才从主库移除，归档同一记录 ID 可重试。
 - 日报将分析得到的群氛围放在原群档案的 `vibeDraft`，同时记录来源日期。原有的 `vibe`、`rules` 和群成员档案仍按现有方式读写。
+
+## 7.1.0 重连补漏
+
+通过回环管理端访问 `/aurabot/api/ext/kirino-chat/catchup/run`。只读预览用 GET 加 `?dry=1`，查看 candidateChats 和 candidateMsgs。执行需要 POST 且会产生真实回复，须获得发消息授权。旧的无参数 GET 不再触发执行。请求需本机地址与本地 Host，拒绝转发头和跨源请求。聊天内手动命令仅接受核验主人私聊。
+
+补漏按会话和消息去重，群间错峰。发送明确失败可在下轮重试，未知回执保留至回溯窗结束，避免反复发送。检查 `/aurabot/api/ext/kirino-chat/catchup/status` 中的 pendingCount。先在隔离副本验证宿主的发送返回值。辅助模型余额不足时暂停 30 分钟，恢复期单请求探测。

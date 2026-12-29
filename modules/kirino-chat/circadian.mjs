@@ -8,6 +8,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "
 import { dirname } from "node:path";
 import { askLiteJson } from "./sf-lite.mjs";
 import { inTimeWindow, timeWindows } from "./time-windows.mjs";
+import { classifyOutboundMode } from "./outbound-mode.mjs";
+import { wantsSpace, correctsTurn } from "./turn-intent.mjs";
 import { registerOwnerSpeakup } from "./owner-speakup.mjs";
 import { VOICE_REPLY_HINT, voiceReplySettings } from "./voice-replies.mjs";
 import { localSceneTime, schoolDay, transitionHint } from "./scene-clock.mjs";
@@ -549,7 +551,8 @@ export function registerCircadian(api, lifeMem = null, { clock = Date.now, rando
       groupVoiceCount.clear();
     }
 
-    const canSpontaneousVoice = config.voice?.enabled !== false && !sleeping && !followup &&
+    const canSpontaneousVoice = classifyOutboundMode(userOnly) === "daily" && !wantsSpace(userOnly) &&
+      !correctsTurn(userOnly) && config.voice?.enabled !== false && !sleeping && !followup &&
       info.source !== "speakup" && Boolean(userOnly) && !ALREADY_VOICE_RE.test(userOnly) && !VOICE_SKIP_RE.test(userOnly);
 
     if (isPrivateOwner && canSpontaneousVoice) {

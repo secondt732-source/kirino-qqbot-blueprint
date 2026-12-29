@@ -61,7 +61,7 @@ export function registerVoiceReplies(api, { blocksVoice, sanitizeAddress, experi
     const owner = qqId(cfg.ownerQQ);
     const v2 = cfg.ext?.["kirino-chat"]?.humanTurnV2Enabled === true;
     const ownerPrivate = Boolean(owner && chatId === `private:${owner}`);
-    const allowed = voices.length === 1 && !blocksVoice?.(chatId) && !(v2 && info?.outboundMode === "serious");
+    const allowed = voices.length === 1 && !blocksVoice?.(chatId, info?.groupTurn) && !["guide", "serious"].includes(info?.outboundMode);
     const body = allowed ? eligibleVoiceText(voices[0].value, ownerPrivate, { requireKana: v2 }) : "";
     if (!body) {
       stats.textFallbacks++;
