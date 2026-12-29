@@ -1,7 +1,7 @@
 // 后台轻量小模型统一封装 (SiliconFlow Qwen3)
 // 把群聊边缘续聊判断、群黑话提炼、Mem0 记忆去重从 DeepSeek 分流到低成本小模型，保留 DeepSeek 预算给主对话。
 
-import { aurabotPath, siliconFlowKey } from './runtime.mjs';
+import { aurabotPath, deepSeekKey, siliconFlowKey } from './runtime.mjs';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
@@ -69,15 +69,49 @@ export async function askLite({ system = '', prompt = '', maxTokens = 400, tempe
   }
 }
 
-export async function askLiteJson(opts, api) {
-  const raw = await askLite(opts, api);
+function parseJsonPayload(raw, onError) {
   if (!raw) return null;
   const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
   try {
     return JSON.parse(cleaned);
   } catch {
     const m = cleaned.match(/[\[{][\s\S]*[\]}]/);
-    if (!m) { opts?.onError?.("format"); return null; }
-    try { return JSON.parse(m[0]); } catch { opts?.onError?.("format"); return null; }
+    if (!m) { onError?.("format"); return null; }
+    try { return JSON.parse(m[0]); } catch { onError?.("format"); return null; }
   }
+}
+
+export async function askLiteJson(opts, api) {
+  const raw = await askLite(opts, api);
+  return parseJsonPayload(raw, opts?.onError);
+}
+
+export async function askDeepSeek({ system = '', prompt = '', maxTokens = 450, temperature = 0.85, timeoutMs = 12000, model = 'deepseek-chat', onError } = {}, api) {
+  const apiKey = deepSeekKey(api);
+  if (!apiKey) { onError?.("configuration"); return null; }
+  const messages = [];
+  if (system) messages.push({ role: 'system', content: system });
+  messages.push({ role: 'user', content: String(prompt || '') });
+  try {
+    const res = await fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      onError?.(res.status === 402 ? "balance" : res.status === 429 ? "rateLimit" : "http");
+      return null;
+    }
+    const data = await res.json();
+    return String(data?.choices?.[0]?.message?.content || '').trim() || null;
+  } catch (err) {
+    onError?.(err?.name === "TimeoutError" ? "timeout" : "transport");
+    return null;
+  }
+}
+
+export async function askDeepSeekJson(opts, api) {
+  const raw = await askDeepSeek(opts, api);
+  return parseJsonPayload(raw, opts?.onError);
 }

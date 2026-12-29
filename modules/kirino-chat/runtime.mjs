@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -15,6 +15,29 @@ export function siliconFlowKey(api) {
   } catch {
     return "";
   }
+}
+
+export function deepSeekKey(api) {
+  if (process.env.DEEPSEEK_API_KEY) return String(process.env.DEEPSEEK_API_KEY).trim();
+  const dshHome = process.env.DSH_HOME || join(homedir(), ".dsh");
+  const candidates = [
+    join(dshHome, ".env"),
+    join(dshHome, ".credentials.yaml"),
+    aurabotPath(api, "..", "..", ".env"),
+  ];
+  for (const p of candidates) {
+    try {
+      if (!existsSync(p)) continue;
+      const txt = readFileSync(p, "utf8");
+      for (const line of txt.split(/\r?\n/)) {
+        if (/deepseek/i.test(line)) {
+          const m = line.match(/sk-[A-Za-z0-9_-]{16,}/);
+          if (m) return m[0];
+        }
+      }
+    } catch {}
+  }
+  return "";
 }
 
 export function probePython(api, consumer, imports) {

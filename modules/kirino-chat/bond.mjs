@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
-import { askLiteJson } from "./sf-lite.mjs";
+import { askDeepSeekJson, askLiteJson } from "./sf-lite.mjs";
 import { memberScope } from "./memory-scope.mjs";
 import {
   IMPRESSION_NEUTRAL_SCORE,
@@ -42,8 +42,84 @@ const GRUDGE_TTL_MS = 7 * 86400_000;
 const FAVOR_TTL_MS = 14 * 86400_000;
 const IMPRESSION_AUDIT_LIMIT = 100;
 
-function bjDateStr() {
-  return new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+const MANUAL_REFRESH_COOLDOWN_MS = 60_000;
+const CLICHE_WORD_RE = /反差萌|小能手|吐槽帝|佛系|潜水党|隐形人|冷场王|精算师|气氛组|社牛|社恐/;
+
+function bjDateStr(ts = Date.now()) {
+  return new Date(Number(ts) + 8 * 3600_000).toISOString().slice(0, 10);
+}
+
+function bjHour(ts = Date.now()) {
+  return new Date(Number(ts) + 8 * 3600_000).getUTCHours();
+}
+
+export function formatUpdatedDate(summaryAt) {
+  const ts = Number(summaryAt || 0);
+  return ts > 0 ? bjDateStr(ts) : "";
+}
+
+export function normalizeQuote(raw) {
+  const s = String(raw || "")
+    .replace(/^[\s「」『』“”"'‘’]+|[\s「」『』“”"'‘’]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!s || s === "无" || s === "暂无" || s === "空") return "";
+  return s.slice(0, 32);
+}
+
+export function normalizeFormula(raw) {
+  if (!Array.isArray(raw)) return [];
+  const items = [];
+  for (const x of raw) {
+    if (!x || typeof x !== "object") continue;
+    const label = String(x.label || x.name || "")
+      .replace(/[#\s]+/g, "")
+      .slice(0, 10);
+    const pct = Math.round(Number(x.pct ?? x.percent ?? 0));
+    if (!label || !Number.isFinite(pct) || pct <= 0 || CLICHE_WORD_RE.test(label)) continue;
+    items.push({ label, pct });
+    if (items.length >= 3) break;
+  }
+  if (items.length < 2) return [];
+  const sum = items.reduce((acc, x) => acc + x.pct, 0);
+  if (sum <= 0) return [];
+  const scaled = items.map((x) => Math.max(5, Math.round((x.pct * 100) / sum)));
+  const diff = 100 - scaled.reduce((a, b) => a + b, 0);
+  scaled[0] = Math.max(5, scaled[0] + diff);
+  return items.map((x, i) => ({ label: x.label, pct: scaled[i] }));
+}
+
+export function buildPersonaReviewPrompt(rec, isOwner) {
+  const blackHistory = (rec.bondDeductions || [])
+    .slice(-3)
+    .map((x) => (x.snippet ? `${x.reason}(「${x.snippet}」)` : x.reason))
+    .join("、");
+  const msgs = Math.max(0, Number(rec.msgs || 0));
+  const mediaMsgs = Math.max(0, Number(rec.mediaMsgs || 0));
+  const mediaPct = msgs > 0 ? Math.round((mediaMsgs * 100) / msgs) : 0;
+  const nightMsgs = Math.max(0, Number(rec.nightMsgs || 0));
+  const repeatHits = Math.max(0, Number(rec.repeatHits || 0));
+  const system = isOwner
+    ? [
+        "你是《我的妹妹哪有这么可爱》高坂桐乃，正在私密小本本里给「唯一哥哥」写毒舌整活锐评（严禁恋爱/色情，保持嘴毒嫌弃但护短的兄妹反差感）。",
+        "写作节奏：先抓对方真实发言里的具体梗、熬夜/发图/复读习惯或黑历史贴脸暴击 → 用现代辣妹傲娇口吻嘴硬补刀 → 最后留一句别扭护短的收尾。",
+        "硬要求：1) 有具体画面感和整活梗，不要写放之四海而皆准的空话；2) 严禁使用「反差萌」「小能手」「吐槽帝」「佛系」「潜水党」「精算师」「气氛组」等 AI 烂大街词；3) 给出 3 个毒舌外号（4–6字）、3 项搞笑「成分配方」（百分比加起来刚好 100）、以及从近期发言里原样摘录的一句最抽象/最欠揍原话作为「挂墙金句」（没有合适发言就留空字符串，严禁编造原话）。",
+        "输出严格 JSON：{\"tags\":[\"4到6字外号1\",\"外号2\",\"外号3\"],\"formula\":[{\"label\":\"6到9字抽象成分1\",\"pct\":45},{\"label\":\"抽象成分2\",\"pct\":35},{\"label\":\"抽象成分3\",\"pct\":20}],\"quote\":\"原样摘录的一句真实发言(28字内，无则留空)\",\"verdict\":\"40到78字高浓度傲娇整活锐评\"}",
+      ].join("\n")
+    : [
+        "你是《我的妹妹哪有这么可爱》高坂桐乃，正在私密小本本里给一位 QQ 群友写毒舌整活锐评（绝不发展恋爱或兄妹关系，保持现代辣妹傲娇的损友吐槽感）。",
+        "写作节奏：先抓对方真实发言里的具体梗、怪图/复读/阴间熬夜习惯或黑历史精准处刑 → 桐乃式嘴毒吐槽加码 → 别扭嫌弃收尾。",
+        "硬要求：1) 紧扣真实发言与行为数据扒皮，写出群友看了想截图互晒的抽象节目效果；2) 严禁使用「反差萌」「小能手」「吐槽帝」「佛系」「潜水党」「隐形人」「冷场王」「气氛组」等 AI 套话；3) 给出 3 个损友外号（4–6字）、3 项荒诞「成分配方」（百分比总和 100）、以及从近期发言里原样摘录的一句最抽象/最有梗原话挂墙（没有合适发言就留空，严禁编造原话）。",
+        "输出严格 JSON：{\"tags\":[\"4到6字外号1\",\"外号2\",\"外号3\"],\"formula\":[{\"label\":\"6到9字抽象成分1\",\"pct\":45},{\"label\":\"抽象成分2\",\"pct\":35},{\"label\":\"抽象成分3\",\"pct\":20}],\"quote\":\"原样摘录的一句真实发言(28字内，无则留空)\",\"verdict\":\"40到78字毒舌又好笑的桐乃整活锐评\"}",
+      ].join("\n");
+  const prompt = [
+    `昵称：${rec.name}`,
+    `${metricLabelFor(isOwner)}：${Math.round(rec.score)}/100`,
+    `互动数据：共 ${msgs} 条，活跃 ${(rec.days || []).length} 天，发图/表情包/转发 ${mediaMsgs} 次（约 ${mediaPct}%），凌晨0-5点出没 ${nightMsgs} 次，连续复读 ${repeatHits} 次，二次元共鸣 ${rec.otakuHits || 0} 次，拌嘴 ${rec.teased || 0} 次`,
+    blackHistory ? `近期黑历史/扣分点：${blackHistory}` : "",
+    `近期真实发言样本：${(rec.samples || []).join(" / ") || "暂少"}`,
+  ].filter(Boolean).join("\n");
+  return { system, prompt };
 }
 
 function tierInfo(score, isOwner) {
@@ -208,7 +284,7 @@ export function initialBondImpression(record, time) {
   };
 }
 
-export function registerBond(api, { interactions, experience } = {}) {
+export function registerBond(api, { interactions, experience, askReview } = {}) {
   const python = probePython(api, "印象卡", ["PIL", "typst"]);
   const avatarCache = join(tmpdir(), "kirino-meme-avatars");
   const outputDir = join(tmpdir(), "kirino-bond-out");
@@ -316,41 +392,29 @@ export function registerBond(api, { interactions, experience } = {}) {
   }
 
   async function refreshPersonaNote(rec, isOwner) {
-    const blackHistory = (rec.bondDeductions || [])
-      .slice(-3)
-      .map((x) => (x.snippet ? `${x.reason}(「${x.snippet}」)` : x.reason))
-      .join("、");
-    const j = await askLiteJson({
-      system: isOwner
-        ? [
-            "你是《我的妹妹哪有这么可爱》高坂桐乃，正在私密小本本里给「唯一哥哥」写毒舌整活锐评（严禁恋爱/色情，保持嘴毒嫌弃但护短的兄妹反差感）。",
-            "要求：1) 紧扣对方真实发言里的具体梗、口癖、熬夜/抽卡/发图习惯或黑历史精准暴击，写出好笑、有画面感的整活吐槽；2) 严禁使用「反差萌」「小能手」「吐槽帝」「佛系」「精算师」这类 AI 烂大街套话；3) 标签要像女生偷偷贴的毒舌外号（4–6字）。",
-            "范例 verdict：「明明自己熬夜刷手机比谁都猛还敢管我早睡 下次再嘴硬直接没收你宵夜 哼 不过真有事还是得来找我听见没」",
-            "输出严格 JSON：{\"tags\":[\"4到6字毒舌外号1\",\"外号2\",\"外号3\"],\"verdict\":\"30到58字高浓度傲娇整活锐评\"}",
-          ].join("\n")
-        : [
-            "你是《我的妹妹哪有这么可爱》高坂桐乃，正在私密小本本里给一位 QQ 群友写毒舌整活锐评（绝不发展恋爱或兄妹关系，保持现代辣妹傲娇的损友吐槽感）。",
-            "要求：1) 紧扣对方真实发言里的具体梗、口癖、发图习惯或近期黑历史精准吐槽，要有整活感和记忆点；2) 严禁使用「反差萌」「小能手」「吐槽帝」「佛系」「潜水党」「隐形人」「冷场王」等 AI 烂大街词（发图多就吐槽他爱斗图/水图）；3) 标签要像损友贴的精准毒舌外号（4–6字）。",
-            "范例 verdict：「一天到晚光顾着在群里发怪图和复读 问他正事就开始装死 切 下次再拿表情包糊弄人本姑娘可不搭理你了」",
-            "输出严格 JSON：{\"tags\":[\"4到6字毒舌外号1\",\"外号2\",\"外号3\"],\"verdict\":\"30到58字毒舌又好笑的桐乃整活锐评\"}",
-          ].join("\n"),
-      prompt: [
-        `昵称：${rec.name}`,
-        `${metricLabelFor(isOwner)}：${Math.round(rec.score)}/100`,
-        `互动：${rec.msgs}条（发图/表情包/转发 ${rec.mediaMsgs || 0} 次），活跃 ${rec.days.length} 天，二次元共鸣 ${rec.otakuHits} 次，拌嘴 ${rec.teased} 次`,
-        blackHistory ? `近期黑历史/扣分点：${blackHistory}` : "",
-        `近期真实发言样本：${(rec.samples || []).join(" / ") || "暂少"}`,
-      ].filter(Boolean).join("\n"),
-      maxTokens: 280,
-      temperature: 0.85,
-      timeoutMs: 9000,
-    }, api);
+    const { system, prompt } = buildPersonaReviewPrompt(rec, isOwner);
+    const req = { system, prompt, maxTokens: 420, temperature: 0.9, timeoutMs: 12000 };
+    let j = null;
+    if (typeof askReview === "function") {
+      j = await askReview(req, api);
+    } else {
+      j = await askDeepSeekJson(req, api);
+      if (!j) j = await askLiteJson({ ...req, timeoutMs: 9000 }, api);
+    }
     if (j && typeof j === "object") {
-      if (Array.isArray(j.tags) && j.tags.length) rec.tags = j.tags.map((t) => String(t).slice(0, 10)).slice(0, 3);
-      if (j.verdict) rec.verdict = String(j.verdict).slice(0, 76);
+      if (Array.isArray(j.tags) && j.tags.length) {
+        const cleanTags = j.tags.map((t) => String(t).trim().slice(0, 10)).filter((t) => t && !CLICHE_WORD_RE.test(t)).slice(0, 3);
+        if (cleanTags.length) rec.tags = cleanTags;
+      }
+      const formula = normalizeFormula(j.formula);
+      if (formula.length) rec.formula = formula;
+      if ("quote" in j) rec.quote = normalizeQuote(j.quote);
+      if (j.verdict) rec.verdict = String(j.verdict).trim().slice(0, 108);
       rec.summaryAt = Date.now();
       scheduleSave();
+      return true;
     }
+    return false;
   }
 
   async function renderCardPng(rec, isOwner, scopeLabel, extra = {}) {
@@ -377,8 +441,10 @@ export function registerBond(api, { interactions, experience } = {}) {
         days: Math.max(1, (rec.days || []).length),
         otakuHits: rec.otakuHits || 0,
         tags: rec.tags || [],
+        formula: rec.formula || [],
+        quote: rec.quote || "",
         verdict: rec.verdict || "",
-        updatedDate: bjDateStr(),
+        updatedDate: formatUpdatedDate(rec.summaryAt),
         avatarPath,
       }), "utf8");
       await execFileAsync(python.bin, [script, jf, pf], { timeout: 20_000 });
@@ -411,8 +477,14 @@ export function registerBond(api, { interactions, experience } = {}) {
       }
       const target = getOrCreate(msg.chatId, targetUid, targetNick);
       const forceRefresh = /(?:刷新|重抽|重写|换一个)/i.test(String(cardMatch[1] || ""));
-      if (forceRefresh || Date.now() - (target.rec.summaryAt || 0) > 6 * 3600_000 || target.rec.tags.length < 2) {
-        await refreshPersonaNote(target.rec, target.isOwner);
+      const nowMs = Date.now();
+      const canManualRefresh = forceRefresh && nowMs - (target.rec.manualRefreshAt || 0) >= MANUAL_REFRESH_COOLDOWN_MS;
+      const needsAutoRefresh = nowMs - (target.rec.summaryAt || 0) > 6 * 3600_000 || (target.rec.tags || []).length < 2 || !(target.rec.formula || []).length;
+      let refreshFailed = false;
+      if (canManualRefresh || needsAutoRefresh) {
+        if (canManualRefresh) target.rec.manualRefreshAt = nowMs;
+        const ok = await refreshPersonaNote(target.rec, target.isOwner);
+        if (!ok && forceRefresh) refreshFailed = true;
       }
       const ownerMetric = target.isOwner || target.isOwnerUid;
       const metricLabel = metricLabelFor(ownerMetric);
@@ -430,7 +502,7 @@ export function registerBond(api, { interactions, experience } = {}) {
         dailyDelta: target.rec.dailyKey === bjDateStr() ? target.rec.dailyDelta : 0,
         isOwner: ownerMetric,
         recentChanges,
-      });
+      }) + (refreshFailed ? "\n（小本本暂时没翻新，先看上一版）" : "");
       try {
         const scopeLabel = msg.kind === "private" ? "私聊专属档案" : "本群互动档案";
         const png = await renderCardPng(target.rec, target.isOwner, scopeLabel, {
@@ -466,10 +538,14 @@ export function registerBond(api, { interactions, experience } = {}) {
       scheduleSave();
       return false;
     }
+    if (bjHour(rec.updatedAt) < 6) rec.nightMsgs = (rec.nightMsgs || 0) + 1;
     if (/^\[(?:图片|动画表情|表情|表情包|合并转发|视频)\]/.test(rawText) || (msg.images && msg.images.length > 0)) {
       rec.mediaMsgs = (rec.mediaMsgs || 0) + 1;
     } else if (rawText && rawText.length >= 2) {
-      rec.samples = [...(rec.samples || []), rawText.slice(0, 36)].slice(-8);
+      const sample = rawText.slice(0, 56);
+      if (rec.lastSample && rec.lastSample === sample) rec.repeatHits = (rec.repeatHits || 0) + 1;
+      rec.lastSample = sample;
+      rec.samples = [...(rec.samples || []), sample].slice(-12);
     }
 
     const botQQ = String(api.config().botQQ || "");

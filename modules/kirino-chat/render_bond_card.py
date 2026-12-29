@@ -47,6 +47,27 @@ def main():
         if raw.get("avatarPath") and make_circle_avatar(raw["avatarPath"], os.path.join(work, "avatar.png")):
             av_file = "avatar.png"
 
+        raw_formula = raw.get("formula") or []
+        formula = []
+        for item in raw_formula[:3]:
+            if not isinstance(item, dict):
+                continue
+            lbl = clean_str(item.get("label", ""), 12)
+            try:
+                pct = int(round(float(item.get("pct", 0))))
+            except Exception:
+                pct = 0
+            if lbl and pct > 0:
+                formula.append({"label": lbl, "pct": pct})
+        if formula:
+            total = sum(x["pct"] for x in formula)
+            if total != 100 and total > 0:
+                scaled = [max(5, int(round(x["pct"] * 100 / total))) for x in formula]
+                diff = 100 - sum(scaled)
+                scaled[0] = max(5, scaled[0] + diff)
+                for x, p in zip(formula, scaled):
+                    x["pct"] = p
+
         payload = {
             "name": clean_str(raw.get("name", "群友"), 16) or "群友",
             "tierLabel": clean_str(raw.get("tierLabel", "里世界熟人"), 16),
@@ -60,7 +81,9 @@ def main():
             "days": int(raw.get("days", 1)),
             "otakuHits": int(raw.get("otakuHits", 0)),
             "tags": [clean_str(t, 12) for t in raw.get("tags", []) if clean_str(t, 12)][:4] or ["神秘水群人"],
-            "verdict": clean_str(raw.get("verdict", "切 平时老在群里晃悠 勉强算个眼熟的家伙吧。"), 90),
+            "formula": formula,
+            "quote": clean_str(raw.get("quote", ""), 34),
+            "verdict": clean_str(raw.get("verdict", "切 平时老在群里晃悠 勉强算个眼熟的家伙吧。"), 110),
             "updatedDate": str(raw.get("updatedDate", "")),
             "avatarFile": av_file,
         }

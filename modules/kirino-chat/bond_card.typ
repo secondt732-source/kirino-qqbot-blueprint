@@ -129,6 +129,35 @@
       )[#text(size: 11.5pt, weight: "bold", fill: c-primary.darken(15%))[\##tag]]
       #h(7pt)
     ]
+
+    // Ingredient Formula (群友成分配方)
+    #if d.formula.len() > 0 [
+      #v(14pt)
+      #let f-colors = (c-primary, rgb("#f59f00"), rgb("#7950f2"))
+      #text(size: 12pt, weight: "bold", fill: c-muted)[桐乃鉴定 · 成分配方]
+      #v(7pt)
+      #block(width: 100%, height: 10pt, radius: 5pt, fill: rgb("#f3eae2"), clip: true)[
+        #stack(
+          dir: ltr,
+          ..d.formula.enumerate().map(((i, item)) => rect(
+            width: item.pct * 1%,
+            height: 10pt,
+            fill: f-colors.at(calc.rem(i, f-colors.len())),
+          ))
+        )
+      ]
+      #v(7pt)
+      #for (i, item) in d.formula.enumerate() [
+        #let fc = f-colors.at(calc.rem(i, f-colors.len()))
+        #box(
+          fill: fc.lighten(88%),
+          stroke: 0.7pt + fc.lighten(60%),
+          radius: 10pt,
+          inset: (x: 9pt, y: 3.5pt),
+        )[#text(size: 10.5pt, weight: "bold", fill: fc.darken(18%))[#(item.pct)% #(item.label)]]
+        #h(6pt)
+      ]
+    ]
     #v(16pt)
 
     // Kirino Secret Verdict Note
@@ -139,11 +168,24 @@
       inset: (x: 18pt, y: 15pt),
     )[
       #text(fill: rgb("#ffad73"), size: 12pt, weight: "bold")[✎ 高坂桐乃的私密评价]
-      #v(6pt)
+      #if d.quote != "" [
+        #v(8pt)
+        #block(
+          width: 100%,
+          fill: rgb("#342e40"),
+          stroke: (left: 2.5pt + rgb("#ffad73")),
+          radius: (right: 6pt),
+          inset: (x: 11pt, y: 7pt),
+        )[
+          #text(fill: rgb("#cfc5dc"), size: 10pt, weight: "bold")[小本本原话挂墙：]
+          #text(fill: rgb("#f6ecdf"), size: 11pt, style: "italic")[「#(d.quote)」]
+        ]
+      ]
+      #v(8pt)
       #text(fill: rgb("#f7f2ee"), size: 13.5pt)[“#(d.verdict)”]
       #v(8pt)
       #align(right)[
-        #text(fill: rgb("#8f879c"), size: 9.5pt)[更新于 #d.updatedDate · 绝不准得意忘形哦]
+        #text(fill: rgb("#8f879c"), size: 9.5pt)[#(if d.updatedDate != "" { "点评更新于 " + d.updatedDate } else { "尚未首次点评" }) · 绝不准得意忘形哦]
       ]
     ]
   ]
