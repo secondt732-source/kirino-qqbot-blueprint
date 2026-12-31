@@ -1,0 +1,1672 @@
+{
+  "version": "2.0",
+  "room": {
+    "name": "高坂桐乃 扩宽精装版小屋 v2",
+    "width_m": 4.8,
+    "depth_m": 4.2,
+    "wall_height_m": 2.65,
+    "floor_y": 0.0,
+    "room_offset_required": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "coordinate_system": {
+      "space": "glTF 2.0 Y-up, meters",
+      "x": "east(+)/west(-)",
+      "y": "up(+), floor y=0",
+      "z": "south(+)/north(-)",
+      "blender_to_gltf": "(bx,by,bz) -> (bx,bz,-by)"
+    },
+    "door_west": {
+      "node": "Door_West",
+      "width_m": 0.8,
+      "height_m": 2.0,
+      "position": [
+        -2.36,
+        0.0,
+        -1.42
+      ]
+    },
+    "oshiire_alcove": {
+      "x_min": -1.82,
+      "x_max": 1.85,
+      "y_min": 0.0,
+      "y_max": 2.02,
+      "z_min": -2.75,
+      "z_max": -2.1,
+      "depth_m": 0.65
+    },
+    "default_camera": {
+      "position": [
+        0.0,
+        1.56,
+        4.12
+      ],
+      "target": [
+        0.06,
+        1.02,
+        -0.55
+      ],
+      "fov_v_deg": 43.5,
+      "lens_mm": 28.2,
+      "sensor_width_mm": 36.0
+    }
+  },
+  "cameras": {
+    "desktop_default": {
+      "position": [
+        0.0,
+        1.56,
+        4.12
+      ],
+      "target": [
+        0.06,
+        1.02,
+        -0.55
+      ],
+      "fov_v_deg": 43.5,
+      "lens_mm": 28.2,
+      "sensor_width_mm": 36.0
+    },
+    "mobile_portrait": {
+      "position": [
+        0.0,
+        1.52,
+        4.35
+      ],
+      "target": [
+        0.0,
+        0.96,
+        -0.35
+      ],
+      "fov_v_deg": 56.0,
+      "lens_mm": 73.26,
+      "sensor_width_mm": 36.0
+    },
+    "focus_closet": {
+      "position": [
+        0.35,
+        1.48,
+        1.65
+      ],
+      "target": [
+        -0.68,
+        0.96,
+        -2.15
+      ],
+      "fov_v_deg": 42.0,
+      "lens_mm": 29.31,
+      "sensor_width_mm": 36.0
+    },
+    "focus_desk_window": {
+      "position": [
+        0.05,
+        1.38,
+        0.82
+      ],
+      "target": [
+        2.05,
+        0.96,
+        -0.15
+      ],
+      "fov_v_deg": 46.0,
+      "lens_mm": 26.5,
+      "sensor_width_mm": 36.0
+    },
+    "focus_bed_coffee": {
+      "position": [
+        0.45,
+        1.48,
+        2.55
+      ],
+      "target": [
+        -1.45,
+        0.62,
+        0.35
+      ],
+      "fov_v_deg": 44.0,
+      "lens_mm": 27.84,
+      "sensor_width_mm": 36.0
+    }
+  },
+  "palette": {
+    "cream_wall": "#F7EFDB",
+    "pink": "#F4B8C6",
+    "deep_pink": "#C95D82",
+    "light_wood": "#D9B98F",
+    "rug_green": "#9DBE7F",
+    "cushion_purple": "#9A7BC0"
+  },
+  "furniture": [
+    {
+      "name": "HiddenCloset_ShelfFront",
+      "position": [
+        -1.42,
+        0.0,
+        -1.85
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.8,
+        2.0,
+        0.5
+      ],
+      "bbox_gltf": {
+        "min": [
+          -1.82,
+          0.0,
+          -2.1
+        ],
+        "max": [
+          -1.02,
+          2.0,
+          -1.6
+        ]
+      }
+    },
+    {
+      "name": "HiddenCloset_ShelfSlide",
+      "position": [
+        -0.62,
+        0.0,
+        -1.85
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.8,
+        2.0,
+        0.5
+      ],
+      "bbox_gltf": {
+        "min": [
+          -1.02,
+          0.0,
+          -2.1
+        ],
+        "max": [
+          -0.22,
+          2.0,
+          -1.6
+        ]
+      }
+    },
+    {
+      "name": "HiddenCloset_FusumaDoor",
+      "position": [
+        -1.02,
+        0.0,
+        -2.14
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        1.6,
+        2.02,
+        0.076
+      ],
+      "bbox_gltf": {
+        "min": [
+          -1.82,
+          0.0,
+          -2.178
+        ],
+        "max": [
+          -0.22,
+          2.02,
+          -2.102
+        ]
+      }
+    },
+    {
+      "name": "HiddenCloset_Interior",
+      "position": [
+        -1.02,
+        0.0,
+        -2.44
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        1.6,
+        1.8456,
+        0.5
+      ],
+      "bbox_gltf": {
+        "min": [
+          -1.82,
+          0.0,
+          -2.69
+        ],
+        "max": [
+          -0.22,
+          1.8456,
+          -2.19
+        ]
+      }
+    },
+    {
+      "name": "Wardrobe_Louvered",
+      "position": [
+        0.26,
+        0.0,
+        -1.85
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.5,
+        1.78,
+        0.463
+      ],
+      "bbox_gltf": {
+        "min": [
+          0.01,
+          0.0,
+          -2.0815
+        ],
+        "max": [
+          0.51,
+          1.78,
+          -1.6185
+        ]
+      }
+    },
+    {
+      "name": "Dresser_North",
+      "position": [
+        1.14,
+        0.0,
+        -1.86
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.84,
+        0.78,
+        0.44
+      ],
+      "bbox_gltf": {
+        "min": [
+          0.72,
+          0.0,
+          -2.08
+        ],
+        "max": [
+          1.56,
+          0.78,
+          -1.64
+        ]
+      }
+    },
+    {
+      "name": "Bed_Main",
+      "position": [
+        -1.8,
+        0.0,
+        0.77
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        1.1596,
+        0.8,
+        2.1
+      ],
+      "bbox_gltf": {
+        "min": [
+          -2.3798,
+          0.0,
+          -0.28
+        ],
+        "max": [
+          -1.2202,
+          0.8,
+          1.82
+        ]
+      }
+    },
+    {
+      "name": "Desk_Study",
+      "position": [
+        2.05,
+        0.0,
+        0.44
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.6474,
+        1.06,
+        1.26
+      ],
+      "bbox_gltf": {
+        "min": [
+          1.7263,
+          0.0,
+          -0.19
+        ],
+        "max": [
+          2.3737,
+          1.06,
+          1.07
+        ]
+      }
+    },
+    {
+      "name": "Chair_Desk",
+      "position": [
+        1.38,
+        0.0,
+        0.44
+      ],
+      "rotation_y_deg": 90.0,
+      "size_m": [
+        0.504,
+        0.8846,
+        0.4588
+      ],
+      "bbox_gltf": {
+        "min": [
+          1.128,
+          0.0,
+          0.2106
+        ],
+        "max": [
+          1.632,
+          0.8846,
+          0.6694
+        ]
+      }
+    },
+    {
+      "name": "PC_Setup",
+      "position": [
+        1.9749,
+        0.77,
+        0.3756
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.4643,
+        0.515,
+        0.8879
+      ],
+      "bbox_gltf": {
+        "min": [
+          1.7428,
+          0.77,
+          -0.0684
+        ],
+        "max": [
+          2.2071,
+          1.285,
+          0.8195
+        ]
+      }
+    },
+    {
+      "name": "PC_Screen",
+      "position": [
+        2.06,
+        0.77,
+        0.44
+      ],
+      "rotation_y_deg": 256.0,
+      "size_m": [
+        0.2158,
+        0.4049,
+        0.6575
+      ],
+      "bbox_gltf": {
+        "min": [
+          1.9498,
+          0.8676,
+          0.1107
+        ],
+        "max": [
+          2.1656,
+          1.2725,
+          0.7682
+        ]
+      }
+    },
+    {
+      "name": "Vanity_Table",
+      "position": [
+        2.15,
+        0.0,
+        -0.95
+      ],
+      "rotation_y_deg": 270.0,
+      "size_m": [
+        0.46,
+        0.68,
+        0.98
+      ],
+      "bbox_gltf": {
+        "min": [
+          1.92,
+          0.0,
+          -1.44
+        ],
+        "max": [
+          2.38,
+          0.68,
+          -0.46
+        ]
+      }
+    },
+    {
+      "name": "Vanity_Mirror",
+      "position": [
+        2.3,
+        0.68,
+        -0.95
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.1,
+        0.4255,
+        0.322
+      ],
+      "bbox_gltf": {
+        "min": [
+          2.25,
+          0.68,
+          -1.111
+        ],
+        "max": [
+          2.35,
+          1.1055,
+          -0.789
+        ]
+      }
+    },
+    {
+      "name": "Mirror_Standing",
+      "position": [
+        -2.1,
+        0.0,
+        -0.66
+      ],
+      "rotation_y_deg": 78.0,
+      "size_m": [
+        0.61,
+        1.608,
+        0.662
+      ],
+      "bbox_gltf": {
+        "min": [
+          -2.405,
+          0.0,
+          -0.991
+        ],
+        "max": [
+          -1.795,
+          1.608,
+          -0.329
+        ]
+      }
+    },
+    {
+      "name": "CD_Rack",
+      "position": [
+        1.9,
+        0.0,
+        -1.94
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.56,
+        0.84,
+        0.28
+      ],
+      "bbox_gltf": {
+        "min": [
+          1.62,
+          0.0,
+          -2.08
+        ],
+        "max": [
+          2.18,
+          0.84,
+          -1.8
+        ]
+      }
+    },
+    {
+      "name": "Window_East",
+      "position": [
+        2.424,
+        0.9,
+        -0.95
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.062,
+        1.32,
+        1.24
+      ],
+      "bbox_gltf": {
+        "min": [
+          2.393,
+          0.9,
+          -1.57
+        ],
+        "max": [
+          2.455,
+          2.22,
+          -0.33
+        ]
+      }
+    },
+    {
+      "name": "Window_Sky",
+      "position": [
+        2.56,
+        1.56,
+        -0.95
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.0,
+        1.56,
+        1.76
+      ],
+      "bbox_gltf": {
+        "min": [
+          2.56,
+          0.78,
+          -1.83
+        ],
+        "max": [
+          2.56,
+          2.34,
+          -0.07
+        ]
+      }
+    },
+    {
+      "name": "Curtain_Left",
+      "position": [
+        2.3,
+        0.82,
+        -0.2104
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.066,
+        1.4799,
+        1.4244
+      ],
+      "bbox_gltf": {
+        "min": [
+          2.267,
+          0.82,
+          -1.6348
+        ],
+        "max": [
+          2.333,
+          2.2999,
+          -0.2104
+        ]
+      }
+    },
+    {
+      "name": "Curtain_Right",
+      "position": [
+        2.3,
+        0.82,
+        -1.6896
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.0662,
+        1.4799,
+        1.4244
+      ],
+      "bbox_gltf": {
+        "min": [
+          2.2669,
+          0.82,
+          -1.6896
+        ],
+        "max": [
+          2.3331,
+          2.2999,
+          -0.2652
+        ]
+      }
+    },
+    {
+      "name": "Rug_GreenOval",
+      "position": [
+        0.0,
+        0.004,
+        -0.0
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        1.44,
+        0.006,
+        1.1
+      ],
+      "bbox_gltf": {
+        "min": [
+          -0.72,
+          0.004,
+          -0.55
+        ],
+        "max": [
+          0.72,
+          0.01,
+          0.55
+        ]
+      }
+    },
+    {
+      "name": "Pouf_Purple",
+      "position": [
+        0.68,
+        0.004,
+        -0.32
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.5398,
+        0.3142,
+        0.5398
+      ],
+      "bbox_gltf": {
+        "min": [
+          0.4101,
+          0.004,
+          -0.5899
+        ],
+        "max": [
+          0.9499,
+          0.3182,
+          -0.0501
+        ]
+      }
+    },
+    {
+      "name": "Sofa_Main",
+      "position": [
+        1.66,
+        0.0,
+        1.6928
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        1.42,
+        0.74,
+        0.7457
+      ],
+      "bbox_gltf": {
+        "min": [
+          0.95,
+          0.0,
+          1.32
+        ],
+        "max": [
+          2.37,
+          0.74,
+          2.0657
+        ]
+      }
+    },
+    {
+      "name": "Coffee_Table",
+      "position": [
+        -0.78,
+        0.0,
+        0.9
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.58,
+        0.4129,
+        0.42
+      ],
+      "bbox_gltf": {
+        "min": [
+          -1.07,
+          0.0,
+          0.69
+        ],
+        "max": [
+          -0.49,
+          0.4129,
+          1.11
+        ]
+      }
+    },
+    {
+      "name": "Lamp_Main",
+      "position": [
+        2.08,
+        0.68,
+        -1.28
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.2778,
+        0.4468,
+        0.2778
+      ],
+      "bbox_gltf": {
+        "min": [
+          1.9411,
+          0.68,
+          -1.4189
+        ],
+        "max": [
+          2.2189,
+          1.1268,
+          -1.1411
+        ]
+      }
+    },
+    {
+      "name": "Garland_Pink",
+      "position": [
+        0.0,
+        2.256,
+        -0.0262
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        4.756,
+        0.3305,
+        4.1037
+      ],
+      "bbox_gltf": {
+        "min": [
+          -2.378,
+          2.256,
+          -2.078
+        ],
+        "max": [
+          2.378,
+          2.5865,
+          2.0257
+        ]
+      }
+    },
+    {
+      "name": "WallHooks_West",
+      "position": [
+        -2.368,
+        1.82,
+        0.02
+      ],
+      "rotation_y_deg": 270.0,
+      "size_m": [
+        0.0646,
+        0.2856,
+        0.6362
+      ],
+      "bbox_gltf": {
+        "min": [
+          -2.4003,
+          1.82,
+          -0.2981
+        ],
+        "max": [
+          -2.3357,
+          2.1056,
+          0.3381
+        ]
+      }
+    },
+    {
+      "name": "Stool_West",
+      "position": [
+        1.74,
+        0.0,
+        -0.8
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.3314,
+        0.4394,
+        0.34
+      ],
+      "bbox_gltf": {
+        "min": [
+          1.5743,
+          0.0,
+          -0.97
+        ],
+        "max": [
+          1.9057,
+          0.4394,
+          -0.63
+        ]
+      }
+    },
+    {
+      "name": "Books_Magazines",
+      "position": [
+        -2.16,
+        0.0,
+        -1.92
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.2292,
+        0.4357,
+        0.2918
+      ],
+      "bbox_gltf": {
+        "min": [
+          -2.2746,
+          0.0,
+          -2.0659
+        ],
+        "max": [
+          -2.0454,
+          0.4357,
+          -1.7741
+        ]
+      }
+    },
+    {
+      "name": "Plant_East",
+      "position": [
+        2.09,
+        0.68,
+        -0.6
+      ],
+      "rotation_y_deg": 18.0,
+      "size_m": [
+        0.4526,
+        0.4825,
+        0.4232
+      ],
+      "bbox_gltf": {
+        "min": [
+          1.8637,
+          0.68,
+          -0.8116
+        ],
+        "max": [
+          2.3163,
+          1.1625,
+          -0.3884
+        ]
+      }
+    },
+    {
+      "name": "Wall_Decor",
+      "position": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        4.796,
+        1.376,
+        3.138
+      ],
+      "bbox_gltf": {
+        "min": [
+          -2.398,
+          1.042,
+          -2.1
+        ],
+        "max": [
+          2.398,
+          2.418,
+          1.038
+        ]
+      }
+    }
+  ],
+  "extra_nodes": [
+    {
+      "name": "Room_Shell",
+      "position": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        4.9,
+        2.73,
+        4.9
+      ],
+      "bbox_gltf": {
+        "min": [
+          -2.45,
+          -0.08,
+          -2.8
+        ],
+        "max": [
+          2.45,
+          2.65,
+          2.1
+        ]
+      }
+    },
+    {
+      "name": "Door_West",
+      "position": [
+        -2.36,
+        0.0,
+        -1.42
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.087,
+        2.0,
+        0.8
+      ],
+      "bbox_gltf": {
+        "min": [
+          -2.4035,
+          0.0,
+          -1.82
+        ],
+        "max": [
+          -2.3165,
+          2.0,
+          -1.02
+        ]
+      }
+    },
+    {
+      "name": "Rug_PinkBase",
+      "position": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        2.16,
+        0.004,
+        2.08
+      ],
+      "bbox_gltf": {
+        "min": [
+          -1.08,
+          0.0,
+          -1.04
+        ],
+        "max": [
+          1.08,
+          0.004,
+          1.04
+        ]
+      }
+    }
+  ],
+  "hidden_closet": {
+    "state_in_glb": "closed",
+    "coordinate_note": "open_offset 为 glTF 世界轴位移; 运行时按 closed_position + open_offset 设置节点。",
+    "opening": {
+      "x_min": -1.82,
+      "x_max": -0.21999999999999997,
+      "y_min": 0.0,
+      "y_max": 2.02,
+      "width_m": 1.6,
+      "height_m": 2.02,
+      "revealed_width_after_open_m": 0.74
+    },
+    "parts": {
+      "HiddenCloset_ShelfFront": {
+        "closed_position": [
+          -1.42,
+          0.0,
+          -1.85
+        ],
+        "open_offset": [
+          0.0,
+          0.0,
+          0.55
+        ],
+        "motion": "pull_forward_south(+Z)",
+        "distance_m": 0.55
+      },
+      "HiddenCloset_ShelfSlide": {
+        "closed_position": [
+          -0.62,
+          0.0,
+          -1.85
+        ],
+        "open_offset": [
+          -0.74,
+          0.0,
+          0.0
+        ],
+        "motion": "slide_west(-X)",
+        "distance_m": 0.74
+      },
+      "HiddenCloset_FusumaDoor": {
+        "closed_position": [
+          -1.02,
+          0.0,
+          -2.14
+        ],
+        "open_offset": [
+          1.6,
+          0.0,
+          0.0
+        ],
+        "motion": "slide_east(+X)_into_wall_pocket",
+        "distance_m": 1.6
+      },
+      "HiddenCloset_Interior": {
+        "closed_position": [
+          -1.02,
+          0.0,
+          -2.44
+        ],
+        "open_offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "motion": "static"
+      }
+    }
+  },
+  "hotswap_anchors": [
+    {
+      "id": "cat_plush_5",
+      "item": 5,
+      "name": "#5 猫玩偶 (dresser top)",
+      "node": "Dresser_North",
+      "position": [
+        1.14,
+        0.78,
+        -1.86
+      ],
+      "rotation_y_deg": 0.0,
+      "surface": "dresser_top",
+      "clearance_m": 0.45,
+      "recommended_size_m": [
+        0.4,
+        0.45,
+        0.35
+      ],
+      "max_tris": 3000,
+      "focus_camera": {
+        "position": [
+          0.95,
+          1.28,
+          -0.78
+        ],
+        "target": [
+          1.14,
+          0.96,
+          -1.86
+        ],
+        "fov_v_deg": 38.0
+      },
+      "notes": "抽屉柜顶中央空位，严禁用泰迪/兔子凑数。"
+    },
+    {
+      "id": "turtle_pillow_1",
+      "item": 1,
+      "name": "#1 绿乌龟抱枕 (bed)",
+      "node": "Bed_Main",
+      "position": [
+        -1.78,
+        0.46,
+        0.22
+      ],
+      "rotation_y_deg": 0.0,
+      "surface": "bed_cover_top",
+      "clearance_m": 0.32,
+      "recommended_size_m": [
+        0.42,
+        0.24,
+        0.4
+      ],
+      "max_tris": 3000,
+      "focus_camera": {
+        "position": [
+          -0.45,
+          1.28,
+          0.95
+        ],
+        "target": [
+          -1.78,
+          0.56,
+          0.22
+        ],
+        "fov_v_deg": 40.0
+      },
+      "notes": "床面中段空位，兼容 star_pillow 星星抱枕。"
+    },
+    {
+      "id": "handheld_19",
+      "item": 19,
+      "name": "#19 掌机 (desk north end)",
+      "node": "Desk_Study",
+      "position": [
+        1.82,
+        0.77,
+        -0.02
+      ],
+      "rotation_y_deg": -90.0,
+      "surface": "desk_top",
+      "clearance_m": 0.22,
+      "recommended_size_m": [
+        0.2,
+        0.12,
+        0.16
+      ],
+      "max_tris": 3000,
+      "focus_camera": {
+        "position": [
+          0.98,
+          1.18,
+          -0.35
+        ],
+        "target": [
+          1.82,
+          0.84,
+          -0.02
+        ],
+        "fov_v_deg": 36.0
+      },
+      "notes": "学习桌北端桌面空位。"
+    },
+    {
+      "id": "game_console_19",
+      "item": 19,
+      "name": "#19 游戏机 (desk south end)",
+      "node": "Desk_Study",
+      "position": [
+        1.82,
+        0.77,
+        0.9
+      ],
+      "rotation_y_deg": -90.0,
+      "surface": "desk_top",
+      "clearance_m": 0.22,
+      "recommended_size_m": [
+        0.26,
+        0.16,
+        0.22
+      ],
+      "max_tris": 3000,
+      "focus_camera": {
+        "position": [
+          0.98,
+          1.18,
+          0.52
+        ],
+        "target": [
+          1.82,
+          0.84,
+          0.9
+        ],
+        "fov_v_deg": 36.0
+      },
+      "notes": "学习桌南端空位，兼容 game_box 限定收藏盒。"
+    },
+    {
+      "id": "manga_tower_19",
+      "item": 19,
+      "name": "#19 漫画塔 (CD rack top)",
+      "node": "CD_Rack",
+      "position": [
+        1.9,
+        0.84,
+        -1.94
+      ],
+      "rotation_y_deg": 0.0,
+      "surface": "cd_rack_top",
+      "clearance_m": 0.3,
+      "recommended_size_m": [
+        0.36,
+        0.28,
+        0.24
+      ],
+      "max_tris": 3000,
+      "focus_camera": {
+        "position": [
+          1.55,
+          1.28,
+          -0.95
+        ],
+        "target": [
+          1.9,
+          0.98,
+          -1.94
+        ],
+        "fov_v_deg": 38.0
+      },
+      "notes": "东北角 CD 架顶板，兼容 meruru_fig 梅露露小手办。"
+    },
+    {
+      "id": "oshiire_manga_19",
+      "item": 19,
+      "name": "#19 漫画 (oshiire interior shelf)",
+      "node": "HiddenCloset_Interior",
+      "position": [
+        -0.62,
+        0.82,
+        -2.35
+      ],
+      "rotation_y_deg": 0.0,
+      "surface": "interior_shelf_top",
+      "clearance_m": 0.35,
+      "recommended_size_m": [
+        0.5,
+        0.34,
+        0.3
+      ],
+      "max_tris": 3000,
+      "focus_camera": {
+        "position": [
+          -0.18,
+          1.38,
+          1.78
+        ],
+        "target": [
+          -0.62,
+          0.96,
+          -2.35
+        ],
+        "fov_v_deg": 38.0
+      },
+      "notes": "押入れ右列上层空位，开柜无遮挡。"
+    },
+    {
+      "id": "oshiire_collectible_19",
+      "item": 19,
+      "name": "#19 收藏小物 (oshiire lower bay)",
+      "node": "HiddenCloset_Interior",
+      "position": [
+        -0.62,
+        0.24,
+        -2.35
+      ],
+      "rotation_y_deg": 0.0,
+      "surface": "interior_shelf_bay",
+      "clearance_m": 0.4,
+      "recommended_size_m": [
+        0.5,
+        0.38,
+        0.3
+      ],
+      "max_tris": 3000,
+      "focus_camera": {
+        "position": [
+          -0.18,
+          1.15,
+          1.78
+        ],
+        "target": [
+          -0.62,
+          0.42,
+          -2.35
+        ],
+        "fov_v_deg": 38.0
+      },
+      "notes": "押入れ右列下层空位，预留限定手办/宝箱。"
+    },
+    {
+      "id": "vanity_gift_8",
+      "item": 8,
+      "name": "#8 梳妆台花瓶/香水 (vanity top)",
+      "node": "Vanity_Table",
+      "position": [
+        2.02,
+        0.68,
+        -0.95
+      ],
+      "rotation_y_deg": -90.0,
+      "surface": "vanity_top",
+      "clearance_m": 0.28,
+      "recommended_size_m": [
+        0.2,
+        0.26,
+        0.2
+      ],
+      "max_tris": 3000,
+      "focus_camera": {
+        "position": [
+          1.05,
+          1.15,
+          -0.95
+        ],
+        "target": [
+          2.08,
+          0.84,
+          -0.95
+        ],
+        "fov_v_deg": 36.0
+      },
+      "notes": "东窗梳妆台前排黄金位，兼容 flowers 粉玫瑰花瓶。"
+    },
+    {
+      "id": "coffee_gift_9",
+      "item": 9,
+      "name": "#9 茶几甜点/礼盒 (coffee table)",
+      "node": "Coffee_Table",
+      "position": [
+        -0.68,
+        0.34,
+        0.9
+      ],
+      "rotation_y_deg": 0.0,
+      "surface": "coffee_table_top",
+      "clearance_m": 0.26,
+      "recommended_size_m": [
+        0.26,
+        0.22,
+        0.22
+      ],
+      "max_tris": 3000,
+      "focus_camera": {
+        "position": [
+          -0.12,
+          0.92,
+          1.98
+        ],
+        "target": [
+          -0.72,
+          0.42,
+          0.9
+        ],
+        "fov_v_deg": 38.0
+      },
+      "notes": "桌面与手机竖屏近景 C 位，适合甜点盘/马克杯/相框。"
+    }
+  ],
+  "period_anchors": [
+    {
+      "period_id": "early_morning",
+      "time_range": "06:30-08:00",
+      "anchor_id": "anchor_vanity",
+      "position": [
+        1.32,
+        0.0,
+        -0.95
+      ],
+      "rotation_y_deg": 90.0,
+      "pose": "idle_loop",
+      "lampOn": false,
+      "curtainOpen": true,
+      "pcOn": false,
+      "closetOpen": false,
+      "windowSky": "morning"
+    },
+    {
+      "period_id": "morning_class",
+      "time_range": "08:00-12:00",
+      "anchor_id": "anchor_center_rug",
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_y_deg": 0.0,
+      "pose": "greeting",
+      "lampOn": false,
+      "curtainOpen": true,
+      "pcOn": false,
+      "closetOpen": false,
+      "windowSky": "day"
+    },
+    {
+      "period_id": "noon_break",
+      "time_range": "12:00-14:00",
+      "anchor_id": "anchor_coffee_rug",
+      "position": [
+        -0.3,
+        0.0,
+        0.38
+      ],
+      "rotation_y_deg": -28.0,
+      "pose": "relaxed",
+      "lampOn": false,
+      "curtainOpen": true,
+      "pcOn": false,
+      "closetOpen": false,
+      "windowSky": "day"
+    },
+    {
+      "period_id": "afternoon",
+      "time_range": "14:00-17:00",
+      "anchor_id": "anchor_mirror_west",
+      "position": [
+        -1.52,
+        0.0,
+        -0.66
+      ],
+      "rotation_y_deg": -78.0,
+      "pose": "modelPose",
+      "lampOn": false,
+      "curtainOpen": true,
+      "pcOn": false,
+      "closetOpen": false,
+      "windowSky": "day"
+    },
+    {
+      "period_id": "evening_home",
+      "time_range": "17:00-19:30",
+      "anchor_id": "anchor_center_rug",
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_y_deg": 0.0,
+      "pose": "peaceSign",
+      "lampOn": true,
+      "curtainOpen": true,
+      "pcOn": true,
+      "closetOpen": false,
+      "windowSky": "sunset"
+    },
+    {
+      "period_id": "otaku_prime",
+      "time_range": "19:30-23:00",
+      "anchor_id": "anchor_desk",
+      "position": [
+        1.05,
+        0.0,
+        0.44
+      ],
+      "rotation_y_deg": 78.0,
+      "pose": "happy",
+      "lampOn": true,
+      "curtainOpen": false,
+      "pcOn": true,
+      "closetOpen": false,
+      "windowSky": "night"
+    },
+    {
+      "period_id": "late_night",
+      "time_range": "23:00-00:30",
+      "anchor_id": "anchor_pouf",
+      "position": [
+        0.35,
+        0.0,
+        -0.18
+      ],
+      "rotation_y_deg": -15.0,
+      "pose": "relaxed",
+      "lampOn": true,
+      "curtainOpen": false,
+      "pcOn": false,
+      "closetOpen": false,
+      "windowSky": "night"
+    },
+    {
+      "period_id": "deep_sleep",
+      "time_range": "00:30-06:30",
+      "anchor_id": "anchor_bed_edge",
+      "position": [
+        -1.05,
+        0.0,
+        0.42
+      ],
+      "rotation_y_deg": 65.0,
+      "pose": "idle_loop",
+      "lampOn": false,
+      "curtainOpen": false,
+      "pcOn": false,
+      "closetOpen": false,
+      "windowSky": "night"
+    }
+  ],
+  "interactive_nodes": {
+    "lamp": {
+      "node": "Lamp_Main",
+      "material": "Mat_LampShade",
+      "point_light_pos": [
+        2.08,
+        1.0,
+        -1.28
+      ],
+      "color_hex": "#FFD2A0",
+      "on_intensity": 2.4,
+      "on_emissive_intensity": 1.35,
+      "distance": 5.8,
+      "decay": 2
+    },
+    "curtains": {
+      "left_node": "Curtain_Left",
+      "right_node": "Curtain_Right",
+      "open_scale_z": 0.42,
+      "closed_scale_z": 1.0,
+      "note": "两扇原点均在各自外边缘, 改 scale.z 即可自然向两侧拉开/合拢。"
+    },
+    "pc_screen": {
+      "node": "PC_Screen",
+      "material": "Mat_PCScreen",
+      "on_emissive_intensity": 0.55,
+      "off_emissive_intensity": 0.0,
+      "off_color_hex": "#1B1E28",
+      "maps_db_field": "tvOn"
+    },
+    "window_sky": {
+      "node": "Window_Sky",
+      "material": "Mat_WindowSky",
+      "atlas_grid": [
+        2,
+        2
+      ],
+      "repeat": [
+        0.5,
+        0.5
+      ],
+      "default_state": "day",
+      "three_flipY_false_offsets": {
+        "morning": [
+          0.0,
+          0.0
+        ],
+        "day": [
+          0.5,
+          0.0
+        ],
+        "sunset": [
+          0.0,
+          0.5
+        ],
+        "night": [
+          0.5,
+          0.5
+        ]
+      },
+      "note": "glTF 默认 UV 绑定 day 象限; Three.js 切时段需重建或重置 UV 至目标象限, 或直接替换贴图/改 offset。"
+    },
+    "hidden_closet_light": {
+      "point_light_pos": [
+        -1.02,
+        1.72,
+        -2.28
+      ],
+      "color_hex": "#FFD9A6",
+      "on_intensity": 1.6,
+      "distance": 2.8
+    }
+  },
+  "self_built": [
+    {
+      "id": "hidden_closet_mechanism",
+      "name": "隐藏柜双书架(带书)+襖门三段无碰撞机关",
+      "nodes": [
+        "HiddenCloset_ShelfFront",
+        "HiddenCloset_ShelfSlide",
+        "HiddenCloset_FusumaDoor",
+        "HiddenCloset_Interior"
+      ]
+    },
+    {
+      "id": "green_oval_rug",
+      "name": "绿椭圆地毯(世界原点)",
+      "nodes": [
+        "Rug_GreenOval"
+      ]
+    },
+    {
+      "id": "cd_rack",
+      "name": "东北角 CD 架 + 彩书脊图集",
+      "nodes": [
+        "CD_Rack"
+      ]
+    },
+    {
+      "id": "pink_garland",
+      "name": "轻量化自建三面墙彩旗花环",
+      "nodes": [
+        "Garland_Pink"
+      ]
+    },
+    {
+      "id": "vanity_mirror",
+      "name": "梳妆台桌面圆拱粉框镜",
+      "nodes": [
+        "Vanity_Mirror"
+      ]
+    },
+    {
+      "id": "wall_decor",
+      "name": "海报/软木板拍立得/挂钟图集墙饰",
+      "nodes": [
+        "Wall_Decor"
+      ]
+    },
+    {
+      "id": "pc_screen_meruru",
+      "name": "独立可切换《梅露露》OS 电脑屏幕",
+      "nodes": [
+        "PC_Screen"
+      ]
+    },
+    {
+      "id": "window_sky",
+      "name": "窗外 4 时段天色背板",
+      "nodes": [
+        "Window_Sky"
+      ]
+    }
+  ],
+  "validation_summary": {
+    "glb_path": "D:\\build\\kirino-room-v2\\out\\kirino_room_v2.glb",
+    "glb_bytes": 2382872,
+    "glb_sha256": "ddeb6d1987b6bf273308e055d3698245e5de3455185f92fb96085ab1fbff749e",
+    "embedded_textures": {
+      "count": 7,
+      "max_width": 1024,
+      "max_height": 1024,
+      "sizes": {
+        "Mat_WoodFloorTex": "1024x1024",
+        "Mat_WallPlasterTex": "1024x512",
+        "Mat_LouverTex": "512x512",
+        "Mat_CDBoxTex": "512x512",
+        "Mat_DecorAtlas": "1024x1024",
+        "Mat_PCScreen": "1024x512",
+        "Mat_WindowSky": "1024x1024"
+      }
+    }
+  }
+}

@@ -1,0 +1,1364 @@
+{
+  "version": "1.0",
+  "room": {
+    "name": "高坂桐乃 8畳洋室 基础完整版",
+    "width_m": 3.6,
+    "depth_m": 3.6,
+    "wall_height_m": 2.48,
+    "floor_y": 0.0,
+    "coordinate_system": {
+      "space": "glTF 2.0 Y-up, meters",
+      "x": "east(+)/west(-)",
+      "y": "up(+), floor y=0",
+      "z": "south(+)/north(-)",
+      "blender_to_gltf": "(bx,by,bz) -> (bx,bz,-by)"
+    },
+    "door_west": {
+      "node": "Door_West",
+      "width_m": 0.8,
+      "height_m": 2.0,
+      "position": [
+        -1.775,
+        0.0,
+        -1.08
+      ]
+    },
+    "oshiire_alcove": {
+      "x_min": -1.5,
+      "x_max": 1.8,
+      "y_min": 0.0,
+      "y_max": 2.02,
+      "z_min": -2.45,
+      "z_max": -1.85,
+      "depth_m": 0.6
+    },
+    "default_camera": {
+      "position": [
+        0.1,
+        1.78,
+        2.86
+      ],
+      "target": [
+        0.06,
+        0.95,
+        -0.24
+      ],
+      "lens_mm": 31.0,
+      "sensor_width_mm": 36.0
+    },
+    "qa_camera_note": "默认相机位为 glTF 坐标；GLB 本身不含相机/灯光/VRM。"
+  },
+  "palette": {
+    "cream_wall": "#F7EFDB",
+    "pink": "#F4B8C6",
+    "deep_pink": "#C95D82",
+    "light_wood": "#D9B98F",
+    "rug_green": "#9DBE7F",
+    "cushion_purple": "#9A7BC0"
+  },
+  "origin_convention": "furniture 节点原点通常为底面中心；壁挂/窗/花环见 position、size_m 与 notes。",
+  "furniture": [
+    {
+      "name": "HiddenCloset_ShelfFront",
+      "position": [
+        -1.1,
+        0.0,
+        -1.55
+      ],
+      "rotation_y_deg": 0.0,
+      "facing": "south(+Z)",
+      "size_m": [
+        0.8,
+        2.0,
+        0.5
+      ],
+      "bbox_gltf": {
+        "min": [
+          -1.5,
+          0.0,
+          -1.8
+        ],
+        "max": [
+          -0.7,
+          2.0,
+          -1.3
+        ]
+      },
+      "behavior": "read",
+      "behavior_tags": [
+        "read"
+      ],
+      "source": "kenney/bookcaseOpen.glb (x2, z adjusted to 2.0m)",
+      "notes": "北墙隐藏柜第一座书架，闭合贴墙；开启沿南(+Z glTF)前拉 0.55m。"
+    },
+    {
+      "name": "HiddenCloset_ShelfSlide",
+      "position": [
+        -0.3,
+        0.0,
+        -1.55
+      ],
+      "rotation_y_deg": 0.0,
+      "facing": "south(+Z)",
+      "size_m": [
+        0.8,
+        2.0,
+        0.5
+      ],
+      "bbox_gltf": {
+        "min": [
+          -0.7,
+          0.0,
+          -1.8
+        ],
+        "max": [
+          0.1,
+          2.0,
+          -1.3
+        ]
+      },
+      "behavior": "read",
+      "behavior_tags": [
+        "read"
+      ],
+      "source": "kenney/bookcaseOpen.glb (x2, z adjusted to 2.0m)",
+      "notes": "北墙隐藏柜第二座书架；开启沿西(-X)横滑 0.74m 到前拉书架原位。"
+    },
+    {
+      "name": "HiddenCloset_FusumaDoor",
+      "position": [
+        -0.7,
+        0.0,
+        -1.875
+      ],
+      "rotation_y_deg": 0.0,
+      "facing": "south(+Z)",
+      "size_m": [
+        1.6,
+        2.02,
+        0.076
+      ],
+      "bbox_gltf": {
+        "min": [
+          -1.5,
+          0.0,
+          -1.913
+        ],
+        "max": [
+          0.1,
+          2.02,
+          -1.837
+        ]
+      },
+      "behavior": "display",
+      "behavior_tags": [
+        "display"
+      ],
+      "source": "self-built (static fusuma panel)",
+      "notes": "墙上拉门襖 1.60x2.02m；开启沿东(+X)滑入墙袋 1.60m。"
+    },
+    {
+      "name": "HiddenCloset_Interior",
+      "position": [
+        -0.7,
+        0.0,
+        -2.19
+      ],
+      "rotation_y_deg": 0.0,
+      "facing": "south(+Z)",
+      "size_m": [
+        1.6,
+        1.6,
+        0.5
+      ],
+      "bbox_gltf": {
+        "min": [
+          -1.5,
+          0.0,
+          -2.44
+        ],
+        "max": [
+          0.1,
+          1.6,
+          -1.94
+        ]
+      },
+      "behavior": "display",
+      "behavior_tags": [
+        "display"
+      ],
+      "source": "kenney/bookcaseOpenLow.glb x4 (x2) + self-assembled",
+      "notes": "押入れ内收藏架：4 组矮书架 x2 叠放，留空给 #19 热插拔小物。"
+    },
+    {
+      "name": "Wardrobe_Louvered",
+      "position": [
+        0.52,
+        0.0,
+        -1.55
+      ],
+      "rotation_y_deg": 0.0,
+      "facing": "south(+Z)",
+      "size_m": [
+        0.7,
+        1.7,
+        0.5
+      ],
+      "bbox_gltf": {
+        "min": [
+          0.17,
+          0.0,
+          -1.8
+        ],
+        "max": [
+          0.87,
+          1.7,
+          -1.3
+        ]
+      },
+      "behavior": "display",
+      "behavior_tags": [
+        "display"
+      ],
+      "source": "kenney/bookcaseClosedDoors.glb (~x2) + procedural louver texture",
+      "notes": ""
+    },
+    {
+      "name": "Dresser_North",
+      "position": [
+        1.335,
+        0.0,
+        -1.58
+      ],
+      "rotation_y_deg": 0.0,
+      "facing": "south(+Z)",
+      "size_m": [
+        0.85,
+        0.77,
+        0.44
+      ],
+      "bbox_gltf": {
+        "min": [
+          0.91,
+          0.0,
+          -1.8
+        ],
+        "max": [
+          1.76,
+          0.77,
+          -1.36
+        ]
+      },
+      "behavior": "display",
+      "behavior_tags": [
+        "display"
+      ],
+      "source": "kenney/sideTableDrawers.glb (~x2, trimmed to 0.85m)",
+      "notes": "抽屉柜顶完全留空给 #5 猫玩偶，未放任何泰迪/兔子替代物。"
+    },
+    {
+      "name": "Bed_Main",
+      "position": [
+        -1.225,
+        0.0,
+        0.7225
+      ],
+      "rotation_y_deg": 0.0,
+      "facing": "pillow_north(-Z)",
+      "size_m": [
+        1.142,
+        0.75,
+        2.115
+      ],
+      "bbox_gltf": {
+        "min": [
+          -1.796,
+          0.0,
+          -0.335
+        ],
+        "max": [
+          -0.654,
+          0.75,
+          1.78
+        ]
+      },
+      "behavior": "sleep",
+      "behavior_tags": [
+        "sleep"
+      ],
+      "source": "kenney/bedSingle.glb (x2, y 1.88)",
+      "notes": "西墙单人床，粉床品，床头朝北；#1 绿乌龟抱枕热点见 hotswap_anchors。"
+    },
+    {
+      "name": "Desk_Study",
+      "position": [
+        1.476,
+        0.0,
+        -0.12
+      ],
+      "rotation_y_deg": 270.0,
+      "facing": "west(-X)",
+      "size_m": [
+        0.6474,
+        1.06,
+        1.3
+      ],
+      "bbox_gltf": {
+        "min": [
+          1.1523,
+          0.0,
+          -0.77
+        ],
+        "max": [
+          1.7997,
+          1.06,
+          0.53
+        ]
+      },
+      "behavior": "read",
+      "behavior_tags": [
+        "read",
+        "play"
+      ],
+      "source": "goba/GLB/Desk_Study.glb (1:1)",
+      "notes": "东墙中段学习桌，桌面高 0.77m；#19 掌机/游戏机热点见 hotswap_anchors。"
+    },
+    {
+      "name": "Chair_Desk",
+      "position": [
+        0.895,
+        0.0,
+        -0.12
+      ],
+      "rotation_y_deg": 90.0,
+      "facing": "east(+X)",
+      "size_m": [
+        0.504,
+        0.8846,
+        0.4588
+      ],
+      "bbox_gltf": {
+        "min": [
+          0.643,
+          0.0,
+          -0.3494
+        ],
+        "max": [
+          1.147,
+          0.8846,
+          0.1094
+        ]
+      },
+      "behavior": "sit",
+      "behavior_tags": [
+        "sit",
+        "play"
+      ],
+      "source": "goba/GLB/Chair_Desk.glb (1:1, scaled 0.94, purple)",
+      "notes": "坐垫紫转椅，面向东墙学习桌。"
+    },
+    {
+      "name": "PC_Setup",
+      "position": [
+        1.3847,
+        0.77,
+        -0.0639
+      ],
+      "rotation_y_deg": 0.0,
+      "facing": "west(-X)",
+      "size_m": [
+        0.4186,
+        0.5886,
+        0.8975
+      ],
+      "bbox_gltf": {
+        "min": [
+          1.1754,
+          0.77,
+          -0.5127
+        ],
+        "max": [
+          1.594,
+          1.3586,
+          0.3848
+        ]
+      },
+      "behavior": "play",
+      "behavior_tags": [
+        "play"
+      ],
+      "source": "kenney/computerScreen+Keyboard+Mouse",
+      "notes": "显示器/键盘/鼠标合并为单节点，位于学习桌桌面。"
+    },
+    {
+      "name": "Vanity_Table",
+      "position": [
+        1.615,
+        0.0,
+        1.02
+      ],
+      "rotation_y_deg": 270.0,
+      "facing": "west(-X)",
+      "size_m": [
+        0.37,
+        0.62,
+        0.9498
+      ],
+      "bbox_gltf": {
+        "min": [
+          1.43,
+          0.0,
+          0.5451
+        ],
+        "max": [
+          1.8,
+          0.62,
+          1.4949
+        ]
+      },
+      "behavior": "sit",
+      "behavior_tags": [
+        "sit"
+      ],
+      "source": "kenney/sideTableDrawers.glb (trimmed for window low table)",
+      "notes": "东窗下低梳妆台，奶油柜体+深粉把手；台面放台灯与绿植。"
+    },
+    {
+      "name": "Mirror_Standing",
+      "position": [
+        1.53,
+        0.0,
+        -1.065
+      ],
+      "rotation_y_deg": 270.0,
+      "facing": "west(-X)",
+      "size_m": [
+        0.5078,
+        1.6249,
+        0.576
+      ],
+      "bbox_gltf": {
+        "min": [
+          1.2761,
+          0.0,
+          -1.353
+        ],
+        "max": [
+          1.7839,
+          1.6249,
+          -0.777
+        ]
+      },
+      "behavior": "display",
+      "behavior_tags": [
+        "display"
+      ],
+      "source": "toolbench/mirror.glb (1:1, scaled 0.96)",
+      "notes": "东墙北段穿衣镜，面向西。"
+    },
+    {
+      "name": "CD_Rack",
+      "position": [
+        1.38,
+        0.0,
+        1.65
+      ],
+      "rotation_y_deg": 180.0,
+      "facing": "north(-Z)",
+      "size_m": [
+        0.6,
+        0.78,
+        0.285
+      ],
+      "bbox_gltf": {
+        "min": [
+          1.08,
+          0.0,
+          1.5075
+        ],
+        "max": [
+          1.68,
+          0.78,
+          1.7925
+        ]
+      },
+      "behavior": "display",
+      "behavior_tags": [
+        "display"
+      ],
+      "source": "self-built from kenney/bookcaseOpenLow.glb + CD spine atlas",
+      "notes": "矮书架改 CD 架，含 512x256 CD 盒脊背图集；顶面为空，可放 #19 漫画塔。"
+    },
+    {
+      "name": "Window_East",
+      "position": [
+        1.825,
+        0.95,
+        1.075
+      ],
+      "rotation_y_deg": 270.0,
+      "facing": "west(-X)",
+      "size_m": [
+        0.0712,
+        1.25,
+        1.05
+      ],
+      "bbox_gltf": {
+        "min": [
+          1.7894,
+          0.95,
+          0.55
+        ],
+        "max": [
+          1.8606,
+          2.2,
+          1.6
+        ]
+      },
+      "behavior": "display",
+      "behavior_tags": [
+        "display"
+      ],
+      "source": "kenney/wallWindowSlide.glb",
+      "notes": "东墙推拉窗，嵌在 y[-1.60,-0.55] x z[0.95,2.20] 窗洞。"
+    },
+    {
+      "name": "Curtain_Pink",
+      "position": [
+        1.7,
+        1.1,
+        1.075
+      ],
+      "rotation_y_deg": 270.0,
+      "facing": "west(-X)",
+      "size_m": [
+        0.0662,
+        1.1599,
+        1.2994
+      ],
+      "bbox_gltf": {
+        "min": [
+          1.6669,
+          1.1,
+          0.4253
+        ],
+        "max": [
+          1.7331,
+          2.2599,
+          1.7247
+        ]
+      },
+      "behavior": "display",
+      "behavior_tags": [
+        "display"
+      ],
+      "source": "nasha/Curtain_Set.glb (decimated 1500-2000 tris, pink)",
+      "notes": "Nasha 窗帘减面至 1500-2000 三角面，少女粉+深粉。"
+    },
+    {
+      "name": "Rug_GreenOval",
+      "position": [
+        0.04,
+        0.004,
+        -0.18
+      ],
+      "rotation_y_deg": 0.0,
+      "facing": "up(+Y)",
+      "size_m": [
+        1.16,
+        0.006,
+        0.88
+      ],
+      "bbox_gltf": {
+        "min": [
+          -0.54,
+          0.004,
+          -0.62
+        ],
+        "max": [
+          0.62,
+          0.01,
+          0.26
+        ]
+      },
+      "behavior": "sit",
+      "behavior_tags": [
+        "sit",
+        "read"
+      ],
+      "source": "self-built ellipse prism",
+      "notes": "自建绿椭圆地毯 1.16x0.88m，叠在粉色地毯上；桐乃站位点。"
+    },
+    {
+      "name": "Pouf_Purple",
+      "position": [
+        0.32,
+        0.004,
+        0.57
+      ],
+      "rotation_y_deg": 0.0,
+      "facing": "up(+Y)",
+      "size_m": [
+        0.5802,
+        0.3378,
+        0.5802
+      ],
+      "bbox_gltf": {
+        "min": [
+          0.0299,
+          0.004,
+          0.2799
+        ],
+        "max": [
+          0.6101,
+          0.3418,
+          0.8601
+        ]
+      },
+      "behavior": "sit",
+      "behavior_tags": [
+        "sit"
+      ],
+      "source": "goba/GLB/Pouf_Round.glb (scaled 0.86, purple)",
+      "notes": "紫色圆坐垫 0.58m 直径，放在粉色地毯上。"
+    },
+    {
+      "name": "Sofa_Main",
+      "position": [
+        0.23,
+        0.0,
+        1.3525
+      ],
+      "rotation_y_deg": 180.0,
+      "facing": "north(-Z)",
+      "size_m": [
+        1.6192,
+        0.863,
+        0.855
+      ],
+      "bbox_gltf": {
+        "min": [
+          -0.5796,
+          0.0,
+          0.925
+        ],
+        "max": [
+          1.0396,
+          0.863,
+          1.78
+        ]
+      },
+      "behavior": "sit",
+      "behavior_tags": [
+        "sit",
+        "read"
+      ],
+      "source": "toolbench/sofa_2.glb (scaled 0.92/0.95, pink)",
+      "notes": "南侧西段双人沙发，面向北；靠背贴近南侧开放边。"
+    },
+    {
+      "name": "Lamp_Main",
+      "position": [
+        1.61,
+        0.62,
+        0.7
+      ],
+      "rotation_y_deg": 0.0,
+      "facing": "south(+Z)",
+      "size_m": [
+        0.3,
+        0.45,
+        0.3
+      ],
+      "bbox_gltf": {
+        "min": [
+          1.46,
+          0.62,
+          0.55
+        ],
+        "max": [
+          1.76,
+          1.07,
+          0.85
+        ]
+      },
+      "behavior": "display",
+      "behavior_tags": [
+        "display"
+      ],
+      "source": "toolbench/table_lamp.glb (1:1)",
+      "notes": "梳妆台面台灯，暖色发光灯罩。"
+    },
+    {
+      "name": "Garland_Pink",
+      "position": [
+        0.0,
+        2.1596,
+        -0.0
+      ],
+      "rotation_y_deg": 0.0,
+      "facing": "inward(three_walls)",
+      "size_m": [
+        3.5938,
+        0.2804,
+        3.5938
+      ],
+      "bbox_gltf": {
+        "min": [
+          -1.7969,
+          2.1596,
+          -1.7969
+        ],
+        "max": [
+          1.7969,
+          2.44,
+          1.7969
+        ]
+      },
+      "behavior": "display",
+      "behavior_tags": [
+        "display"
+      ],
+      "source": "nasha/Bunting.glb x6 (pink shades, 3 walls top)",
+      "notes": "Nasha Bunting x6 改粉，绕北/东/西三面墙上沿 z=2.16..2.44m。"
+    },
+    {
+      "name": "WallHooks_West",
+      "position": [
+        -1.666,
+        1.55,
+        0.1
+      ],
+      "rotation_y_deg": 270.0,
+      "facing": "east(+X)",
+      "size_m": [
+        0.2688,
+        0.56,
+        0.896
+      ],
+      "bbox_gltf": {
+        "min": [
+          -1.8004,
+          1.55,
+          -0.348
+        ],
+        "max": [
+          -1.5316,
+          2.11,
+          0.548
+        ]
+      },
+      "behavior": "display",
+      "behavior_tags": [
+        "display"
+      ],
+      "source": "kenney/coatRack.glb (x2)",
+      "notes": "西墙墙钩，挂在床尾上方；校服挂钩留空。"
+    },
+    {
+      "name": "Stool_West",
+      "position": [
+        -1.55,
+        0.0,
+        -0.52
+      ],
+      "rotation_y_deg": 0.0,
+      "facing": "south(+Z)",
+      "size_m": [
+        0.3314,
+        0.453,
+        0.34
+      ],
+      "bbox_gltf": {
+        "min": [
+          -1.7157,
+          0.0,
+          -0.69
+        ],
+        "max": [
+          -1.3843,
+          0.453,
+          -0.35
+        ]
+      },
+      "behavior": "sit",
+      "behavior_tags": [
+        "sit"
+      ],
+      "source": "toolbench/stool.glb (1:1)",
+      "notes": "西墙木凳，位于床尾与房门之间。"
+    },
+    {
+      "name": "Books_Magazines",
+      "position": [
+        -1.66,
+        0.0,
+        -1.52
+      ],
+      "rotation_y_deg": 0.0,
+      "facing": "south(+Z)",
+      "size_m": [
+        0.219,
+        0.4185,
+        0.27
+      ],
+      "bbox_gltf": {
+        "min": [
+          -1.7695,
+          0.0,
+          -1.655
+        ],
+        "max": [
+          -1.5505,
+          0.4185,
+          -1.385
+        ]
+      },
+      "behavior": "read",
+      "behavior_tags": [
+        "read"
+      ],
+      "source": "goba/Books_Stack.glb + kenney/books.glb x2",
+      "notes": "西墙北角窄缝杂志堆/书堆，不挡隐藏柜。"
+    },
+    {
+      "name": "Plant_East",
+      "position": [
+        1.58,
+        0.62,
+        1.32
+      ],
+      "rotation_y_deg": 0.0,
+      "facing": "south(+Z)",
+      "size_m": [
+        0.1484,
+        0.4578,
+        0.169
+      ],
+      "bbox_gltf": {
+        "min": [
+          1.5058,
+          0.62,
+          1.2355
+        ],
+        "max": [
+          1.6542,
+          1.0778,
+          1.4045
+        ]
+      },
+      "behavior": "display",
+      "behavior_tags": [
+        "display"
+      ],
+      "source": "kenney/pottedPlant.glb (scale 0.70, rug green leaf)",
+      "notes": "梳妆台面窗边绿植，叶色用地毯绿。"
+    }
+  ],
+  "extra_nodes": [
+    {
+      "name": "Room_Shell",
+      "position": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        3.7,
+        2.56,
+        4.3
+      ],
+      "bbox_gltf": {
+        "min": [
+          -1.85,
+          -0.08,
+          -2.5
+        ],
+        "max": [
+          1.85,
+          2.48,
+          1.8
+        ]
+      },
+      "notes": "3.6x3.6m 房间壳体(地板/三面墙/押入れ后部)，无南墙无顶。"
+    },
+    {
+      "name": "Door_West",
+      "position": [
+        -1.775,
+        0.0,
+        -1.08
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        0.087,
+        2.0,
+        0.8
+      ],
+      "bbox_gltf": {
+        "min": [
+          -1.8185,
+          0.0,
+          -1.48
+        ],
+        "max": [
+          -1.7315,
+          2.0,
+          -0.68
+        ]
+      },
+      "notes": "西墙白色房门 0.80x2.00m，静态关闭。"
+    },
+    {
+      "name": "Rug_PinkBase",
+      "position": [
+        0.04,
+        0.0,
+        -0.16
+      ],
+      "rotation_y_deg": 0.0,
+      "size_m": [
+        1.2,
+        0.004,
+        2.08
+      ],
+      "bbox_gltf": {
+        "min": [
+          -0.56,
+          0.0,
+          -1.2
+        ],
+        "max": [
+          0.64,
+          0.004,
+          0.88
+        ]
+      },
+      "notes": "中央粉色满铺大地毯 1.20x2.08m。"
+    }
+  ],
+  "hidden_closet": {
+    "state_in_glb": "closed",
+    "coordinate_note": "open_offset 为 glTF 世界轴位移; 渲染/运行时按 closed_position + open_offset 设置节点。",
+    "opening": {
+      "x_min": -1.5,
+      "x_max": 0.1,
+      "y_min": 0.0,
+      "y_max": 2.02,
+      "width_m": 1.6,
+      "height_m": 2.02,
+      "revealed_width_after_open_m": 0.74
+    },
+    "parts": {
+      "HiddenCloset_ShelfFront": {
+        "closed_position": [
+          -1.1,
+          0.0,
+          -1.55
+        ],
+        "open_offset": [
+          0.0,
+          0.0,
+          0.55
+        ],
+        "motion": "pull_forward_south(+Z)",
+        "distance_m": 0.55
+      },
+      "HiddenCloset_ShelfSlide": {
+        "closed_position": [
+          -0.3,
+          0.0,
+          -1.55
+        ],
+        "open_offset": [
+          -0.74,
+          0.0,
+          -0.0
+        ],
+        "motion": "slide_west(-X)",
+        "distance_m": 0.74
+      },
+      "HiddenCloset_FusumaDoor": {
+        "closed_position": [
+          -0.7,
+          0.0,
+          -1.875
+        ],
+        "open_offset": [
+          1.6,
+          0.0,
+          -0.0
+        ],
+        "motion": "slide_east(+X)_into_wall_pocket",
+        "distance_m": 1.6
+      },
+      "HiddenCloset_Interior": {
+        "closed_position": [
+          -0.7,
+          0.0,
+          -2.19
+        ],
+        "open_offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "motion": "static"
+      }
+    }
+  },
+  "hotswap_anchors": [
+    {
+      "id": "cat_plush_5",
+      "item": 5,
+      "name": "#5 猫玩偶 (dresser top)",
+      "node": "Dresser_North",
+      "position": [
+        1.335,
+        0.77,
+        -1.58
+      ],
+      "rotation_y_deg": 0.0,
+      "surface": "dresser_top",
+      "clearance_m": 0.44,
+      "notes": "抽屉柜顶中央空位，尺寸约 0.55x0.40x0.45m；严禁用泰迪/兔子替代。"
+    },
+    {
+      "id": "turtle_pillow_1",
+      "item": 1,
+      "name": "#1 绿乌龟抱枕 (bed)",
+      "node": "Bed_Main",
+      "position": [
+        -1.22,
+        0.53,
+        0.12
+      ],
+      "rotation_y_deg": 0.0,
+      "surface": "bed_cover_top",
+      "clearance_m": 0.3,
+      "notes": "床头/床尾床品上表面，待 #1 绿乌龟抱枕入库后替换。"
+    },
+    {
+      "id": "handheld_19",
+      "item": 19,
+      "name": "#19 掌机 (desk north end)",
+      "node": "Desk_Study",
+      "position": [
+        1.26,
+        0.77,
+        -0.61
+      ],
+      "rotation_y_deg": -90.0,
+      "surface": "desk_top",
+      "clearance_m": 0.2,
+      "notes": "学习桌桌面北端空位，避让显示器与键盘。"
+    },
+    {
+      "id": "game_console_19",
+      "item": 19,
+      "name": "#19 游戏机 (desk south end)",
+      "node": "Desk_Study",
+      "position": [
+        1.26,
+        0.77,
+        0.4
+      ],
+      "rotation_y_deg": -90.0,
+      "surface": "desk_top",
+      "clearance_m": 0.18,
+      "notes": "学习桌桌面南端空位，近鼠标区。"
+    },
+    {
+      "id": "manga_tower_19",
+      "item": 19,
+      "name": "#19 漫画塔 (CD rack top)",
+      "node": "CD_Rack",
+      "position": [
+        1.38,
+        0.722,
+        1.65
+      ],
+      "rotation_y_deg": 180.0,
+      "surface": "cd_rack_top",
+      "clearance_m": 0.25,
+      "notes": "CD 架顶板 0.60x0.28m 空位，可放漫画塔/小物。"
+    },
+    {
+      "id": "oshiire_manga_19",
+      "item": 19,
+      "name": "#19 漫画 (oshiire interior shelf)",
+      "node": "HiddenCloset_Interior",
+      "position": [
+        -0.3,
+        0.8,
+        -2.05
+      ],
+      "rotation_y_deg": 0.0,
+      "surface": "interior_shelf_top",
+      "clearance_m": 0.35,
+      "notes": "押入れ收藏架右列上层空位，开柜后可热插拔漫画/收藏。"
+    },
+    {
+      "id": "oshiire_collectible_19",
+      "item": 19,
+      "name": "#19 收藏小物 (oshiire lower bay)",
+      "node": "HiddenCloset_Interior",
+      "position": [
+        -0.3,
+        0.22,
+        -2.0
+      ],
+      "rotation_y_deg": 0.0,
+      "surface": "interior_shelf_bay",
+      "clearance_m": 0.4,
+      "notes": "押入れ收藏架右列下层空位，预留游戏机/收藏品。"
+    }
+  ],
+  "self_built": [
+    {
+      "id": "hidden_closet_mechanism",
+      "name": "隐藏柜双书架前拉+横滑+襖拉门静态机关",
+      "nodes": [
+        "HiddenCloset_ShelfFront",
+        "HiddenCloset_ShelfSlide",
+        "HiddenCloset_FusumaDoor",
+        "HiddenCloset_Interior"
+      ]
+    },
+    {
+      "id": "green_oval_rug",
+      "name": "绿椭圆地毯 #9DBE7F",
+      "nodes": [
+        "Rug_GreenOval"
+      ]
+    },
+    {
+      "id": "cd_rack",
+      "name": "矮书架改 CD 架 + CD 盒贴图",
+      "nodes": [
+        "CD_Rack"
+      ]
+    },
+    {
+      "id": "pink_garland",
+      "name": "Nasha Bunting 改粉绕三面墙上沿",
+      "nodes": [
+        "Garland_Pink"
+      ]
+    }
+  ],
+  "item_placement_20": [
+    {
+      "item": 1,
+      "name": "床+粉色床品",
+      "status": "placed",
+      "nodes": [
+        "Bed_Main"
+      ],
+      "reserve": [
+        "turtle_pillow_1"
+      ],
+      "notes": "Kenney bedSingle x2，粉床品；#1 绿乌龟抱枕留空。"
+    },
+    {
+      "item": 2,
+      "name": "书架x2（隐藏柜门面）",
+      "status": "placed",
+      "nodes": [
+        "HiddenCloset_ShelfFront",
+        "HiddenCloset_ShelfSlide"
+      ],
+      "notes": "Kenney bookcaseOpen x2 放大并调高至 2.0m，浅木色；前拉+横滑机关。"
+    },
+    {
+      "item": 3,
+      "name": "百叶门衣柜",
+      "status": "placed",
+      "nodes": [
+        "Wardrobe_Louvered"
+      ],
+      "notes": "Kenney bookcaseClosedDoors x2，程序生成 512 百叶纹理。"
+    },
+    {
+      "item": 4,
+      "name": "抽屉柜",
+      "status": "placed",
+      "nodes": [
+        "Dresser_North"
+      ],
+      "notes": "Kenney sideTableDrawers 奶油漆面，顶面留空。"
+    },
+    {
+      "item": 5,
+      "name": "猫玩偶",
+      "status": "reserved_hotswap",
+      "nodes": [],
+      "reserve": [
+        "cat_plush_5"
+      ],
+      "notes": "未入库；不从泰迪/兔子凑数，锚点在 Dresser_North 顶部。"
+    },
+    {
+      "item": 6,
+      "name": "学习桌+电脑+转椅",
+      "status": "placed",
+      "nodes": [
+        "Desk_Study",
+        "Chair_Desk",
+        "PC_Setup"
+      ],
+      "notes": "GOBA 学习桌/转椅(紫)+Kenney 显示器键盘鼠标合并。"
+    },
+    {
+      "item": 7,
+      "name": "穿衣镜",
+      "status": "placed",
+      "nodes": [
+        "Mirror_Standing"
+      ],
+      "notes": "Toolbench mirror 1:1，高 1.625m。"
+    },
+    {
+      "item": 8,
+      "name": "CD架",
+      "status": "placed",
+      "nodes": [
+        "CD_Rack"
+      ],
+      "notes": "自建改造：Kenney 矮书架+512x256 CD 盒脊背图集。"
+    },
+    {
+      "item": 9,
+      "name": "梳妆台（窗下低柜）",
+      "status": "placed",
+      "nodes": [
+        "Vanity_Table",
+        "Mirror_Standing"
+      ],
+      "notes": "备选组合 Kenney 矮抽屉桌+Toolbench 立镜；台面台灯/绿植。"
+    },
+    {
+      "item": 10,
+      "name": "窗+粉窗帘",
+      "status": "placed",
+      "nodes": [
+        "Window_East",
+        "Curtain_Pink"
+      ],
+      "notes": "Kenney 推拉窗 + Nasha Curtain_Set 减面到 1500-2000 三角面改粉。"
+    },
+    {
+      "item": 11,
+      "name": "绿椭圆地毯",
+      "status": "placed",
+      "nodes": [
+        "Rug_GreenOval"
+      ],
+      "notes": "自建极简椭圆棱柱，地毯绿 #9DBE7F，叠放于粉色地毯。"
+    },
+    {
+      "item": 12,
+      "name": "紫圆坐垫",
+      "status": "placed",
+      "nodes": [
+        "Pouf_Purple"
+      ],
+      "notes": "GOBA Pouf_Round 改坐垫紫 #9A7BC0。"
+    },
+    {
+      "item": 13,
+      "name": "沙发",
+      "status": "placed",
+      "nodes": [
+        "Sofa_Main"
+      ],
+      "notes": "Toolbench sofa_2 改少女粉/奶油，置南侧西段。"
+    },
+    {
+      "item": 14,
+      "name": "台灯",
+      "status": "placed",
+      "nodes": [
+        "Lamp_Main"
+      ],
+      "notes": "Toolbench table_lamp 1:1，暖色灯罩，置梳妆台。"
+    },
+    {
+      "item": 15,
+      "name": "粉色花环（三面墙上沿）",
+      "status": "placed",
+      "nodes": [
+        "Garland_Pink"
+      ],
+      "notes": "Nasha Bunting x6 改粉，绕北/东/西墙上沿。"
+    },
+    {
+      "item": 16,
+      "name": "书堆/杂志堆",
+      "status": "placed",
+      "nodes": [
+        "Books_Magazines"
+      ],
+      "notes": "GOBA Books_Stack + Kenney 书堆，置西墙北角。"
+    },
+    {
+      "item": 17,
+      "name": "墙钩+木凳（西墙）",
+      "status": "placed",
+      "nodes": [
+        "WallHooks_West",
+        "Stool_West"
+      ],
+      "notes": "Kenney coatRack x2 + Toolbench stool；校服挂位留空。"
+    },
+    {
+      "item": 18,
+      "name": "绿植（窗边）",
+      "status": "placed",
+      "nodes": [
+        "Plant_East"
+      ],
+      "notes": "Kenney pottedPlant 改地毯绿，置梳妆台窗边。"
+    },
+    {
+      "item": 19,
+      "name": "游戏机/掌机/漫画塔等小物",
+      "status": "reserved_hotswap",
+      "nodes": [],
+      "reserve": [
+        "handheld_19",
+        "game_console_19",
+        "manga_tower_19",
+        "oshiire_manga_19",
+        "oshiire_collectible_19"
+      ],
+      "notes": "全部留规范锚点，未用无关小物凑数。"
+    },
+    {
+      "item": 20,
+      "name": "隐藏柜内收藏架",
+      "status": "placed",
+      "nodes": [
+        "HiddenCloset_Interior"
+      ],
+      "notes": "Kenney 矮架 x4 叠放为押入れ收藏架，留空待 #19。"
+    }
+  ],
+  "validation_summary": {
+    "glb_path": "D:\\build\\kirino-room\\out\\kirino_room_v1.glb",
+    "glb_bytes": 1187328,
+    "glb_sha256": "373f775896d6e23fbc38d92f40c003c49eca2f66a9a581b079f37221a1ead888",
+    "embedded_textures": {
+      "count": 4,
+      "max_width": 1024,
+      "max_height": 1024,
+      "sizes": {
+        "Mat_WoodFloorTex": "1024x1024",
+        "Mat_WallPlasterTex": "1024x512",
+        "Mat_LouverTex": "512x512",
+        "Mat_CDBoxTex": "512x256"
+      }
+    }
+  }
+}

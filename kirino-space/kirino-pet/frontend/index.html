@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>高坂桐乃桌宠 · 连接设置</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 12px;
+      background: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+    }
+    .card {
+      background: rgba(255, 253, 249, 0.96);
+      border: 2px solid #f472b6;
+      border-radius: 22px;
+      padding: 18px 20px;
+      box-shadow: 0 14px 34px rgba(15, 23, 42, 0.18);
+      color: #334155;
+      width: 100%;
+      max-width: 330px;
+    }
+    h1 { font-size: 16px; margin: 0 0 6px; color: #db2777; }
+    p { font-size: 12px; margin: 0 0 12px; line-height: 1.55; color: #64748b; }
+    label { display: block; font-size: 11px; font-weight: 700; color: #334155; margin-bottom: 5px; }
+    input {
+      width: 100%;
+      padding: 9px 11px;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 12px;
+      font-size: 12px;
+      color: #0f172a;
+      outline: none;
+    }
+    input:focus { border-color: #f472b6; }
+    .err {
+      margin-top: 8px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      background: #fff1f2;
+      color: #be123c;
+      font-size: 11px;
+      font-weight: 600;
+      display: none;
+    }
+    .actions { margin-top: 12px; display: flex; gap: 8px; }
+    button {
+      flex: 1;
+      border: none;
+      background: #ec4899;
+      color: white;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 9px 14px;
+      border-radius: 12px;
+      cursor: pointer;
+    }
+    button:hover { background: #db2777; }
+    .hint { margin-top: 10px; font-size: 11px; color: #94a3b8; line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <div class="card" data-pet-interactive="true">
+    <h1>🌸 高坂桐乃桌宠</h1>
+    <p id="status">首次使用请输入你自建的桐乃小屋地址，保存后将自动记住并在本机生效。</p>
+    <form id="setupForm">
+      <label for="serverUrl">桐乃小屋网址（HTTPS 或本机地址）</label>
+      <input
+        id="serverUrl"
+        type="url"
+        required
+        placeholder="例如 https://your-kirino-space.example.com 或 http://127.0.0.1:3918"
+      />
+      <div id="errBox" class="err"></div>
+      <div class="actions">
+        <button type="submit">连接并进入桌宠</button>
+      </div>
+    </form>
+    <div class="hint">
+      提示：此通用版不含任何私人服务器地址与 API Key，所有配置仅保存在本机。
+    </div>
+  </div>
+  <script>
+    (function () {
+      const invoke = window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
+      const input = document.getElementById("serverUrl");
+      const errBox = document.getElementById("errBox");
+      const status = document.getElementById("status");
+      const form = document.getElementById("setupForm");
+
+      function showErr(msg) {
+        errBox.textContent = msg;
+        errBox.style.display = msg ? "block" : "none";
+      }
+
+      function normalizeTarget(raw) {
+        const clean = String(raw || "").trim().replace(/\/+$/, "");
+        if (!/^https?:\/\/[^/\s]+/i.test(clean)) return "";
+        return clean;
+      }
+
+      function go(baseUrl) {
+        status.textContent = "正在连接桐乃小屋……";
+        const sep = baseUrl.includes("?") ? "&" : "?";
+        location.href = baseUrl.includes("mode=") ? baseUrl : baseUrl + sep + "mode=pet";
+      }
+
+      if (typeof invoke === "function") {
+        invoke("load_local_config")
+          .then(function (cfg) {
+            const saved = normalizeTarget(cfg && cfg.serverUrl);
+            if (saved) {
+              input.value = saved;
+              go(saved);
+            }
+          })
+          .catch(function () {});
+      }
+
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        showErr("");
+        const target = normalizeTarget(input.value);
+        if (!target) {
+          showErr("请输入有效的 http:// 或 https:// 网址");
+          return;
+        }
+        if (typeof invoke === "function") {
+          invoke("save_local_config", { patch: { serverUrl: target } })
+            .then(function () {
+              go(target);
+            })
+            .catch(function (err) {
+              showErr("保存失败：" + String(err || "未知错误"));
+            });
+        } else {
+          go(target);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

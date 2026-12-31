@@ -1,6 +1,9 @@
 # Secrets & live runtime configs (NEVER commit!)
 .env
+.env.*
 *.env
+!.env.example
+!kirino-space/.env.example
 config/config.json
 local/minimax-tts.json
 local/siliconflow-tts.json
@@ -27,3 +30,15 @@ __pycache__/
 *.tmp
 node_modules/
 .DS_Store
+._*
+
+# Kirino Space & Desktop Pet build outputs / self-hosted private models
+kirino-space/.next/
+kirino-space/.swc/
+kirino-space/.backups/
+kirino-space/data/
+kirino-space/tsconfig.tsbuildinfo
+kirino-space/public/vrm/*.vrm
+kirino-space/kirino-pet/target/
+kirino-space/kirino-pet/gen/
+kirino-space/kirino-pet/permissions/

@@ -1,10 +1,17 @@
-# Kirino QQ Bot · 高坂桐乃 QQ 陪伴机器人
+# Kirino QQ Bot · 高坂桐乃 QQ 陪伴机器人 + 3D 桐乃小屋 & 双端桌宠
 
-基于 Aurabot 和 OneBot v11 的中文 QQ 机器人。桐乃可以在群里接话、聊番、读图和听语音，也能在私聊里续接之前的话题。群友档案按群和发言人分开，主人手账只用于核验后的主人私聊。
+基于 Aurabot 和 OneBot v11 的中文 QQ 机器人，现已合并 **3D 桐乃小屋（Kirino Space）** 与 **Mac / Windows 双端透明穿透桌宠客户端（Kirino Pet）**，实现 QQ 与小屋/桌宠的双向隔离记忆互通。
 
-**当前版本** · 对话 7.1.5 · 感知 1.2.6 · 日报 2.1.1 · 人设 1.0.8
+> ### 📢 更新公告（2026-12-31 · `v7.1.5` + 桐乃小屋 & 桌宠 `v0.1.0`）
+> - **一体化合并**：桐乃小屋网页端（`kirino-space/`）与 Mac / Windows 双端桌宠外壳（`kirino-space/kirino-pet/`）已正式合并入本仓库，完整变更见 [CHANGELOG.md](CHANGELOG.md)。
+> - **QQ ↔ 桐乃小屋双向记忆桥**：同机回环（`127.0.0.1`）私有通道同步，严格按 QQ 号/作用域隔离（主人私聊仅主人可见，普通群友仅见本人私聊，绝不串台/不泄露第三方群消息）。
+> - **透明穿透桌宠 + 置顶/沉底**：支持无边框透明、空白区鼠标穿透、头顶防遮挡漫画气泡、系统托盘与 **窗口置顶 / 普通 / 沉底** 三档层级切换，一键展开 3D 完整房间 v2。
+> - **自带 API（BYOK）与手动「看屏幕吐槽」**：支持 DeepSeek / 硅基流动 / 本机 Ollama / OpenAI 兼容接口（云端零模型扣费，Key 仅存本机）；手动「看看我屏幕」强制仅在自带 API 视觉档可用，截图直发用户自配视觉模型、绝不上传小屋服务器。
+> - **成品下载**：通用公开版双端桌宠安装包（macOS arm64 DMG + Windows x64 安装包与免安装版，首次启动手填你自建的小屋网址，不含任何私人地址）请前往本仓库 [GitHub Releases](https://github.com/secondt732-source/kirino-qqbot-blueprint/releases) 下载；角色 VRM 模型因作者许可边界不随公开仓分发，见 [VRM 放置说明](kirino-space/public/vrm/README.md)。
 
-本仓库提供六个用户模块、脱敏人设、配置示例和部署脚本。生产宿主另有定制，部署前请核对 [运行快照](SNAPSHOT.md) 和 [部署与恢复](docs/deployment-operations.md)。私有配置、聊天记录和运行数据不随仓库分发。
+**当前版本** · 对话 7.1.5 · 感知 1.2.6 · 日报 2.1.1 · 人设 1.0.8 · 桐乃小屋 & 桌宠 0.1.0
+
+本仓库提供六个 QQ 机器人模块、3D 桐乃小屋与双端桌宠脱敏源码、脱敏人设、配置示例和部署脚本。生产宿主另有定制，部署前请核对 [运行快照](SNAPSHOT.md) 和 [部署与恢复](docs/deployment-operations.md)。私有配置、定制 VRM 模型、聊天记录和运行数据不随仓库分发。
 
 ---
 
@@ -53,9 +60,16 @@ flowchart TB
 
 ```text
 kirino-qqbot-blueprint/
-├── README.md                              # 本文档（架构 + 从零重构指南）
+├── README.md                              # 本文档（更新公告 + 架构 + 从零重构指南）
+├── CHANGELOG.md                           # 版本更新日志
 ├── requirements.txt                       # Python 渲染依赖 (typst 0.15.2 / Pillow / jieba / wordcloud)
-├── .gitignore                             # 强防误提交密钥与运行时数据
+├── .gitignore                             # 强防误提交密钥、私有 VRM 与运行时数据
+├── kirino-space/                          # 3D 桐乃小屋（房间 v2 / 桌宠模式 / BYOK / QQ 记忆桥）
+│   ├── README.md                          # 小屋与桌宠自部署指南
+│   ├── .env.example                       # 小屋环境变量模板（脱敏）
+│   ├── public/vrm/README.md               # 自备 VRM 1.0 角色模型放置说明
+│   ├── src/                               # Next.js + Three.js + three-vrm 源码与记忆桥 API
+│   └── kirino-pet/                        # Mac + Windows 双端透明穿透桌宠外壳（Tauri v2，通用版）
 ├── scripts/
 │   └── install.sh                         # Ubuntu 一键安装依赖与部署全部模块脚本
 ├── config/
