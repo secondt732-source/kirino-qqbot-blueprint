@@ -9,7 +9,7 @@ const { version } = JSON.parse(readFileSync(new URL("./module.json", import.meta
 const files = [
   "behavior", "deai", "relationship", "memory-ctl", "group-eq", "circadian",
   "life-memory", "bond",
-  "reconnect-catchup", "kirino-space-invite", "health-cmd", "typing-presence",
+  "reconnect-catchup", "kirino-space-invite", "kirino-space-memory", "health-cmd", "typing-presence",
   "cold-war",
   "profile-learner", "memory-pack", "kirino-expressions", "private-reasoning",
   "fidelity-review", "media-guard", "impression", "time-windows", "voice-tail", "voice-replies", "interaction-events", "token-optimizer",
@@ -194,6 +194,11 @@ export default {
     circadian = add("circadian", "circadian", "registerCircadian", lifeMem);
     add("reconnect-catchup", "reconnect-catchup", "registerReconnectCatchup");
     add("kirino-space-invite", "kirino-space-invite", "registerKirinoSpaceInvite");
+    registry.start("kirino-space-memory", (child) => {
+      const module = modules.get("kirino-space-memory");
+      if (module.status === "rejected") throw module.reason;
+      return module.value.registerKirinoSpaceMemoryBridge(child, { store });
+    });
     add("health-cmd", "health-cmd", "registerHealthCmd");
     coldWar = add("cold-war", "cold-war", "registerColdWar", { interactions });
     add("impression", "impression", "registerImpression", { bond, relationship: rel, replyMode: circadian?.replyMode, interactions, coldWar });

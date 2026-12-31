@@ -81,7 +81,7 @@ test("registerKirinoSpaceInvite issues one-time invite code and enforces cooldow
         json: async () => ({
           ok: true,
           code: "KRN-TEST01",
-          replyText: "一次性注册邀请码：【KRN-TEST01】去 https://kirinokoya.com 注册吧！",
+          replyText: "一次性注册邀请码：【KRN-TEST01】去 https://example.com 注册吧！",
         }),
       };
     },
