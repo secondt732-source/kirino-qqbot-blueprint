@@ -160,7 +160,7 @@ export default {
     const interactions = api.config().ext?.["kirino-chat"]?.interactionRoutingEnabled === false ? undefined :
       add("interaction-events", "interaction-events", "registerInteractionEvents", { coldWar: () => coldWar });
     const rel = add("relationship", "relationship", "registerRelationship", {
-      interactions,
+      interactions, prior: rhythm?.prior,
       readRepair: interactions ? (chatId, uid) => bond?.repairView(chatId, uid) : undefined,
       readBondScore: (chatId, uid) => bond?.familiarityScore?.(chatId, uid),
     });

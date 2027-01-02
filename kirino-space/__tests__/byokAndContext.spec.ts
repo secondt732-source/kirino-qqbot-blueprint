@@ -147,6 +147,27 @@ describe("BYOK context & turn-sync zero-cloud-cost APIs", () => {
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
+  test("BYOK follow-ups use receipts only and stale login replies stay out of storage", async () => {
+    const headers = { cookie: `kirino_token=${userToken}` };
+    const chat = { userText: "蓝色和绿色", assistantText: "[neutral] 我挑海蓝色。" };
+    const post = async (handler: any, body: any) => {
+      const mock = createMockRes();
+      await handler({ method: "POST", headers, body }, mock.res);
+      return mock;
+    };
+    const initial = (await post(contextHandler, { query: "蓝色和绿色" })).getBody();
+    expect((await post(turnSyncHandler, { ...chat, scope: "changed" })).getStatus()).toBe(409);
+    const saved = (await post(turnSyncHandler, { ...chat, scope: initial.scope })).getBody();
+    expect(saved.receipt).toBeTruthy();
+    const follow = { query: "为什么", receipts: [saved.receipt] };
+    const ctx = (await post(contextHandler, follow)).getBody();
+    expect(ctx.receipts).toEqual(follow.receipts);
+    expect(ctx.systemPrompt).toContain("【这次】");
+    expect(JSON.stringify(ctx)).not.toContain("海蓝色");
+    expect((await post(contextHandler, { ...follow, mode: "vision" })).getBody().receipts).toEqual([]);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
   test("byokConfig helpers normalize URLs and gate vision cleanly", () => {
     expect(normalizeChatCompletionsUrl("https://api.deepseek.com")).toBe("https://api.deepseek.com/v1/chat/completions");
     expect(normalizeChatCompletionsUrl("https://api.deepseek.com/v1")).toBe("https://api.deepseek.com/v1/chat/completions");

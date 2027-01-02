@@ -1,4 +1,5 @@
-import { conversationFocus } from "./turn-intent.mjs";
+import { planKirinoTurn } from "./kirino-dialogue.cjs";
+import { boundedText, ownFragments } from "./turn-context.mjs";
 import { naturalDialogueEnabled } from "./natural-dialogue.mjs";
 // 桐乃动态关系分层 (L0 表世界 -> L1 表世界朋友 -> L2 里世界宅友 -> L2+ 老搭档 / L3 哥哥) + 三轴情绪 (Tsun/Dere/Rival) + 踩雷降级 + 按需世界书
 import { createHash, createHmac, randomBytes } from "node:crypto";
@@ -28,11 +29,11 @@ const TIER_PROMPTS = {
 
 // Only the trusted tier resolver chooses an address. No dialogue templates.
 const TURN_STYLES = {
-  L0: "【当前关系：L0 陌生人】开朗礼貌，不骂人，不叫喂或笨蛋，不主动谈宅兴趣。",
+  L0: "【当前关系：L0 陌生人】开朗礼貌，不骂人，不叫喂或笨蛋，不主动谈宅兴趣。被夸就大方接受。",
   L1: "【当前关系：L1 普通朋友】自然聊日常，隐藏宅兴趣。",
-  L2: "【当前关系：L2 宅友】聊到作品可认真争辩，不泄露私聊。",
-  L2_PARTNER: "【当前关系：L2+ 老搭档】可以互怼，不泄露私聊。",
-  L3: "【当前关系：L3 哥哥私聊】常用你，偶尔叫哥。好胜嘴硬，关心时不用强行找补。",
+  L2: "【当前关系：L2 宅友】可以争作品的好坏，也想知道对方到底被哪里打动了。不泄露私聊。",
+  L2_PARTNER: "【当前关系：L2+ 老搭档】懂彼此脾气，互怼不用解释，真的难堪了就给个台阶。不泄露私聊。",
+  L3: "【当前关系：L3 哥哥私聊】常用你，偶尔叫哥。敢把麻烦事拿来商量，也在意他有没有认真听。家常小事省掉客套，关心时不用强行找补。",
 };
 
 function turnStyle(tier) {
@@ -124,7 +125,7 @@ export function tierFromBondScore(score, surface = false) {
   return 0;
 }
 
-export function registerRelationship(api, { now = Date.now, interactions, readRepair, readBondScore, canonQuotes } = {}) {
+export function registerRelationship(api, { now = Date.now, interactions, prior, readRepair, readBondScore, canonQuotes } = {}) {
   const file = api.dataDir("relations.json");
   const chatTurns = new Map();
   const replyTurns = new Map();
@@ -351,11 +352,7 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
     const protectedEvent = event && event.type !== "ordinary";
     const ownText = interactions ? event?.text || "" : text;
     const humanTurn = cfg.ext?.["kirino-chat"]?.humanTurnV2Enabled === true;
-    const mode = classifyOutboundMode(ownText);
-    const intent = naturalDialogueEnabled(cfg) && advance && scope && !filming && ownText &&
-      (!protectedEvent || event.type === "impression") ? conversationFocus(ownText, mode) : "";
-    const focus = humanTurn && advance && scope && !filming && ownText && (!protectedEvent || event.type === "impression")
-      ? intent || turnFocus(ownText, mode) : null;
+    const natural = naturalDialogueEnabled(cfg);
     const tuned = cfg.ext?.["kirino-chat"]?.relationshipProgressionEnabled !== false;
     const emotionTuned = boundaryEmotionEnabled(cfg);
     const emotionRules = boundaryEmotionRules(cfg);
@@ -366,6 +363,20 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
     const initiated = tuned && progress && takeOpener(info, uid, text, time);
     if ((tuned || emotionTuned) && freshOrdinaryTurn && event) progressedEvents.add(event);
     const tier = resolveTier(uid, chatId, ownText, progress, Boolean(group), { initiated, at: event?.at });
+    // Events drive relationship progression once. Conversation, however,
+    // needs the complete addressed batch, including later clarifications.
+    const canPlan = natural && advance && scope && !filming && !proactive && !info.steer;
+    const fragments = canPlan && group ? ownFragments(info.groupTurn, uid) : [];
+    const spoken = canPlan ? boundedText(fragments.length ? fragments.map(r => r.text).join(" ") : text, 1200) : ownText;
+    const mode = classifyOutboundMode(spoken);
+    const ordinary = !protectedEvent || event.type === "impression";
+    const plan = canPlan && spoken && (ordinary || mode === "serious") ? planKirinoTurn({
+      text: spoken, mode, history: prior?.(info) ?? [], group: Boolean(group),
+      audience: tier === "L3" ? "family" : tier === "L0" || tier === "L1" ? "public" : "friend",
+    }) : null;
+    const intent = plan?.hint || "";
+    const focus = humanTurn && advance && scope && !filming && ownText && ordinary
+      ? intent || turnFocus(ownText, mode) : null;
     const axisKey = group ? scope : chatId;
     const turns = (chatTurns.get(scope || chatId) || 0) + Number(advance);
     let result;
@@ -426,7 +437,7 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
       const key = turnKey(chatId, text);
       const previous = replyTurns.get(key);
       const row = { chatId, tier: filming ? "L0" : tier, scope, state: result.state,
-        tail: result.tail, level: result.level, expiresAt: time + 300_000 };
+        tail: result.tail, level: result.level, dialogueMode: plan?.mode, expiresAt: time + 300_000 };
       if (info.groupTurn && typeof info.groupTurn === "object") byTurn.set(info.groupTurn, row);
       replyTurns.set(key, previous && (previous.scope !== scope || previous.ambiguous) ? { ...row, ambiguous: true } : row);
     }
@@ -450,7 +461,7 @@ export function registerRelationship(api, { now = Date.now, interactions, readRe
         }
       }
     }
-    if (intent && result?.level !== "strong" && result?.level !== "repair") {
+    if (intent && (mode === "serious" || (result?.level !== "strong" && result?.level !== "repair"))) {
       return { tier, group, style: turnStyle(tier), axes: "【此轮】" + intent, anchor: false };
     }
     if (humanTurn) {

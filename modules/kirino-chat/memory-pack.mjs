@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { groupDeliveryTarget, groupPromptTarget } from "./turn-context.mjs";
+import { boundedText, groupDeliveryTarget, groupPromptTarget, ownFragments } from "./turn-context.mjs";
 import { activeFact, DAY, groupScope, memberScope, memoryMetadata, normalizedText, promptSpeaker, scopeType } from "./memory-scope.mjs";
 import { beijingDay, promiseDue, PRIORITY_COUNT, PRIORITY_VALUE_LIMIT, safeDisplayName, safeMemoryText } from "./profile-learner.mjs";
 import { activeProfileFact, factText, profileLearningEnabled, strictProfileAlias, strictProfileText } from "./profile-facts.mjs";
@@ -324,8 +324,9 @@ export function registerMemoryPack(api, { store, relationship, bond, lore, slang
     const frozen = scope && store.control(scope).frozenAt;
     const profile = scope && !frozen && !optedOut ? store.entries(scope) : null;
     const mixed = group && uid && triggers.some(row => String(row?.uid) !== uid);
-    const query = (mixed ? triggers.filter(row => String(row.uid) === uid).map(row => row.text).join(" ")
-      : String(info.queryText || "")).trim().slice(0, 320);
+    const isolate = mixed || (group && Number.isFinite(info.groupTurn?.continuityPivotAt));
+    const query = boundedText(isolate ? ownFragments(info.groupTurn, uid).map(row => row.text).join(" ")
+      : info.queryText, 320);
     const filming = Boolean(replyMode?.(chat, info.senderId)?.filming);
     const prepared = ambiguous ? { tier: "L0" } :
       relationship.prepare(info, frozen ? "" : query, Boolean(scope && query && !frozen), { filming });

@@ -170,6 +170,9 @@ ensureColumn("adoptions", "room_state_json", "TEXT NOT NULL DEFAULT '{}'");
 ensureColumn("events_log", "meta_json", "TEXT NOT NULL DEFAULT '{}'");
 ensureColumn("kirino_prompt_cache", "slot_bucket", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("kirino_prompt_cache", "role_tag", "TEXT NOT NULL DEFAULT ''");
+// Only completed, acknowledged turns get receipts. No backfill of old chats or screen descriptions.
+ensureColumn("kirino_chat_turns", "receipt", "TEXT");
+db.exec("CREATE INDEX IF NOT EXISTS idx_kturn_receipt ON kirino_chat_turns(qq, receipt) WHERE receipt IS NOT NULL");
 
 export const CLOSET_UNLOCK_AFFECTION = 30;
 
@@ -357,17 +360,26 @@ export function getAuthToken(req: NextApiRequest): string {
  * `Authorization: Bearer server-managed` 盖住真实登录态），同时兼容自动化测试的 Bearer token。
  */
 export function getRequestSessionQq(req: NextApiRequest): string | null {
+  return getChatSession(req)?.qq ?? null;
+}
+
+export function getChatSession(req: NextApiRequest) {
+  // A delayed BYOK reply must not be synced into a different session after account switching.
+  const session = (qq: string, token: string) => ({
+    qq,
+    scope: crypto.createHash("sha256").update("kirino-dialogue:" + token).digest("hex"),
+  });
   const cookies = parseCookies(req);
   if (cookies.kirino_token) {
     const fromCookie = getSessionQq(cookies.kirino_token);
-    if (fromCookie) return fromCookie;
+    if (fromCookie) return session(fromCookie, cookies.kirino_token);
   }
   const auth = req.headers.authorization || "";
   if (auth.startsWith("Bearer ")) {
     const bearer = auth.slice(7).trim();
     if (bearer && bearer !== "server-managed") {
       const fromBearer = getSessionQq(bearer);
-      if (fromBearer) return fromBearer;
+      if (fromBearer) return session(fromBearer, bearer);
     }
   }
   return null;
@@ -495,7 +507,7 @@ export function saveEmotionRow(qq: string, state: EmotionState) {
 }
 
 function slotBucketAt(nowMs: number): string {
-  return `${beijingDay(nowMs)}:${getBeijingSlot(beijingHour(nowMs)).id}`;
+  return `dialogue2:${beijingDay(nowMs)}:${getBeijingSlot(beijingHour(nowMs)).id}`;
 }
 
 export function refreshPromptCache(qq: string, providedRow?: any, nowMs = Date.now()) {
@@ -520,7 +532,9 @@ export function refreshPromptCache(qq: string, providedRow?: any, nowMs = Date.n
     isAdmin,
     nowMs
   );
-  const recentRows = getRecentNonChatEventsWithMeta(qq, 12);
+  // Only fresh events can be phrased as “刚才”. Older milestones live in long-term memory.
+  const recentRows = getRecentNonChatEventsWithMeta(qq, 12)
+    .filter((event: any) => nowMs - event.created_at < 30 * 60_000);
   const l2Text = buildL2EventSummary(
     recentRows.map((ev: any) => ({
       type: String(ev.type || ""),
@@ -558,6 +572,7 @@ export function getOrRefreshPromptCache(qq: string, nowMs = Date.now()) {
     cached &&
     cached.l1_text &&
     cached.slot_bucket === expectedBucket &&
+    nowMs - cached.updated_at < 5 * 60_000 &&
     cached.role_tag === expectedRole
   ) {
     return {

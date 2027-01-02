@@ -2,6 +2,8 @@
 
 基于 Aurabot 和 OneBot v11 的中文 QQ 机器人，现已合并 **3D 桐乃小屋（Kirino Space）** 与 **Mac / Windows 双端透明穿透桌宠客户端（Kirino Pet）**，实现 QQ 与小屋/桌宠的双向隔离记忆互通。
 
+> **对话 7.2.0** · QQ、小屋和桌宠共用角色与接话逻辑。只把已确认的前文用于短期续聊，能区分夸作品、转述、改口和明确求助。[对话设计与离线验证](docs/persona-regression.md#720-多轮接话)
+
 > ### 📢 更新公告（2026-12-31 · `v7.1.5` + 桐乃小屋 & 桌宠 `v0.1.0`）
 > - **一体化合并**：桐乃小屋网页端（`kirino-space/`）与 Mac / Windows 双端桌宠外壳（`kirino-space/kirino-pet/`）已正式合并入本仓库，完整变更见 [CHANGELOG.md](CHANGELOG.md)。
 > - **QQ ↔ 桐乃小屋双向记忆桥**：同机回环（`127.0.0.1`）私有通道同步，严格按 QQ 号/作用域隔离（主人私聊仅主人可见，普通群友仅见本人私聊，绝不串台/不泄露第三方群消息）。
@@ -9,7 +11,7 @@
 > - **自带 API（BYOK）与手动「看屏幕吐槽」**：支持 DeepSeek / 硅基流动 / 本机 Ollama / OpenAI 兼容接口（云端零模型扣费，Key 仅存本机）；手动「看看我屏幕」强制仅在自带 API 视觉档可用，截图直发用户自配视觉模型、绝不上传小屋服务器。
 > - **成品下载**：通用公开版双端桌宠安装包（macOS arm64 DMG + Windows x64 安装包与免安装版，首次启动手填你自建的小屋网址，不含任何私人地址）请前往本仓库 [GitHub Releases](https://github.com/secondt732-source/kirino-qqbot-blueprint/releases) 下载；角色 VRM 模型因作者许可边界不随公开仓分发，见 [VRM 放置说明](kirino-space/public/vrm/README.md)。
 
-**当前版本** · 对话 7.1.5 · 感知 1.2.6 · 日报 2.1.1 · 人设 1.0.8 · 桐乃小屋 & 桌宠 0.1.0
+**当前版本** · 对话 7.2.0 · 感知 1.2.6 · 日报 2.1.1 · 人设 1.0.8 · 桐乃小屋 & 桌宠 0.1.0
 
 本仓库提供六个 QQ 机器人模块、3D 桐乃小屋与双端桌宠脱敏源码、脱敏人设、配置示例和部署脚本。生产宿主另有定制，部署前请核对 [运行快照](SNAPSHOT.md) 和 [部署与恢复](docs/deployment-operations.md)。私有配置、定制 VRM 模型、聊天记录和运行数据不随仓库分发。
 
@@ -41,7 +43,7 @@ flowchart TB
   end
 
   subgraph Core["6 个用户模块"]
-    KC["kirino-chat v7.1.5 · 对话与关系"]
+    KC["kirino-chat v7.2.0 · 对话与关系"]
     KP["kirino-perception v1.2.6 · 多模态与作品资料"]
     MEM["memory v1.1.6 · 分域记忆与健康总览"]
     GD["group-daily v2.1.1 · 群日报与话题摘要"]
@@ -88,7 +90,7 @@ kirino-qqbot-blueprint/
 ├── tools/
 │   └── kirino-panel-launcher.example.sh   # macOS 一键拉起 SSH 隧道 + 真假掉线探测 + 重启脚本模板
 └── modules/                               # 全部 6 个生产运行模块完整源码
-    ├── kirino-chat/                       # 核心大脑 v7.1.5
+    ├── kirino-chat/                       # 核心大脑 v7.2.0
     ├── kirino-perception/                 # 多模态与公开作品资料
     ├── memory/                            # SQLite 与健康总览
     ├── group-daily/                       # 杂志级群聊深度日报 v2.1.1

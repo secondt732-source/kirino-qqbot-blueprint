@@ -894,7 +894,7 @@ export function KirinoSpaceHud({
       const emotion = tagMatch ? tagMatch[1].toLowerCase() : "surprised";
       reactTo(emotion, "peaceSign.vrma");
       showBubble(reply, "chat", 12000);
-      await syncKirinoTurn("看看我屏幕", reply, "byok-vision").catch(() => {});
+      await syncKirinoTurn("看看我屏幕", reply, "byok-vision", ctx.scope).catch(() => {});
     } catch (err: any) {
       showBubble(String(err?.message || "截屏吐槽失败啦，请检查权限和视觉模型设置"), "interact", 8000);
     } finally {
@@ -1005,6 +1005,7 @@ export function KirinoSpaceHud({
       try {
         window.localStorage.setItem("kirino_has_account", "1");
       } catch {}
+      clearCurrentChat();
       setAuthenticated(true);
       setInputPassword("");
       setInputConfirmPassword("");
@@ -1033,7 +1034,15 @@ export function KirinoSpaceHud({
     }
   }
 
+  function clearCurrentChat() {
+    lastChatUserMsgRef.current = "";
+    recordedChatReplyRef.current = "";
+    setChatInput("");
+    bot.setMessageList([]);
+  }
+
   async function handleLogout() {
+    clearCurrentChat();
     roomRef.current++;
     viewer?.cancelPendingVrm();
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});

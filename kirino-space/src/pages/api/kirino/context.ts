@@ -1,7 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from "next";
+import { confirmedHistory } from "@/server/kirinoTurns";
 import { findForbiddenByokField } from "@/server/byokGuard";
 import { buildKirinoTurnContext } from "@/server/kirinoContext";
-import { formatAdoption, getAdoption, getRequestSessionQq } from "@/server/kirinoDb";
+import { formatAdoption, getAdoption, getChatSession } from "@/server/kirinoDb";
 
 /**
  * BYOK「云端递上下文」接口
@@ -16,8 +17,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
 
-  const qq = getRequestSessionQq(req);
-  if (!qq) {
+  const session = getChatSession(req);
+  if (!session) {
     res.status(401).json({ ok: false, error: "请先登录桐乃小屋后再获取上下文" });
     return;
   }
@@ -35,7 +36,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const query = String(req.body?.query || "").trim().slice(0, 240);
   const mode = req.body?.mode === "vision" ? "vision" : "chat";
 
+  const { qq, scope } = session;
+  const history = mode === "vision" ? [] : confirmedHistory(session, "byok-chat", req.body?.receipts);
   const built = await buildKirinoTurnContext({
+    history,
     qq,
     query,
     mode,
@@ -55,6 +59,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     ok: true,
     mode,
     systemPrompt: built.systemPrompt,
+    scope,
+    receipts: history.map((turn) => turn.id),
     stats: built.stats,
     tier: built.tier,
     slot: built.slot,

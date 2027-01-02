@@ -198,3 +198,46 @@ test("low impression cannot revive silence or flatten a serious answer", t => {
   assert.equal(downshiftBrotherAddress("谢谢哥哥，你是我亲哥！"), "谢谢你，你是我的朋友！");
   assert.equal(downshiftBrotherAddress("电影里，他哥哥说了，哥斯拉来了"), "电影里，他哥哥说了，哥斯拉来了");
 });
+
+test("registered QQ hooks use confirmed family history, consume a short answer and leave it out of groups", async t => {
+  const f = fixture(t);
+  t.mock.timers.enable({ apis: ["Date"], now: f.clock() });
+  f.api.onebot = async action => { assert.equal(action, "mark_msg_as_read"); };
+  f.cfg.voice = { enabled: false };
+  chatModule.setup(f.api);
+  const uid = f.cfg.ownerQQ;
+  const dm = { kind: "private", userId: uid, chatId: "private:" + uid };
+  async function build(queryText, groupTurn, chat = dm) {
+    const info = { chat, chatId: chat.chatId, senderId: uid, queryText, groupTurn };
+    const msg = { ...chat, userId: uid, text: queryText, wakeText: queryText, mentioned: true };
+    for (const hook of f.hooks.message) await hook(msg);
+    let parts = [{ type: "text", text: queryText }];
+    for (const hook of f.hooks.prompt) parts = await hook(parts, info);
+    return parts.map(p => p.text).join("\n");
+  }
+  const initial = "帮我挑个挂件";
+  const first = { source: "private-reply", receivedAt: f.clock() };
+  assert.match(await build(initial, first), /哥哥私聊/);
+  for (const hook of f.hooks.activity) await hook({ kind: "out", chatId: dm.chatId, userId: uid, userText: initial,
+    groupTurn: first, confirmed: 1, continuityConfirmedText: "是挂包上还是放笔袋上？", at: f.clock() });
+  f.tick();
+  const next = await build("挂包上", { source: "private-reply", receivedAt: f.clock() });
+  assert.match(next, /笔袋/);
+  assert.match(next, /刚补上的信息/);
+  const groupReply = await build("挂包上", f.turn(uid, "29", "挂包上"), chat);
+  assert.doesNotMatch(groupReply, /哥哥私聊|笔袋|刚补上的信息/);
+  f.cfg.ext["kirino-chat"].dialogueContinuityEnabled = false;
+  assert.doesNotMatch(await build("挂包上", { source: "private-reply", receivedAt: f.clock() }), /笔袋|刚补上的信息/);
+});
+
+test("a late request for space in the same batch beats a more salient earlier keyword", async t => {
+  const f = fixture(t);
+  const rel = registerRelationship(f.api, { now: f.clock, interactions: {
+    forTurn: () => ({ type: "impression", text: "梅露露", at: f.clock() }),
+  } });
+  const turn = f.turn(a, "1", "梅露露");
+  turn.triggers.push(...f.turn(a, "2", "我只是想吐槽，别给我建议").triggers);
+  const notes = await rel.characterHints("", rel.prepare(f.info(turn), "梅露露"));
+  assert.match(notes.join(""), /不追问/);
+  assert.doesNotMatch(notes.join(""), /兴奋短句/);
+});

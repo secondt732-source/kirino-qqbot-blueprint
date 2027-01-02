@@ -43,6 +43,7 @@ import isDev from '@/utils/isDev';
 import { isCharacterIdle, characterIdleTime, resetIdleTimer } from "@/utils/isIdle";
 import { getOpenRouterChatResponseStream } from './openRouterChat';
 import { handleUserInput } from '../externalAPI/externalAPI';
+import { chatThread, resetChatThread } from "./kirinoThread";
 import { getByokChatResponseStream } from "./byokChat";
 import { isByokReady, loadByokConfig } from "@/utils/byokConfig";
 
@@ -153,12 +154,14 @@ export class Chat {
   }
 
   public setMessageList(messages: Message[]) {
+    resetChatThread();
+    this.setChatProcessing?.(false);
     this.messageList = messages;
     this.currentAssistantMessage = "";
     this.currentUserMessage = "";
-    this.setChatLog!(this.messageList!);
-    this.setAssistantMessage!(this.currentAssistantMessage);
-    this.setUserMessage!(this.currentAssistantMessage);
+    this.setChatLog?.(this.messageList);
+    this.setAssistantMessage?.("");
+    this.setUserMessage?.("");
     this.currentStreamIdx++;
   }
 
@@ -385,6 +388,7 @@ export class Chat {
       return;
     }
 
+    const thread = chatThread();
     console.time("performance_interrupting");
     console.debug("interrupting...");
     await this.interrupt();
@@ -393,10 +397,9 @@ export class Chat {
     console.debug("wait complete");
 
     if (!amicaLife) {
-      console.log("receiveMessageFromUser", message);
-
       // For external API
       await handleUserInput(message);
+      if (chatThread() !== thread) return;
 
       this.amicaLife?.receiveMessageFromUser(message);
 
@@ -412,7 +415,7 @@ export class Chat {
     const messages: Message[] = [
       { role: "system", content: config("system_prompt") },
       ...this.messageList!,
-      { role: "user", content: amicaLife ? message : this.currentUserMessage },
+      { role: "user", content: message },
     ];
     // console.debug('messages', messages);
 
@@ -518,8 +521,14 @@ export class Chat {
 }
 
   public async makeAndHandleStream(messages: Message[]) {
+    const turnIndex = this.currentStreamIdx;
     try {
-      this.streams.push(await this.getChatResponseStream(messages));
+      const stream = await this.getChatResponseStream(messages);
+      if (turnIndex !== this.currentStreamIdx) {
+        await stream?.cancel().catch(() => {});
+        return;
+      }
+      this.streams.push(stream);
     } catch (e: any) {
       const errMsg = e.toString();
       console.error(errMsg);
@@ -645,7 +654,7 @@ export class Chat {
       }
     } catch (e: any) {
       const errMsg = e.toString();
-      this.bubbleMessage!("assistant", errMsg);
+      if (streamIdx === this.currentStreamIdx) this.bubbleMessage!("assistant", errMsg);
       console.error(errMsg);
     } finally {
       if (!reader.closed) {
@@ -732,7 +741,6 @@ export class Chat {
   }
 
   public async getChatResponseStream(messages: Message[]) {
-    console.debug("getChatResponseStream", messages);
     const byokCfg = loadByokConfig();
     if (isByokReady(byokCfg)) {
       return getByokChatResponseStream(messages, byokCfg);

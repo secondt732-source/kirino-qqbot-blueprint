@@ -5,6 +5,8 @@
  * - 回复结束后仅回传纯文字轮次到 /api/kirino/turn-sync
  */
 
+import { completionStream } from "./completionStream";
+import { chatThread, rememberByok } from "./kirinoThread";
 import { Message } from "./messages";
 import { ByokConfig, isKirinoPetShell, normalizeChatCompletionsUrl } from "@/utils/byokConfig";
 
@@ -14,11 +16,11 @@ export function setOnByokTurnSynced(cb: ((data: any) => void) | null) {
   onByokSyncedCallback = cb;
 }
 
-export async function fetchKirinoContext(query: string, mode: "chat" | "vision" = "chat") {
+export async function fetchKirinoContext(query: string, mode: "chat" | "vision" = "chat", receipts: string[] = []) {
   const res = await fetch("/api/kirino/context", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ query: String(query || "").slice(0, 240), mode }),
+    body: JSON.stringify({ query: String(query || "").slice(0, 240), mode, receipts }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data?.ok || !data?.systemPrompt) {
@@ -27,6 +29,8 @@ export async function fetchKirinoContext(query: string, mode: "chat" | "vision" 
   return data as {
     ok: true;
     systemPrompt: string;
+    scope: string;
+    receipts: string[];
     tier: string;
     slot: string;
     qqBridgeState: string;
@@ -37,8 +41,10 @@ export async function fetchKirinoContext(query: string, mode: "chat" | "vision" 
 export async function syncKirinoTurn(
   userText: string,
   assistantText: string,
-  source: "byok-chat" | "byok-vision" = "byok-chat"
+  source: "byok-chat" | "byok-vision" = "byok-chat",
+  scope?: string
 ) {
+  const thread = chatThread();
   const cleanUser = String(userText || "").trim().slice(0, 240);
   const cleanAssistant = String(assistantText || "").trim().slice(0, 400);
   if (!cleanUser || !cleanAssistant) return null;
@@ -49,10 +55,11 @@ export async function syncKirinoTurn(
       userText: cleanUser,
       assistantText: cleanAssistant,
       source,
+      scope,
     }),
   });
   const data = await res.json().catch(() => null);
-  if (data?.ok && onByokSyncedCallback) {
+  if (chatThread() === thread && data?.ok && onByokSyncedCallback) {
     try {
       onByokSyncedCallback(data);
     } catch {}
@@ -64,27 +71,39 @@ export async function getByokChatResponseStream(
   messages: Message[],
   cfg: ByokConfig
 ): Promise<ReadableStream<string>> {
-  const convoMessages = messages
-    .filter((m) => m && m.role !== "system" && typeof m.content === "string" && m.content.trim())
-    .slice(-16)
-    .map((m) => ({
-      role: m.role === "assistant" ? "assistant" : "user",
-      content: String(m.content),
-    }));
-
-  let lastUserText = "";
-  for (let i = convoMessages.length - 1; i >= 0; i--) {
-    if (convoMessages[i].role === "user") {
-      lastUserText = convoMessages[i].content.replace(/^\[neutral\]\s*/i, "").trim();
-      break;
-    }
-  }
-
-  // 1) Fetch server-assembled persona + memory + QQ bridge context (ZERO API Key sent!)
-  const ctx = await fetchKirinoContext(lastUserText, "chat");
-  const requestMessages = [{ role: "system", content: ctx.systemPrompt }, ...convoMessages];
+  const last = messages[messages.length - 1];
+  const lastUserText = last?.role === "user" ? last.content.trim().replace(/^\[neutral\]\s*/i, "") : "";
+  if (!lastUserText) throw new Error("缺少本轮用户消息");
   const endpoint = normalizeChatCompletionsUrl(cfg.baseUrl);
   if (!endpoint) throw new Error("请先填写有效的 API Base URL");
+
+  // The server verifies opaque receipts. Only this tab has the text used as prior BYOK turns.
+  const thread = chatThread();
+  if (thread.endpoint !== endpoint) {
+    thread.endpoint = endpoint;
+    thread.byok = [];
+  }
+  const active = () => chatThread() === thread && thread.endpoint === endpoint;
+  await thread.pending;
+  if (!active()) throw new Error("会话已切换");
+  const ctx = await fetchKirinoContext(lastUserText, "chat", thread.byok.map((t) => t.id));
+  if (!active()) throw new Error("会话已切换");
+  const requestMessages = [{ role: "system", content: ctx.systemPrompt }];
+  for (const id of ctx.receipts || []) {
+    const turn = thread.byok.find((t) => t.id === id);
+    if (turn) requestMessages.push({ role: "user", content: turn.user }, { role: "assistant", content: turn.assistant });
+  }
+  requestMessages.push({ role: "user", content: lastUserText });
+  const save = (reply: string) => {
+    if (!active() || !reply.trim()) return;
+    const user = lastUserText.slice(0, 240);
+    const assistant = reply.trim().slice(0, 400);
+    thread.pending = syncKirinoTurn(user, assistant, "byok-chat", ctx.scope)
+      .then((data) => {
+        if (data?.ok) rememberByok(thread, endpoint, { id: data.receipt, user, assistant });
+      })
+      .catch(() => {});
+  };
 
   // 2) In desktop pet shell, route via Rust native command (avoids CORS & isolates API key)
   if (isKirinoPetShell()) {
@@ -101,9 +120,7 @@ export async function getByokChatResponseStream(
         start(controller) {
           if (replyText) controller.enqueue(replyText);
           controller.close();
-          if (lastUserText && replyText.trim()) {
-            void syncKirinoTurn(lastUserText, replyText, "byok-chat").catch(() => {});
-          }
+          save(replyText);
         },
       });
     }
@@ -134,48 +151,7 @@ export async function getByokChatResponseStream(
   }
 
   const reader = res.body.getReader();
-  return new ReadableStream<string>({
-    async start(controller) {
-      const decoder = new TextDecoder("utf-8");
-      let buffer = "";
-      let combined = "";
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split(/\r?\n/);
-          buffer = lines.pop() ?? "";
-          for (const rawLine of lines) {
-            const line = rawLine.trim();
-            if (!line || !line.startsWith("data:")) continue;
-            const payload = line.slice(5).trim();
-            if (!payload || payload === "[DONE]") continue;
-            try {
-              const json = JSON.parse(payload);
-              const piece = json?.choices?.[0]?.delta?.content;
-              if (typeof piece === "string" && piece) {
-                combined += piece;
-                controller.enqueue(piece);
-              }
-            } catch {}
-          }
-        }
-        if (lastUserText && combined.trim()) {
-          void syncKirinoTurn(lastUserText, combined, "byok-chat").catch(() => {});
-        }
-      } catch (err) {
-        controller.error(err);
-      } finally {
-        reader.releaseLock();
-        controller.close();
-      }
-    },
-    async cancel() {
-      await reader.cancel().catch(() => {});
-      reader.releaseLock();
-    },
-  });
+  return completionStream(reader, save);
 }
 
 /**

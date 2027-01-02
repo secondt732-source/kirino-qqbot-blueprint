@@ -115,6 +115,13 @@ describe("kirinoMemory, cache & extractor", () => {
     expect(extMod.shouldTriggerLiteExtract("咱们之前约好什么来着？")).toBe(false);
   });
 
+  test("do not learn another speaker's preference, guesses or questions", () => {
+    for (const text of ["我喜欢柠檬茶？", "朋友说「我喜欢橙汁」", "你猜我喜欢哪件"]) {
+      expect(extMod.extractExplicitCandidates(text)).toEqual([]);
+      expect(extMod.shouldTriggerLiteExtract(text)).toBe(false);
+    }
+  });
+
   test("today's promise pinned first and explicit recall penetrates 2h cooldown", async () => {
     const qq = "20000021";
     createUser(qq, "约定测试");

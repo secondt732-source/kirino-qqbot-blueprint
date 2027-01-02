@@ -151,6 +151,8 @@ test("low impression prompts distinguish close members from unfamiliar and publi
 });
 
 test("audit records actual writes, keeps one recovery entry and survives restart without private inputs", (t) => {
+  // A restart within this fixture must not simulate a 30-day absence.
+  t.mock.timers.enable({ apis: ["Date"], now: T + 10 * DAY });
   const root = mkdtempSync(join(tmpdir(), "kirino-impression-test-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const file = join(root, "bonds.json");

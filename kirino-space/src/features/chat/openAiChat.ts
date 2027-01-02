@@ -1,3 +1,5 @@
+import { completionStream } from "./completionStream";
+import { chatThread, rememberHosted } from "./kirinoThread";
 import { Message } from "./messages";
 import { config } from '@/utils/config';
 
@@ -22,12 +24,15 @@ async function getResponseStream(
     "X-Title": "Amica",
   };
 
+  const thread = chatThread();
+  const hosted = url === "/api";
   const res = await fetch(`${url}/v1/chat/completions`, {
     headers: headers,
     method: "POST",
     body: JSON.stringify({
       model,
-      messages,
+      messages: hosted ? messages.slice(-1) : messages,
+      receipts: hosted ? thread.hosted : undefined,
       stream: true,
       max_tokens: 200,
     }),
@@ -45,53 +50,9 @@ async function getResponseStream(
     throw new Error(`OpenAI chat error (${res.status})`);
   }
 
-  const stream = new ReadableStream({
-    async start(controller: ReadableStreamDefaultController) {
-      const decoder = new TextDecoder("utf-8");
-      try {
-        let buffer = "";
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split(/\r?\n/);
-          buffer = lines.pop() ?? "";
-
-          for (const rawLine of lines) {
-            const line = rawLine.trim();
-            if (!line || line.startsWith(":") || !line.startsWith("data:")) {
-              continue;
-            }
-            const payload = line.slice(5).trim();
-            if (!payload || payload === "[DONE]") {
-              continue;
-            }
-            try {
-              const json = JSON.parse(payload);
-              const messagePiece = json.choices?.[0]?.delta?.content;
-              if (messagePiece) {
-                controller.enqueue(messagePiece);
-              }
-            } catch (error) {
-              console.error(error);
-            }
-          }
-        }
-      } catch (error) {
-        console.error(error);
-        controller.error(error);
-      } finally {
-        reader.releaseLock();
-        controller.close();
-      }
-    },
-    async cancel() {
-      await reader?.cancel();
-      reader.releaseLock();
-    }
+  return completionStream(reader, () => {
+    if (hosted) rememberHosted(thread, res.headers.get("X-Kirino-Turn"));
   });
-
-  return stream;
 }
 
 export async function getOpenAiChatResponseStream(messages: Message[]) {

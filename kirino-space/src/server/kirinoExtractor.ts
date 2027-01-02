@@ -1,6 +1,6 @@
 /**
  * 桐乃小屋异步轮次落库与长期记忆抽取（绝不阻塞主对话回复）
- * - SSE 完成后由 setImmediate 调用，全程 try/catch 隔离
+ * - SSE 完成后立即记录完整轮次，异步抽取不阻塞下一条
  * - 1) 完整轮次入 kirino_chat_turns（剥除首部表情标签，不与 events_log 重复记账）
  * - 2) 异步更新三轴情绪并刷新 L1 Prompt 缓存
  * - 3) 规则快路径（0ms LLM）抽取 taboo / promise / preference
@@ -52,9 +52,12 @@ export function stripLeadingEmotionTag(text: string): string {
   return String(text || "").replace(/^\[(?:happy|angry|sad|relaxed|surprised|neutral)\]\s*/i, "").trim();
 }
 
+// Questions, quotations, hypotheticals and reported speech do not assert personal facts.
+const UNCONFIRMED = /[?？]|[“「『"]|(?:如果|假如|假设|你猜|你以为|你觉得|难道|要是|不是我|谁说|他说|她说|朋友说|同学说|台词|举个例子)|(?:吗|么|什么|啥|来着)[！!。\s]*$/;
+
 export function shouldTriggerLiteExtract(userText: string): boolean {
   const clean = String(userText || "").trim();
-  if (RECALL_QUESTION_RE.test(clean)) return false;
+  if (RECALL_QUESTION_RE.test(clean) || UNCONFIRMED.test(clean)) return false;
   return Array.from(clean).length >= 6 && HIGH_SIGNAL_RE.test(clean);
 }
 
@@ -63,18 +66,17 @@ export function shouldTriggerLiteExtract(userText: string): boolean {
  */
 export function extractExplicitCandidates(userText: string, nowMs = Date.now()): ExtractedCandidate[] {
   const clean = String(userText || "").normalize("NFKC").trim();
-  if (!clean) return [];
+  if (!clean || UNCONFIRMED.test(clean) || RECALL_QUESTION_RE.test(clean)) return [];
   const results: ExtractedCandidate[] = [];
-  const isQuestion = /[?？]\s*$/.test(clean) || RECALL_QUESTION_RE.test(clean);
 
-  if (!isQuestion && TABOO_RE.test(clean)) {
+  if (TABOO_RE.test(clean)) {
     const safe = strictProfileText(clean, PRIORITY_VALUE_LIMIT);
     if (safe) {
       results.push({ kind: "taboo", text: safe, quote: safe, dueDate: null });
     }
   }
 
-  if (!isQuestion && PROMISE_RE.test(clean) && !/(?:什么|啥|来着|吗|么)\s*$/.test(clean)) {
+  if (PROMISE_RE.test(clean)) {
     const safe = strictProfileText(clean, PRIORITY_VALUE_LIMIT);
     if (safe) {
       const timing = clean.match(RANGE_DATE_RE)?.[0] || "";
@@ -205,6 +207,7 @@ export async function processTurnMemoryAsync({
   nowMs = Date.now(),
   skipCloudLlm = false,
   origin = "chat",
+  receipt,
   liteExtract,
   embedBackfill,
 }: {
@@ -214,6 +217,7 @@ export async function processTurnMemoryAsync({
   nowMs?: number;
   skipCloudLlm?: boolean;
   origin?: "chat" | "byok-chat" | "byok-vision";
+  receipt?: string;
   liteExtract?: (text: string) => Promise<any[]>;
   embedBackfill?: (texts: string[]) => Promise<number[][] | null>;
 }): Promise<{ turnId: number; savedIds: number[] }> {
@@ -225,8 +229,8 @@ export async function processTurnMemoryAsync({
 
   // 1) 完整聊天轮次落库（不写 events_log，不重复加好感）
   const turnRes = db
-    .prepare("INSERT INTO kirino_chat_turns (qq, user_text, assistant_text, created_at) VALUES (?, ?, ?, ?)")
-    .run(qq, cleanUser, cleanAssistant, nowMs);
+    .prepare("INSERT INTO kirino_chat_turns (qq, user_text, assistant_text, created_at, receipt) VALUES (?, ?, ?, ?, ?)")
+    .run(qq, cleanUser, cleanAssistant, nowMs, origin !== "byok-vision" && cleanAssistant ? receipt ?? null : null);
   const turnId = Number(turnRes.lastInsertRowid);
 
   // 2) 异步更新三轴情绪并刷新 L1 Prompt 缓存

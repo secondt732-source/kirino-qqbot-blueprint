@@ -1,6 +1,5 @@
 import { classifyOutboundMode } from "./outbound-mode.mjs";
 import { naturalDialogueEnabled } from "./natural-dialogue.mjs";
-import { conversationFocus } from "./turn-intent.mjs";
 import { EFFORT_PRAISE_RE, LANDMINE_RE, REAL_HELP_RE } from "./emotion.mjs";
 import { impressionDeltaSettings, groupPacingEnabled } from "./runtime.mjs";
 import { DAY, groupScope, memberScope, normalizedText, promptSpeaker } from "./memory-scope.mjs";
@@ -203,7 +202,10 @@ export function registerImpression(api, { bond, relationship, replyMode, interac
   api.on("prompt", (content, info) => {
     if (!Array.isArray(content) || info?.chat?.kind !== "group" || !info.queryText) return content;
     const mode = classifyOutboundMode(info.queryText);
-    if (mode !== "daily" || (naturalDialogueEnabled(api.config()) && conversationFocus(info.queryText, mode))) return content;
+    if (mode !== "daily") return content;
+    // The turn planner already has the verified speaker, audience and context.
+    // A second instruction to act cold must not override the actual exchange.
+    if (naturalDialogueEnabled(api.config())) return content;
     const uid = promptSpeaker(info);
     const chatId = String(info.chat.chatId);
     const scope = memberScope(chatId, uid, api.config().ownerQQ);
@@ -230,6 +232,9 @@ export function registerImpression(api, { bond, relationship, replyMode, interac
   });
   api.on("reply", (text, info) => {
     if (typeof text !== "string" || !text.trim() || classifyOutboundMode(info?.userText, text) !== "daily") return text;
+    // Admission still follows impressionPolicy. Once admitted, keep the
+    // response to this message instead of replacing it with a canned grunt.
+    if (naturalDialogueEnabled(api.config())) return text;
     const turn = relationship?.replyContext(info);
     if (!turn?.scope || !info?.chatId?.startsWith("group:")) return text;
     const uid = turn.scope.split(":").at(-1);

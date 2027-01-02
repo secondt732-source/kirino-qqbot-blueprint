@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
+import { issueReceipt } from "@/server/kirinoTurns";
 import { findForbiddenByokField } from "@/server/byokGuard";
-import { getRequestSessionQq, handleInteract } from "@/server/kirinoDb";
+import { getChatSession, handleInteract } from "@/server/kirinoDb";
 import { processTurnMemoryAsync } from "@/server/kirinoExtractor";
 
 /**
@@ -15,8 +16,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
 
-  const qq = getRequestSessionQq(req);
-  if (!qq) {
+  const session = getChatSession(req);
+  if (!session) {
     res.status(401).json({ ok: false, error: "请先登录桐乃小屋后再同步对话记录" });
     return;
   }
@@ -31,6 +32,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
 
+  if (req.body?.scope !== undefined && req.body.scope !== session.scope) {
+    res.status(409).json({ ok: false, error: "登录已切换，本轮不保存" });
+    return;
+  }
+  const { qq } = session;
   const userText = String(req.body?.userText || "").trim().slice(0, 240);
   const assistantText = String(req.body?.assistantText || "").trim().slice(0, 400);
   const source = req.body?.source === "byok-vision" ? "byok-vision" : "byok-chat";
@@ -48,7 +54,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     reply: cleanReply.slice(0, 120),
   });
 
+  const turn = source === "byok-chat" ? issueReceipt("byok-chat", session) : null;
   const extracted = await processTurnMemoryAsync({
+    receipt: turn?.receipt,
     qq,
     userText,
     assistantText,
@@ -61,6 +69,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     ok: true,
     cloudLlmCalled: false,
     turnId: extracted.turnId,
+    receipt: turn?.id,
     savedMemoriesCount: extracted.savedIds.length,
     adoption: interactRes.payload?.adoption,
     events: interactRes.payload?.events,

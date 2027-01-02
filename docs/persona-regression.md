@@ -48,3 +48,12 @@ node --test modules/kirino-chat/test/persona-version.test.mjs modules/kirino-cha
 - 默认卡采用自然模式。角色偏好写入固定正文，关系档位限制称呼和公开程度。每轮按当前意图选择提示。自定义卡保留原正文，已有格式和安全检查仍适用。回环接口 `/aurabot/api/ext/kirino-chat/dialogue/status` 的 `lastSource` 只报告最近一次读取卡片的来源，可能为 pending、natural、custom 或 original。将 `ext.kirino-chat.naturalDialogueEnabled` 设为 false 可切回原卡和旧表达规则。
 - 短期前文按会话和成员区分，群内三分钟、私聊十分钟，只注入有确认正文的最近两轮。多人来源矛盾、主动搭话、撤回、已停止的旧轮次不带入。设置 `dialogueContinuityEnabled` 为 false 可关闭短期前文注入。清除进程内的临时状态需要重载模块。停止主动追问不依赖开启档案学习。
 - 使用 `node --test modules/kirino-chat/test/conversation-flow.test.mjs modules/kirino-chat/test/memory-receipts.test.mjs` 检查人设、语气、拒聊、改口、撤回、被打断的旧稿和回执归属。上线前在隔离宿主复测私聊 groupTurn 对象传递、混合触发、首条与追加气泡前的更正、主动话题和真实网关返回形态。未知送达状态不计入已提醒。精确片语匹配可能漏记大幅改述。
+
+## 7.2.0 多轮接话
+
+QQ 自然模式与小屋共用人物动机和对话判断。消息里的称谓不能决定身份。关系由各端独立核验，回应本轮需求优先于习惯语气。听人吐槽时不抢着给建议，收到明确求助再帮忙。谈喜欢的作品允许兴奋，也要听清是批评哪个细节。情绪强弱、字数和口头禅没有配额。
+
+- QQ 保留原卡与自定义卡的识别逻辑。自然模式下，印象分仍可影响是否接话，获准的正文不再一律改成短应声。最近六轮限同群同人三分钟或同人私聊十分钟，序列化后最多 680 个 UTF-16 单元。只采信确认正文。撤回、清除、换题、改口后迟到的旧稿分别测试。主动搭话不能借用临时前文。
+- 小屋和桌宠共用小屋服务。托管端按已登录账号、会话、来源和服务端回执核对近十分钟内最多六轮。页签只保存回执，刷新可以接话。自带 API 模式沿用已有纯文字同步，供下一轮重用的正文仅从当前页内存按回执取，刷新即断。视觉轮次不参与续聊。短期聊天与长期事实各自处理，清空短期对话不等于删除长期记忆。
+- 两个项目可单独安装。以 `modules/kirino-chat/kirino-dialogue.cjs` 为源，修改后复制到 `kirino-space/src/server/kirinoDialogue.js`。独立小屋也需要同版文件。QQ 模块安装时须带上 `.cjs`。小屋沿用原表，首次启动按需新增可空的 `receipt` 列和索引，旧轮次不回填。升级前按原流程备份。回退时不删列，沿用旧版读写。
+- 在仓库根运行 `node --test modules/kirino-chat/test/{character-turns,conversation-flow,delivery-barriers}.test.mjs` 验证核心一致性、角色、记忆与发送时序。小屋在独立测试目录跑 `tsc --noEmit` 与 Jest。测试只证明输入和提示、出站与隔离行为。角色表现需在相同模型和配置下用多轮合成对话盲评。

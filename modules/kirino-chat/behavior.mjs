@@ -2,7 +2,7 @@ import { naturalDialogueEnabled } from "./natural-dialogue.mjs";
 import { askLite } from './sf-lite.mjs';
 import { inTimeWindow } from './time-windows.mjs';
 import { asksQuestion, closesConversation, correctsTurn, requestsSilence } from './turn-intent.mjs';
-import { createTurnContext, groupDeliveryTarget, groupPromptTarget } from './turn-context.mjs';
+import { boundedText, createTurnContext, groupDeliveryTarget, groupPromptTarget, ownFragments } from './turn-context.mjs';
 // Behavior adapted from https://github.com/Vegra85/astrbot_plugin_fatfish_alive/blob/main/core/rhythm.py
 // and https://github.com/OIY916/astrbot_plugin_human_presence/blob/master/core/composer.py.
 // The two source projects target AstrBot. This implementation uses Aurabot hooks.
@@ -95,16 +95,19 @@ export function registerRhythm(api, clock = Date.now) {
   const groups = new Map();
   const context = createTurnContext({clock});
   const continuity = () => api.config().ext?.['kirino-chat']?.dialogueContinuityEnabled !== false;
+  const natural = () => naturalDialogueEnabled(api.config());
   const recalled = new Map();
   const invalidated = new Map();
   const closedPrivate = new Map();
+  const promptedPrivate = new Map();
   function stamp(map, key, at, limit = 256) {
     if (map.get(key) >= at) return;
     map.delete(key);
     map.set(key, at);
     if (map.size > limit) map.delete(map.keys().next().value);
   }
-  const lastInput = turn => Math.max(Number(turn?.receivedAt) || 0, ...(turn?.triggers || []).map(row => Number(row.t) || 0));
+  const lastInput = (turn, uid) => Math.max(Number(turn?.receivedAt) || 0, ...(turn?.triggers || [])
+    .filter(row => uid == null || String(row.uid) === uid).map(row => Number(row.t) || 0));
 
   let day = '';
   let judgeCount = 0;
@@ -127,11 +130,15 @@ export function registerRhythm(api, clock = Date.now) {
     return state.last && now >= state.last.at && now - state.last.at <= window ? state.last : null;
   }
 
+  function dropThread(state, uid) {
+    state.threads.delete(uid);
+    if (state.last?.answered.has(uid)) state.last = null;
+  }
+
   function finishTopic(state, at, uid = '') {
     const key = String(uid || '');
     if (key) {
-      state.threads.delete(key);
-      if (state.last?.answered?.has(key) && state.last.answered.size <= 1) state.last = null;
+      dropThread(state, key);
     } else {
       state.last = null;
     }
@@ -155,8 +162,8 @@ export function registerRhythm(api, clock = Date.now) {
     stamp(invalidated, chatId + '/' + uid, now);
     const state = groups.get(chatId);
     if (!state) return;
-    for (const map of [state.threads, state.pending, state.turns, state.recentPokes]) map.delete(String(uid));
-    if (state.last?.answered.has(String(uid))) state.last = null;
+    for (const map of [state.pending, state.turns, state.recentPokes]) map.delete(String(uid));
+    dropThread(state, String(uid));
   }
 
   function isCancelled(chatId, turn, sentCount = 0) {
@@ -225,6 +232,20 @@ export function registerRhythm(api, clock = Date.now) {
     return accepted;
   }
 
+  // A private correction can arrive between two bubbles, before the host
+  // flushes the corrected prompt. Cancel only already-started turns here:
+  // the next batch's receivedAt can predate its own correction fragment.
+  api.on('message', (msg) => {
+    if (msg?.kind !== 'private' || msg.chatId !== 'private:' + msg.userId || !natural()) return false;
+    const started = promptedPrivate.get(msg.chatId);
+    const at = msg.timeWindowsAt ?? clock();
+    const text = String(msg.wakeText ?? msg.text ?? '').trim();
+    if (started < at && (correctsTurn(text) || TOPIC_PIVOT.test(text) || requestsSilence(text))) {
+      stamp(closedPrivate, msg.chatId, started);
+    }
+    return false;
+  });
+
   api.on('group/decide', async (base, info) => {
     const { msg, explicit, now, capped, history, policy } = info;
     if (base?.stopGroupFollowup || base?.blockKirinoInterject || !Array.isArray(history)) return base;
@@ -241,14 +262,16 @@ export function registerRhythm(api, clock = Date.now) {
       state.stops.set(uid, now);
       state.pending.delete(uid);
       state.turns.delete(msg.userId);
-      state.threads.delete(String(msg.userId));
-      if (state.last?.answered.has(uid)) state.last = null;
+      dropThread(state, uid);
       stats.stopped++;
       return { ...skip('对方收尾，停止接话'), stopGroupFollowup: true };
     }
     if (explicit) {
-      if (correctsTurn(text)) stamp(state.revisions, uid, now);
-      if (continuity() && TOPIC_PIVOT.test(text)) context.close(msg.chatId,msg.userId);
+      const pivot = TOPIC_PIVOT.test(text);
+      const supersedes = pivot && natural();
+      if (correctsTurn(text) || supersedes) stamp(state.revisions, uid, now);
+      if (pivot && continuity()) context.close(msg.chatId, uid, now);
+      if (supersedes) finishTopic(state, now, uid);
       stats.direct++;
       return { reply: true, mode: 'must', reason: '明确叫到桐乃' };
     }
@@ -336,10 +359,10 @@ export function registerRhythm(api, clock = Date.now) {
     const uid = groupDeliveryTarget(event);
     if (!uid) return;
     const state = group(event.chatId);
-    const through = lastInput(turn);
+    const through = lastInput(turn, uid);
     if (state.pending.get(uid) <= through) state.pending.delete(uid);
     if (!(Number(event.confirmed) > 0) || state.threads.get(uid)?.through > through) return;
-    const triggers = turn.triggers.filter(row => String(row.uid) === uid);
+    const triggers = ownFragments(turn, uid);
     const mids = triggers.map(row => String(row.mid || '')).filter(mid => mid && mid !== '0');
     const previous = state.threads.get(uid);
     if (previous?.through === through && mids.some(mid => previous.mids.includes(mid))) return;
@@ -350,9 +373,17 @@ export function registerRhythm(api, clock = Date.now) {
     } else if (turn.mode === 'engaged') state.turns.set(uid, {
       count: (state.turns.get(uid)?.count || 0) + 1, at,
     });
-    const text = String(event.continuityConfirmedText ?? event.spoken ?? '').slice(0, 300);
+    // spoken may include an unsent question. Only older hosts in legacy
+    // mode rely on it; a partial delivery must not invite a follow-up.
+    const confirmed = event.continuityConfirmedText;
+    if (natural() && (typeof confirmed !== 'string' || !confirmed.trim())) {
+      stamp(state.revisions, uid, through);
+      dropThread(state, uid);
+      return;
+    }
+    const text = boundedText(confirmed ?? event.spoken, 300);
     const entry = { at, through, mids, answered: new Set([uid]), text,
-      question: triggers.map(row => row.text).join(' ').slice(0, 300) };
+      question: boundedText(triggers.map(row => row.text).join(' '), 300) };
     state.last = entry;
     state.threads.delete(uid);
     state.threads.set(uid, entry);
@@ -390,25 +421,45 @@ export function registerRhythm(api, clock = Date.now) {
   api.on('prompt', (value, info) => {
     const admitted = guard(value, info.chat.chatId, info.groupTurn);
     if (admitted === null) return null;
-    const text = String(info.queryText || '').trim();
+    let text = String(info.queryText || '').trim();
+    const turn = info.groupTurn;
+    let pivotAt = turn?.receivedAt;
+    if (info.chat.kind === 'private' && turn?.source === 'private-reply' && natural() &&
+        !info.steer && info.source !== 'speakup' && !turn.continuityMixed &&
+        info.chat.chatId === 'private:' + info.senderId && String(info.chat.userId) === String(info.senderId) &&
+        Number.isFinite(turn.receivedAt) && turn.receivedAt <= clock()) {
+      stamp(promptedPrivate, info.chat.chatId, turn.receivedAt);
+      // closedPrivate is inclusive. Let this new batch through, preserving
+      // the confirmed conversation when it is a correction, not a pivot.
+      if (TOPIC_PIVOT.test(text) || correctsTurn(text)) stamp(closedPrivate, info.chat.chatId, turn.receivedAt - 1);
+    }
     if (info.chat.kind === 'private' && info.groupTurn?.source === 'private-reply' && requestsSilence(text)) {
       stamp(closedPrivate, info.chat.chatId, clock());
       context.close(info.chat.chatId, info.senderId);
       return null;
     }
-    if (info.chat.kind === 'group' && !info.steer && info.groupTurn?.source !== 'speakup') {
+    if (info.chat.kind === 'group' && !info.steer && turn?.source !== 'speakup') {
       const uid = groupPromptTarget(info);
-      if (uid) stamp(group(info.chat.chatId).pending, uid, lastInput(info.groupTurn));
+      if (uid) {
+        stamp(group(info.chat.chatId).pending, uid, lastInput(turn, uid));
+        if (natural()) {
+          const own = ownFragments(turn, uid);
+          const ownPivot = own.findLast(row => TOPIC_PIVOT.test(String(row.text ?? '').trim()));
+          if (ownPivot || own.length !== turn.triggers.length) {
+            text = String((ownPivot ?? own.at(-1))?.text ?? '').trim();
+            pivotAt = ownPivot?.t ?? pivotAt;
+          }
+        }
+      } else if (natural()) return admitted;
     }
     if (!continuity()) return admitted;
-    if (closesConversation(text) || TOPIC_PIVOT.test(text)) {
-      const pivot = TOPIC_PIVOT.test(text);
-      const at = info.groupTurn?.receivedAt;
+    const pivot = TOPIC_PIVOT.test(text);
+    if (closesConversation(text) || pivot) {
       // A deliberate pivot starts a fresh turn; permit its own delivered response,
       // never an older queued response. A stop/closure does not reopen itself.
-      if (pivot && Number.isFinite(at) && at <= clock()) {
-        context.close(info.chat.chatId,info.senderId,at);
-        info.groupTurn.continuityPivotAt = at;
+      if (pivot && Number.isFinite(pivotAt) && pivotAt <= clock()) {
+        context.close(info.chat.chatId, info.senderId, pivotAt);
+        turn.continuityPivotAt = pivotAt;
       } else context.close(info.chat.chatId,info.senderId);
       return admitted;
     }
@@ -424,7 +475,7 @@ export function registerRhythm(api, clock = Date.now) {
   });
   api.route('/behavior/status', () => ({ ok: true, presence: 'light', groupScopes: groups.size,
     followupWindowMs: followupWindow(), dialogueScopes: context.stats().threads, ...stats }));
-  return { stats, invalidate };
+  return { stats, invalidate, prior: info => continuity() ? context.prior(info) : [] };
 }
 
 export function registerPresence(api) {

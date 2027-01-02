@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { buildKirinoTurnContext } from "@/server/kirinoContext";
-import { getRequestSessionQq } from "@/server/kirinoDb";
+import { getChatSession } from "@/server/kirinoDb";
+import { confirmedHistory, issueReceipt } from "@/server/kirinoTurns";
 import { processTurnMemoryAsync } from "@/server/kirinoExtractor";
 
 /**
@@ -45,8 +46,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   // Mandatory login verification (NEVER trust req.body.qq or client system messages)
-  const qq = getRequestSessionQq(req);
-  if (!qq) {
+  const session = getChatSession(req);
+  if (!session) {
     res.status(401).json({ error: "请先登录桐乃小屋后再聊天" });
     return;
   }
@@ -68,23 +69,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     ? process.env.KIRINO_DEEPSEEK_MODEL || "deepseek-chat"
     : process.env.KIRINO_SILICON_MODEL || "Qwen/Qwen2.5-7B-Instruct";
 
-  const incomingMessages = Array.isArray(req.body?.messages) ? req.body.messages : [];
-  const convoMessages = incomingMessages
-    .filter((m: any) => m && m.role !== "system" && typeof m.content === "string" && m.content.trim())
-    .slice(-16)
-    .map((m: any) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }));
-
-  let lastUserText = "";
-  for (let i = convoMessages.length - 1; i >= 0; i--) {
-    if (convoMessages[i].role === "user") {
-      lastUserText = String(convoMessages[i].content || "").trim();
-      break;
-    }
+  const { qq } = session;
+  const incoming = Array.isArray(req.body?.messages) ? req.body.messages : [];
+  const last = incoming.at(-1);
+  const lastUserText = last?.role === "user" && typeof last.content === "string"
+    ? last.content.trim().replace(/^\[neutral\]\s*/i, "")
+    : "";
+  if (!lastUserText) {
+    res.status(400).json({ error: "缺少本轮用户消息" });
+    return;
   }
+  const history = confirmedHistory(session, "chat", req.body?.receipts);
+  const convoMessages = history.flatMap(({ user, assistant }) => [
+    { role: "user", content: user },
+    { role: "assistant", content: assistant },
+  ]);
+  convoMessages.push({ role: "user", content: lastUserText });
 
   const built = await buildKirinoTurnContext({
     qq,
     query: lastUserText,
+    history,
     mode: "chat",
     nowMs: Date.now(),
     markShown: true,
@@ -126,6 +131,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return;
     }
 
+    const { id, receipt } = issueReceipt("chat", session);
+    res.setHeader("X-Kirino-Turn", id);
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, no-transform");
     res.setHeader("Connection", "keep-alive");
@@ -134,6 +141,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const decoder = new TextDecoder("utf-8");
     let sseBuffer = "";
     let assistantReply = "";
+    let completed = false;
     let promptTokens = 0;
     let cacheHitTokens = 0;
 
@@ -145,6 +153,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const lines = sseBuffer.split(/\r?\n/);
       sseBuffer = lines.pop() ?? "";
       for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed.startsWith("data:") && trimmed.slice(5).trim() === "[DONE]") completed = true;
         const parsed = extractDeltaContent(line);
         if (parsed.content) assistantReply += parsed.content;
         if (parsed.usage) {
@@ -155,6 +165,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       res.write(chunk);
     }
     if (sseBuffer.trim()) {
+      const trimmedTail = sseBuffer.trim();
+      if (trimmedTail.startsWith("data:") && trimmedTail.slice(5).trim() === "[DONE]") completed = true;
       const parsed = extractDeltaContent(sseBuffer);
       if (parsed.content) assistantReply += parsed.content;
       if (parsed.usage) {
@@ -186,20 +198,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       })
     );
 
-    if (lastUserText && assistantReply.trim()) {
-      const capturedUser = lastUserText;
-      const capturedReply = assistantReply;
-      const capturedQq = qq;
-      setImmediate(() => {
-        void processTurnMemoryAsync({
-          qq: capturedQq,
-          userText: capturedUser,
-          assistantText: capturedReply,
-          nowMs: Date.now(),
-          origin: "chat",
-        }).catch(() => {
-          console.warn("[kirino-chat] async memory extraction failed");
-        });
+    // Insert synchronously after ending SSE so a fast follow-up sees this turn.
+    // Keep remote extraction asynchronous and never store a truncated stream as a reply.
+    if (completed && assistantReply.trim()) {
+      void processTurnMemoryAsync({
+        qq,
+        userText: lastUserText,
+        assistantText: assistantReply,
+        receipt,
+      }).catch(() => {
+        console.warn("[kirino-chat] async memory extraction failed");
       });
     }
   } catch (err: any) {
