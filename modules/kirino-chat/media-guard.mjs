@@ -3,16 +3,119 @@
 // 2. 解决 JPEG Base64 以 `/9j/` 开头拼成 `base64:///9j/` 三斜杠被 NapCat 误判成路径报 `ENAMETOOLONG` 的问题（自动转 PNG base64://iVBOR...）
 
 import { probePython } from "./runtime.mjs";
-import { execFile } from 'node:child_process';
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
+const CACHE_MAX_ENTRIES = 32;
+const CACHE_MAX_ENTRY_CHARS = 4 * 1024 * 1024;
+const CACHE_TTL_MS = 10 * 60 * 1000;
+const FFMPEG_MAX_OUTPUT_BYTES = 24 * 1024 * 1024;
+const imageCache = new Map();
+let ffmpegMissing = false;
+
+function cacheGet(key) {
+  const hit = imageCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    imageCache.delete(key);
+    return null;
+  }
+  imageCache.delete(key);
+  imageCache.set(key, hit);
+  return hit.value;
+}
+
+function cacheSet(key, value) {
+  if (typeof value !== 'string' || value.length > CACHE_MAX_ENTRY_CHARS) return value;
+  if (imageCache.has(key)) imageCache.delete(key);
+  imageCache.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
+  while (imageCache.size > CACHE_MAX_ENTRIES) {
+    const oldest = imageCache.keys().next().value;
+    if (oldest === undefined) break;
+    imageCache.delete(oldest);
+  }
+  return value;
+}
+
+function isPngBuffer(buf) {
+  return (
+    buf.length >= 8 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  );
+}
+
+function jpegBufToPngViaFfmpeg(buf) {
+  if (ffmpegMissing) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let settled = false;
+    const chunks = [];
+    let total = 0;
+    const done = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+
+    let child;
+    try {
+      child = spawn(
+        'ffmpeg',
+        ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-f', 'image2pipe', '-vcodec', 'png', 'pipe:1'],
+        { stdio: ['pipe', 'pipe', 'ignore'] },
+      );
+    } catch (err) {
+      if (err?.code === 'ENOENT') ffmpegMissing = true;
+      done(null);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch {}
+      done(null);
+    }, 8000);
+
+    child.on('error', (err) => {
+      if (err?.code === 'ENOENT') ffmpegMissing = true;
+      done(null);
+    });
+    child.stdout.on('data', (chunk) => {
+      total += chunk.length;
+      if (total > FFMPEG_MAX_OUTPUT_BYTES) {
+        try { child.kill('SIGKILL'); } catch {}
+        done(null);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    child.on('close', (code) => {
+      if (code !== 0 || !chunks.length) {
+        done(null);
+        return;
+      }
+      const out = Buffer.concat(chunks);
+      done(isPngBuffer(out) ? 'base64://' + out.toString('base64') : null);
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(buf);
+  });
+}
 
 async function jpegBufToPngBase64(buf, python) {
+  const viaFfmpeg = await jpegBufToPngViaFfmpeg(buf);
+  if (viaFfmpeg) return viaFfmpeg;
   if (!python.ok) throw new Error(python.error);
   const id = randomUUID().slice(0, 10);
   const inF = join(tmpdir(), `mg_${id}.jpg`);
@@ -38,7 +141,11 @@ export async function sanitizeImageFileSpec(fileSpec, python) {
   // Case 1: base64:///9j/... (JPEG triple slash bug in NapCat)
   if (raw.startsWith('base64:///9j/') || raw.startsWith('base64:///9J/')) {
     const buf = Buffer.from(raw.slice('base64://'.length), 'base64');
-    return jpegBufToPngBase64(buf, python || probePython({}, "媒体防护", ["PIL"]));
+    const cacheKey = `b64:${createHash('sha256').update(buf).digest('hex')}`;
+    const cached = cacheGet(cacheKey);
+    if (cached) return cached;
+    const converted = await jpegBufToPngBase64(buf, python || probePython({}, "媒体防护", ["PIL"]));
+    return cacheSet(cacheKey, converted);
   }
 
   // Case 2: Local host path (/home/... or file:///home/...) -> NapCat Docker cannot stat it!
@@ -47,10 +154,20 @@ export async function sanitizeImageFileSpec(fileSpec, python) {
   else if (raw.startsWith('/')) localPath = raw;
 
   if (localPath && existsSync(localPath)) {
+    let cacheKey = '';
+    try {
+      const st = statSync(localPath);
+      if (!st.isFile()) return raw;
+      cacheKey = `file:${localPath}:${st.size}:${st.mtimeMs}`;
+      const cached = cacheGet(cacheKey);
+      if (cached) return cached;
+    } catch {}
     const buf = readFileSync(localPath);
     const isJpeg = (buf[0] === 0xff && buf[1] === 0xd8) || /\.jpe?g$/i.test(localPath);
-    if (isJpeg) return jpegBufToPngBase64(buf, python || probePython({}, "媒体防护", ["PIL"]));
-    return 'base64://' + buf.toString('base64');
+    const result = isJpeg
+      ? await jpegBufToPngBase64(buf, python || probePython({}, "媒体防护", ["PIL"]))
+      : 'base64://' + buf.toString('base64');
+    return cacheKey ? cacheSet(cacheKey, result) : result;
   }
 
   return raw;

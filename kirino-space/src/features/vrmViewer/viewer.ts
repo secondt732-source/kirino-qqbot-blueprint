@@ -127,6 +127,7 @@ export class Viewer {
   public modelUrl = "";
   private modelRequest = 0;
   private loadingModel?: { url: string; ready: Promise<boolean> };
+  private loadingRoom?: { url: string; ready: Promise<void> };
   private motionRequest = 0;
   public room?: Room;
   private roomVersion: "legacy" | "v1" | "v2" = "legacy";
@@ -300,7 +301,7 @@ export class Viewer {
     renderer.toneMappingExposure = 1.0;
 
     renderer.setSize(width, height);
-    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.setPixelRatio(this.getTargetPixelRatio());
     renderer.xr.enabled = true;
     // TODO should this be enabled for only the quest3?
     renderer.xr.setFramebufferScaleFactor(2.0); // reduce pixelation with minimal performance hit on quest 3
@@ -899,17 +900,27 @@ export class Viewer {
     // first idle frame. A slower previous request may no longer own the scene.
     const next = new Model(this.camera || new THREE.Object3D());
     try {
-      await next.loadVRM(fetchUrl, setLoadingProgress);
+      const animationUrl =
+        config("animation_procedural") !== "true" ? config("animation_url") : "";
+      const shouldPreloadVrma = Boolean(animationUrl && animationUrl.includes("vrma"));
+      let animation: any = null;
+      if (shouldPreloadVrma) {
+        [, animation] = await Promise.all([
+          next.loadVRM(fetchUrl, setLoadingProgress),
+          loadVRMAnimation(animationUrl),
+        ]);
+      } else {
+        await next.loadVRM(fetchUrl, setLoadingProgress);
+      }
       if (request !== this.modelRequest || !next.vrm) {
         next.unLoadVrm();
         return false;
       }
-      if (config("animation_procedural") !== "true") {
-        const path = config("animation_url");
-        const animation = path.includes("vrma")
-          ? await loadVRMAnimation(path)
-          : await loadMixamoAnimation(path, next.vrm);
-        if (animation) await next.loadAnimation(animation, path.split("/").pop());
+      if (animationUrl) {
+        if (!shouldPreloadVrma) {
+          animation = await loadMixamoAnimation(animationUrl, next.vrm);
+        }
+        if (animation) await next.loadAnimation(animation, animationUrl.split("/").pop());
       }
       if (request !== this.modelRequest) {
         next.unLoadVrm();
@@ -1034,7 +1045,25 @@ export class Viewer {
    * with auto-scaling to human metric scale (wall height ~2.65m), floor snapping,
    * aquarium glass shader, Kirino PC screen texture, and animated swimming fish.
    */
+  public hasRoom(): boolean {
+    return Boolean(this.room?.room);
+  }
+
   public async loadCozyRoom(
+    url: string,
+    setLoadingProgress?: (progress: string) => void,
+  ): Promise<void> {
+    if (this.loadingRoom?.url === url) return this.loadingRoom.ready;
+    const ready = this.loadCozyRoomInner(url, setLoadingProgress);
+    this.loadingRoom = { url, ready };
+    try {
+      return await ready;
+    } finally {
+      if (this.loadingRoom?.ready === ready) this.loadingRoom = undefined;
+    }
+  }
+
+  private async loadCozyRoomInner(
     url: string,
     setLoadingProgress?: (progress: string) => void,
   ): Promise<void> {
@@ -1870,9 +1899,15 @@ export class Viewer {
     }
   }
 
+  private getTargetPixelRatio(): number {
+    const raw = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+    return Math.min(Math.max(raw, 1), this.petMode ? 1.5 : 1.75);
+  }
+
   public setPetMode(enabled: boolean): void {
     const next = Boolean(enabled);
     this.petMode = next;
+    this.renderer?.setPixelRatio(this.getTargetPixelRatio());
     if (this.room?.room) {
       this.room.room.visible = !next;
     }
@@ -2146,7 +2181,7 @@ export class Viewer {
     const parentElement = this.renderer.domElement.parentElement;
     if (!parentElement) return;
 
-    this.renderer.setPixelRatio(window.devicePixelRatio);
+    this.renderer.setPixelRatio(this.getTargetPixelRatio());
     this.renderer.setSize(
       parentElement.clientWidth,
       parentElement.clientHeight,
@@ -2163,7 +2198,7 @@ export class Viewer {
     const parentElement = this.renderer.domElement.parentElement;
     if (!parentElement) return;
 
-    this.renderer.setPixelRatio(window.devicePixelRatio);
+    this.renderer.setPixelRatio(this.getTargetPixelRatio());
 
     let width = parentElement.clientWidth;
     let height = parentElement.clientHeight;
@@ -2184,6 +2219,10 @@ export class Viewer {
    * VRMのheadノードを参照してカメラ位置を調整する
    */
   public resetCamera() {
+    if (this.petMode) {
+      this.applyPetCamera();
+      return;
+    }
     if (this.room?.room) {
       this.setCameraPreset("room");
       return;

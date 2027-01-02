@@ -27,28 +27,31 @@ const nextConfig = {
       "onnxruntime-node$": false,
     };
 
-    const CopyPlugin = require("copy-webpack-plugin");
-    config.plugins.push(
-      new CopyPlugin({
-        patterns: [
-          {
-            from: "./node_modules/onnxruntime-web/dist/ort-wasm*.wasm",
-            to: "static/chunks/[name][ext]",
-            noErrorOnMissing: true,
-          },
-          {
-            from: "node_modules/@ricky0123/vad-web/dist/vad.worklet.bundle.min.js",
-            to: "static/chunks/[name][ext]",
-            noErrorOnMissing: true,
-          },
-          {
-            from: "node_modules/@ricky0123/vad-web/dist/*.onnx",
-            to: "static/chunks/[name][ext]",
-            noErrorOnMissing: true,
-          },
-        ],
-      }),
-    );
+    const skipLocalVadWasm = process.env.NEXT_SKIP_LOCAL_VAD_WASM === "1";
+    if (!skipLocalVadWasm) {
+      const CopyPlugin = require("copy-webpack-plugin");
+      config.plugins.push(
+        new CopyPlugin({
+          patterns: [
+            {
+              from: "./node_modules/onnxruntime-web/dist/ort-wasm*.wasm",
+              to: "static/chunks/[name][ext]",
+              noErrorOnMissing: true,
+            },
+            {
+              from: "node_modules/@ricky0123/vad-web/dist/vad.worklet.bundle.min.js",
+              to: "static/chunks/[name][ext]",
+              noErrorOnMissing: true,
+            },
+            {
+              from: "node_modules/@ricky0123/vad-web/dist/*.onnx",
+              to: "static/chunks/[name][ext]",
+              noErrorOnMissing: true,
+            },
+          ],
+        }),
+      );
+    }
 
     config.plugins.push(
       new webpack.DefinePlugin({

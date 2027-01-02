@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { useContext, useCallback, useEffect, useState } from "react";
+import { useContext, useCallback, useEffect, useRef, useState } from "react";
 import { ViewerContext } from "@/features/vrmViewer/viewerContext";
 import { buildUrl } from "@/utils/buildUrl";
 import { config } from "@/utils/config";
@@ -18,26 +18,58 @@ export default function VrmViewer({ chatMode, petMode = false }: { chatMode: boo
   const [loadingProgress, setLoadingProgress] = useState("");
   const [loadingError, setLoadingError] = useState(false);
   const isVrmLocal = "local" == config("vrm_save_type");
+  const roomRequestedRef = useRef(false);
+  const mountPetRef = useRef(
+    typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("mode") === "pet",
+  );
 
   useEffect(() => {
+    if (petMode) {
+      mountPetRef.current = false;
+    }
     viewer.setPetMode(Boolean(petMode));
   }, [viewer, petMode]);
 
-  viewer.resizeChatMode(chatMode);
-  window.addEventListener("resize", () => {
-    useEffect(() => {
-    viewer.setPetMode(Boolean(petMode));
-  }, [viewer, petMode]);
+  useEffect(() => {
+    viewer.resizeChatMode(chatMode);
+    const onResize = () => {
+      viewer.resizeChatMode(chatMode);
+    };
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+    };
+  }, [viewer, chatMode]);
 
-  viewer.resizeChatMode(chatMode);
-  });
+  useEffect(() => {
+    if (
+      petMode ||
+      mountPetRef.current ||
+      !viewer.isReady ||
+      viewer.hasRoom() ||
+      roomRequestedRef.current
+    ) {
+      return;
+    }
+    roomRequestedRef.current = true;
+    void viewer
+      .loadCozyRoom(buildUrl("/rooms/kirino_room_v2.glb?v=2"), (progress) => {
+        console.log(`loading room ${progress}`);
+      })
+      .catch((e) => {
+        roomRequestedRef.current = false;
+        console.error("room loading error", e);
+      });
+  }, [viewer, petMode]);
 
   const canvasRef = useCallback(
     (canvas: HTMLCanvasElement) => {
       if (canvas && (!isVrmLocal || !isLoadingVrmList)) {
+        const initialPetMode = Boolean(petMode) || mountPetRef.current;
         new Promise(async (resolve, reject) => {
           await viewer.setup(canvas);
-          viewer.setPetMode(Boolean(petMode));
+          viewer.setPetMode(initialPetMode);
 
           try {
             const currentVrm = getCurrentVrm();
@@ -47,12 +79,28 @@ export default function VrmViewer({ chatMode, petMode = false }: { chatMode: boo
             } else {
               // Temp Disable : WebXR
               // await viewer.loadScenario(config('scenario_url'));
-              await viewer.loadVrm(buildUrl(currentVrm.url),
-              (progress) => { console.log(`loading model ${progress}`);}
-              );
-              await viewer.loadCozyRoom(buildUrl("/rooms/kirino_room_v2.glb?v=2"),
-              (progress) => { console.log(`loading room ${progress}`);}
-              );
+              const loadTasks: Promise<unknown>[] = [
+                viewer.loadVrm(buildUrl(currentVrm.url), (progress) => {
+                  console.log(`loading model ${progress}`);
+                }),
+              ];
+              if (!initialPetMode && !viewer.isPetMode()) {
+                roomRequestedRef.current = true;
+                loadTasks.push(
+                  viewer
+                    .loadCozyRoom(
+                      buildUrl("/rooms/kirino_room_v2.glb?v=2"),
+                      (progress) => {
+                        console.log(`loading room ${progress}`);
+                      },
+                    )
+                    .catch((e) => {
+                      roomRequestedRef.current = false;
+                      throw e;
+                    }),
+                );
+              }
+              await Promise.all(loadTasks);
               resolve(true);
             }
           } catch (e) {
